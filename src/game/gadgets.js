@@ -744,7 +744,26 @@ export const gadgets = {
   giveBot(op) {
     const at = op.team === 'attack',
       r = Math.random;
-    op.gear = at
+    // the player's own attackers share out a proper kit: charges, a hammer, and some of every grenade
+    if (at && G.match.side === 'attack')
+      op.gear = {
+        ...[
+          { breach: 2, frag: 0, flash: 1, smoke: 1, hammer: 0 },
+          { breach: 0, frag: 2, flash: 1, smoke: 1, hammer: 1 },
+          { breach: 1, frag: 1, flash: 2, smoke: 0, hammer: 0 },
+          { breach: 1, frag: 0, flash: 1, smoke: 2, hammer: 0 },
+        ][(Math.max(1, op.index) - 1) % 4],
+      };
+    else if (!at && G.match.side === 'defend')
+      op.gear = {
+        ...[
+          { impact: 1, mine: 1, wire: 0, c4: 0 },
+          { impact: 0, mine: 0, wire: 1, c4: 1 },
+          { impact: 2, mine: 0, wire: 1, c4: 0 },
+          { impact: 0, mine: 1, wire: 1, c4: 0 },
+        ][(Math.max(1, op.index) - 1) % 4],
+      };
+    else op.gear = at
       ? { breach: r() < 0.85 ? 2 : 0, frag: r() < 0.5 ? 1 : 0, flash: r() < 0.6 ? 2 : 0, smoke: r() < 0.3 ? 1 : 0 }
       : { impact: r() < 0.4 ? 2 : 0, mine: r() < 0.45 ? 1 : 0, wire: r() < 0.5 ? 1 : 0, c4: r() < 0.25 ? 1 : 0 };
     op.slow = 1;
