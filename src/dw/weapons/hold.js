@@ -243,7 +243,7 @@ export class Hold {
     const g = this.gun;
     if (!g || this.rl || this.sw || g.ammo >= g.mag || g.reserve <= 0 || this.one > 0.5) return false;
     const kind = kindOf(g, g.ammo === 0);
-    this.rl = { kind, t: 0, dur: g.reload * (kind === 'magc' ? 1.18 : 1), ev: 0 };
+    this.rl = { kind, t: 0, dur: g.st && !g.shells ? (kind === 'magc' ? g.st.reloadEmpty : g.st.reload) : g.reload * (kind === 'magc' ? 1.18 : 1), ev: 0 };
     g.reloading = true;
     this.breakL();
     this.cyc = -1;
@@ -348,7 +348,7 @@ export class Hold {
     const stow = this.sw ? pulse(this.sw.t / this.sw.dur, 0, 0.45, 0.45, 1) : 0;
     g.busy = !!(this.sw || this.rl || this.cyc >= 0);
     this.tickReload(dt);
-    if (I.reload || (g.ammo <= 0 && this.since > 0.35 && g.reserve > 0 && !down)) this.reload();
+    if (!this.ext && (I.reload || (g.ammo <= 0 && this.since > 0.35 && g.reserve > 0 && !down))) this.reload();
     if (busyL > 0.6 && this.rl) this.stopReload();
     this.cycleTick(dt);
     // ── how is it held ──
@@ -748,8 +748,8 @@ export class Hold {
     op[0] += Cp[0];
     op[1] += Cp[1];
     op[2] += Cp[2];
-    const bz = this.gun.id === 'coach' ? -0.33 : m.butt[2] < -0.05 ? m.butt[2] : m.butt[2];
-    set3(t0, 0, m.butt[1] + (this.gun.id === 'coach' ? 0.03 : 0), bz);
+    const bz = this.gun.coach || this.gun.id === 'coach' ? -0.33 : m.butt[2] < -0.05 ? m.butt[2] : m.butt[2];
+    set3(t0, 0, m.butt[1] + (this.gun.coach || this.gun.id === 'coach' ? 0.03 : 0), bz);
     qv(t0, oq, t0);
     op[0] -= t0[0];
     op[1] -= t0[1];
@@ -937,6 +937,7 @@ export class Hold {
       qv(t0, this.oq, T.p);
       for (let i = 0; i < 3; i++) this.op[i] = c.pose.wp[h * 3 + i] - t0[i];
     }
+    if (this.ext) return; // Softwall pulls the trigger itself (src/tps/gun.js, ops.shoot)
     // trigger
     const I = c.intent,
       can = this.up > 0.55 && !this.sw && c.state !== 'falling' && c.state !== 'dead' && (this.rw > 0.5 || c.body?.groundAim);
@@ -975,7 +976,7 @@ export class Hold {
       this.cyc = 0;
     }
     if (g.act === 'revolver') this.m.cylT += (2 * Math.PI) / g.mag;
-    fire(this);
+    (G.fire || fire)(this);
     if (g.act === 'slide' || g.act === 'gas') emit('casing', { char: c, gun: g, p: this.op, q: this.oq, v: c.root });
     this.punch();
   }
@@ -1127,9 +1128,12 @@ export class Hold {
         dy = cy[1] - pv[1];
       const nx = pv[0] + dx * cs - dy * sn - cy[0],
         ny = pv[1] + dx * sn + dy * cs - cy[1];
-      M.part('crane', 0, 0, 0, 0, 0, -c);
-      M.part('cyl', nx, ny, 0, 0, 0, -c + m.cyl);
-      M.part('eject', nx, ny, -0.03 * m.eject, 0, 0, -c + m.cyl, m.shellsOut ? 0 : 1);
+      if (M.revolver) M.revolver(c, m.cyl, m.eject, m.shellsOut);
+      else {
+        M.part('crane', 0, 0, 0, 0, 0, -c);
+        M.part('cyl', nx, ny, 0, 0, 0, -c + m.cyl);
+        M.part('eject', nx, ny, -0.03 * m.eject, 0, 0, -c + m.cyl, m.shellsOut ? 0 : 1);
+      }
     }
     if (act === 'break') {
       M.part('barrels', 0, 0, 0, 0.62 * m.barrels);
@@ -1169,5 +1173,6 @@ export class Hold {
         else M.partAt('mag', t0, q0);
       } else M.part('mag');
     }
+    M.flush?.();
   }
 }
