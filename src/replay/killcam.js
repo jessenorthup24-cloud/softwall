@@ -62,6 +62,7 @@ export class KillCam {
     s.seek(k.t - 0.05, false);
     const v = new V(),
       w = new V(),
+      sh = new V(),
       c = new V(),
       o = new V(at.x, at.y + 0.35, at.z),
       vic = new V(k.pos.x, k.pos.y + 1, k.pos.z);
@@ -82,7 +83,16 @@ export class KillCam {
               x = v.divideScalar(l).dot(w.copy(this.at).sub(c).normalize());
             return (x > 0.9 ? 1 : x > 0.8 ? 0.4 : 0) * (G.world.los(c, p) ? 1 : 0.15);
           };
-          const sc = Math.min(c.distanceTo(vic), 3.6) * 0.5 + seen(vic) * 3 + seen(o) * 1.4;
+          // all of him, not half of him behind a door post
+          const wide = c => {
+            v.copy(vic).sub(c).setY(0).normalize();
+            sh.set(vic.x - v.z * 0.32, vic.y - 0.3, vic.z + v.x * 0.32);
+            const l = seen(sh);
+            v.copy(vic).sub(c).setY(0).normalize();
+            sh.set(vic.x + v.z * 0.32, vic.y - 0.3, vic.z - v.x * 0.32);
+            return Math.min(l, seen(sh));
+          };
+          const sc = Math.min(c.distanceTo(vic), 3.6) * 0.5 + seen(vic) * 1.5 + wide(c) * 1.5 + seen(o) * 1.4;
           if (sc > best) {
             best = sc;
             this.cam = c.clone();

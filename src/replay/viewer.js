@@ -53,7 +53,7 @@ export class Viewer {
       return t;
     });
     this.say = el('div', 'rpsay', r);
-    el('div', 'rpwait', r).textContent = 'Rewinding the house';
+    el('div', 'rpwait', r).textContent = 'One moment';
     const top = el('header', 'rh', r),
       ex = btn(top, 'Exit', () => this.exit(), 'sm', 'back');
     ex.setAttribute('aria-label', 'Exit replay');
