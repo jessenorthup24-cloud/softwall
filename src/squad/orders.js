@@ -41,8 +41,9 @@ function go(B, p, sp, x = {}) {
 }
 // eyes on a place, on the move as well. A man running looks where he runs
 function eyes(B, p) {
+  const c = known(B, 2.5);
   if (B.arrived || !B.path) B.watch = p;
-  else if (B.speed < 4.2) {
+  else if (B.speed < 4.2 && !(c && c.pos.distanceTo(B.op.pos) < 11 && Math.abs(c.pos.y - B.op.pos.y) < 1.5)) {
     B.glance.copy(p);
     B.glanceT = G.time + 0.1;
   }
@@ -264,6 +265,8 @@ function stand(T, B, o, dt) {
   lock(B, d.look);
   B.wantC = d.k === 0 || d.k === 3 ? 1 : 0;
   o.high = d.k === 1 || d.k === 2 ? 1 : 0; // muzzle up behind a friend
+  // the first man on each side leans out for a look inside, if there is an inside to look at
+  if (d.k === 0 && P.kind === 'door' && (T.set || T.ph) && open(P)) o.wantLean = Math.sin(G.time * 2.1 + d.side * 1.6) > -0.2 ? (d.side ? -1 : 1) : 0;
   return true;
 }
 // a spread of places to stand near p, all with a free line to it
@@ -832,6 +835,14 @@ const ENTRY = {
       return;
     }
     if (T.ph === 3) {
+      if (!d.to) {
+        // back on his feet since the others went in
+        d.to = P.b.clone();
+        d.corner = P.b
+          .clone()
+          .addScaledVector(P.n, P.kind === 'hatch' ? 0 : -4)
+          .setY(P.b.y + 1.35);
+      }
       o.orders.u = d.in ? 0.92 : 1.35;
       set(o, 'enter', 'Going in');
       if (d.in) {
@@ -852,7 +863,9 @@ const ENTRY = {
         return;
       }
       eyes(B, d.corner);
-      if (go(B, d.to, 3.7, { near: 0.45 }) || (d.tt = (d.tt || 0) + dt) > 3.5) d.in = true;
+      // somebody in there: slow enough to hit him, but out of the doorway for the next man
+      const sp = B.target && nav.room(o.pos)?.id === P.rb?.id && hyp(o.pos, P.b) > 0.9 ? 1.5 : 3.7;
+      if (go(B, d.to, sp, { near: 0.45 }) || (d.tt = (d.tt || 0) + dt) > 3.5) d.in = true;
       return;
     }
     o.orders.u = 1;
@@ -1046,8 +1059,13 @@ const JOB = kind => ({
         d.j = 0;
         say(o, kind === 'plant' ? 'Planting, cover me' : 'On the device, cover me', kind === 'plant' ? 'bomb' : 'defuse');
       }
-      if (r.done) return T.end(true, '', kind === 'plant' ? 'Charge is set. Watch it' : 'Device is dead');
-      if (!r.ok && (d.j += dt) > 2) T.end(false, 'Somebody else is on it');
+      if (r.done) {
+        const men = T.up.slice();
+        T.end(true, '', kind === 'plant' ? 'Charge is set. Watching it' : 'Device is dead');
+        // nobody walks off from a live charge: they guard it until told otherwise
+        if (kind === 'plant') give('guard', men, { kind: 'floor', point: T.q.clone(), label: 'The charge', room: nav.room(T.q) }, {});
+      }
+      if (!r.done && !r.ok && (d.j += dt) > 2) T.end(false, 'Somebody else is on it');
       return;
     }
     o.job = null;
@@ -1259,6 +1277,31 @@ export const DEF = {
         L.push({ o, p });
       }
       posts(T, L, W.w, 'Holding');
+    },
+  },
+  // round the planted charge: everyone can see it, and between them the ways in
+  guard: {
+    ...HOLDING,
+    stay: true,
+    begin(T) {
+      const q = T.ctx.point;
+      posts(
+        T,
+        around(snap(q, 5) || q, T.men, {
+          min: 1.8,
+          step: 0.8,
+          gap: 1.6,
+          see: q,
+          hs: 0.5,
+          score: p => Math.max(0, 3 - hyp(p, q)) * 0.6 + (form.inLane(p, 0.6, 3) ? 1 : 0),
+        }),
+        null,
+        'Guarding the charge',
+      );
+    },
+    tick(T, dt, up) {
+      if (M().plant.state !== 'planted') return T.end(true);
+      T.set = true;
     },
   },
   cover: {
