@@ -23,7 +23,8 @@ const V = THREE.Vector3,
 export const RADIUS = 0.27,
   STAND = 1.74,
   CROUCH = 1.12,
-  LOW = 0.6; // capsule height while downed
+  LOW = 0.6, // capsule height while downed
+  TRADE = { attack: 0.46, defend: 0.4 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
 const headless = typeof document === 'undefined';
 let models = null,
   uid = 0,
@@ -422,7 +423,7 @@ export const ops = {
     if (h.zone === 'head' && !h.blast && h.amount > 40 && h.shooter?.team !== op.team) amt = Math.max(amt, 101);
     const sh = h.shooter;
     if (sh && !sh.isPlayer && !h.blast) {
-      if (!op.isPlayer) amt = Math.min(amt * 0.42, 48);
+      if (!op.isPlayer) amt = Math.min(amt * TRADE[sh.team], 48);
       else if (h.zone === 'head' && G.match.cfg?.difficulty !== 'elite') amt = Math.min(amt, G.match.cfg?.difficulty === 'recruit' ? 38 : 62);
     } // bots trade slowly with each other so the player decides fights; no cheap one-taps on the player below elite
 
