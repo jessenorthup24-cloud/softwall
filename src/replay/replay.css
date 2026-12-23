@@ -56,3 +56,4 @@
 #ui .roundend .btn.wr{pointer-events:auto;margin-top:.6rem}#ui .redeploy .btn.wr{margin-left:1.2rem}
 .wrs{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:1.2rem}.wrs>b{width:100%;font-size:var(--t2)}.wrs>span{font-size:var(--t1);color:var(--paper2)}#ui .wrs .btn{border-bottom:.3rem solid var(--us)}#ui .wrs .btn.lost{border-color:var(--th)}
 .kc .dot{left:50%;top:50%;width:.5rem;height:.5rem;margin:-.25rem;background:var(--paper);box-shadow:0 0 0 .12rem rgba(20,17,13,.6);border-radius:50%}
+.kc .kb::before{content:"";position:absolute;inset:-3rem -9rem -2.6rem -4rem;background:radial-gradient(ellipse at 30% 60%,rgba(14,11,8,.62),transparent 70%);z-index:-1}

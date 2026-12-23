@@ -114,7 +114,7 @@ export const menu = {
     else this.resume();
   },
   pause() {
-    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking) return;
+    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking || G.replay?.active) return;
     G.paused = true;
     this.show('pause');
     G.audio.duck?.(true);

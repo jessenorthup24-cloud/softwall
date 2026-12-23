@@ -61,26 +61,33 @@ export class KillCam {
       k = this.k;
     s.seek(k.t - 0.05, false);
     const v = new V(),
+      w = new V(),
       c = new V(),
       o = new V(at.x, at.y + 0.35, at.z),
       vic = new V(k.pos.x, k.pos.y + 1, k.pos.z);
-    let best = -1;
-    this.at = o.clone().lerp(vic, 0.5);
-    for (let e = 0; e < 3; e++)
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2,
-          y = [0.25, 0.5, 0.05][e];
-        v.set(Math.cos(a), y, Math.sin(a)).normalize();
-        const h = G.world.raycast(this.at, v, 4.6, {}),
-          d = Math.min(4.3, h ? h.dist - 0.25 : 4.3);
-        if (d < 0.6) continue;
-        c.copy(this.at).addScaledVector(v, d);
-        const sc = Math.min(d, 3.4) + (G.world.los(c, vic) ? 2 : 0) + (G.world.los(c, o) ? 1.2 : 0);
-        if (sc > best) {
-          best = sc;
-          this.cam = c.clone();
+    let best = -1e9;
+    this.at = vic.clone().lerp(o, vic.distanceTo(o) > 3 ? 0.3 : 0.45);
+    for (const from of [vic, this.at])
+      for (const y of [0.3, 0.6, 0.02])
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          v.set(Math.cos(a), y, Math.sin(a)).normalize();
+          const h = G.world.raycast(from, v, 5, {}),
+            d = Math.min(4.4, h ? h.dist - 0.25 : 4.4);
+          if (d < 0.8) continue;
+          c.copy(from).addScaledVector(v, d);
+          // in the picture, not hidden, and far enough back to make sense of it
+          const seen = p => {
+            const l = v.copy(p).sub(c).length() || 1,
+              x = v.divideScalar(l).dot(w.copy(this.at).sub(c).normalize());
+            return (x > 0.9 ? 1 : x > 0.8 ? 0.4 : 0) * (G.world.los(c, p) ? 1 : 0.15);
+          };
+          const sc = Math.min(c.distanceTo(vic), 3.6) * 0.5 + seen(vic) * 3 + seen(o) * 1.4;
+          if (sc > best) {
+            best = sc;
+            this.cam = c.clone();
+          }
         }
-      }
     this.cam ||= this.at.clone().add(v.set(1, 1.5, 1));
   }
   frame(real) {
