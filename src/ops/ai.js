@@ -176,7 +176,8 @@ function hear(pos, rad, srcTeam, src, kind) {
     if (kind === 'step' && B.ears.some(q => q.src === src)) continue;
     const op = D < 3 ? 1 : (G.world.openness?.(pos, o.eye) ?? 1);
     if (D > r * (0.42 + 0.58 * op)) continue;
-    const er = (0.3 + D * 0.12) * (1.75 - op) * (kind === 'shot' ? 0.75 : 1) * (Math.abs(pos.y - o.pos.y) > 1.8 ? 1.5 : 1);
+    const flash = kind === 'shot' && G.world.los(o.eye, pos) ? 0.3 : 1, // saw the muzzle
+      er = flash * (0.3 + D * 0.12) * (1.75 - op) * (kind === 'shot' ? 0.75 : 1) * (Math.abs(pos.y - o.pos.y) > 1.8 ? 1.5 : 1);
     if (B.ears.length < 8) B.ears.push({ at: G.time + B.sk.react * R(0.45, 0.95), p: new V(pos.x + R(-er, er), pos.y, pos.z + R(-er, er)), src, kind, er });
   }
 }
@@ -235,6 +236,10 @@ G.on('bulletPath', x => {
       er = 0.5 + D * 0.1;
     a.set(s.pos.x + R(-er, er), s.pos.y, s.pos.z + R(-er, er));
     learn(B, s, a, { err: er, conf: 0.7, src: 'hurt' });
+    if (!B.target && !B.lockAim) {
+      B.glance.copy(a).y += 1.25; // the crack gives the line away
+      B.glanceT = G.time + 1.1;
+    }
   }
 });
 const fell = x => {
@@ -837,7 +842,11 @@ export class Brain {
     if (s && s !== this.op && s.team !== this.op.team) {
       const er = 0.4 + s.pos.distanceTo(this.op.pos) * 0.08;
       learn(this, s, a.set(s.pos.x + R(-er, er), s.pos.y, s.pos.z + R(-er, er)), { err: er, conf: 0.9, src: 'hurt' });
-      if (!this.target) this.glanceT = angleTo(this.op.eye, a, this.glance) ? G.time + 1.2 : 0;
+      // a hit tells you the direction, whatever is in between
+      if (!this.target) {
+        this.glance.copy(a).y += 1.25;
+        this.glanceT = G.time + 1.4;
+      }
     }
     this.strafeT = 0;
     bark(this.op, 'hurt');
@@ -948,7 +957,8 @@ export class Brain {
           (o.lastHit?.shooter === n && G.time - o.lastHit.t < 2 ? 6 : 0) +
           (Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.35 ? 3 : 0) + // his muzzle is on me
           (n.job ? 4 : 0) + // on the device or on a body
-          (n.brain?.reloadT > 0.4 ? 2 : 0);
+          (n.brain?.reloadT > 0.4 ? 2 : 0) +
+          (live().some(m => m !== o && m.team === o.team && m.alive && m.brain?.target === n) ? 5 * this.sk.coop : 0); // both on the same man
         if (sc > bs) {
           bs = sc;
           best = n;
@@ -1458,7 +1468,11 @@ export class Brain {
         if (D < 2.2) s.mode = 'back';
         else if (!onMe && rnd() < 0.3 + this.sk.calm * 0.6) s.mode = 'still'; // he has not seen me: a steady shot beats dancing
         else if (help && o.hp > 60 && D > 4 && D < 10 && rnd() < this.sk.coop * 0.2) s.mode = 'wide'; // two against one: open the angle
-        else s.mode = q < 0.3 ? 'still' : q < 0.93 ? 'side' : o.hp > n.hp ? 'push' : 'side';
+        else if (q > 0.55 && D > 4) {
+          // down on one knee and steady: smaller to hit, better aim
+          s.mode = 'still';
+          s.crouch = q > 0.72;
+        } else s.mode = q < 0.1 ? 'still' : q < 0.5 ? 'side' : o.hp > n.hp ? 'push' : 'side';
         this.strafe = rnd() < 0.5 ? -1 : 1;
       }
       this.stop();
@@ -1543,7 +1557,7 @@ export class Brain {
           return;
         }
         s.ph = 'out';
-        s.t = R(0.9, 1.7);
+        s.t = R(1.1, 2.1);
         s.hit = false;
         s.dip = rnd() < 0.35; // not always at the same height
         s.lean = rnd() < 0.5 ? 1 : -1;
@@ -1558,9 +1572,10 @@ export class Brain {
         if (this.arrived) o.wantLean = 0;
       }
       if (this.target) s.hit = true;
+      if (this.target && !aimedAt(this.target, o)) s.t = Math.max(s.t, 0.4); // he is looking elsewhere: keep at it
       if ((s.t -= dt) <= 0 || empty || (o.lastHit && now - o.lastHit.t < 0.25 && s.t < 0.9)) {
         s.ph = 'in';
-        s.t = R(0.5, 1.25) * (0.7 + this.nerve * 0.4);
+        s.t = R(0.35, 0.9) * (0.7 + this.nerve * 0.4);
         s.n++;
         if (s.cv) s.cv.n = s.n;
         if (!s.hit) s.dry++;
