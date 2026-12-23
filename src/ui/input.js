@@ -63,7 +63,7 @@ let layer,
   hid = {};
 let wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
-const isPlay = () => !editing && !G.paused && !G.menu?.blocking && G.match.phase !== 'menu',
+const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !G.plan?.open && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
 
 export const input = {
@@ -325,7 +325,7 @@ function visible(id) {
   if (editing) return !b.opt || leftFire();
   if (G.match.phase === 'end') return false;
   if (b.ctx) return !!G.prompt && (G.player.alive || inDrone());
-  if (id === 'drone') return inDrone();
+  if (id === 'drone') return inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
   if (inDrone()) return id === 'jump';
   if (!G.player.alive) return false;
   if (b.opt) return leftFire();
@@ -360,7 +360,7 @@ function syncButtons() {
     layer._dv = dv;
     layer.classList.toggle('dv', dv);
     btnEl.jump._l.textContent = dv ? 'Jump' : '';
-    btnEl.drone._l.textContent = dv ? 'Leave drone' : '';
+    btnEl.drone._l.textContent = dv ? 'Leave drone' : 'Drone';
   }
   if (layer._sf !== sf) {
     layer._sf = sf;
@@ -786,7 +786,7 @@ let noLock = false,
   mx = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
-  if (input.device !== 'mouse' || noLock || input.locked) return;
+  if (input.device !== 'mouse' || noLock || input.locked || G.plan?.open) return;
   const c = G.renderer?.domElement;
   if (!c?.requestPointerLock) {
     noLock = true;

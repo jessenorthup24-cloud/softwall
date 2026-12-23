@@ -992,6 +992,7 @@ const KEYS = [
   ['X', 'Other gadget'],
   ['V', 'Melee'],
   ['T', 'Drone'],
+  ['N', 'Squad go'],
   ['Z', 'Ping'],
   ['B', 'Fire mode'],
   ['Tab', 'Scores'],
@@ -999,7 +1000,8 @@ const KEYS = [
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
   ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'],
-  ['drone', 'Scout first', 'You start each attack with a drone. Anyone it sees stays marked for your team. Tap to ping.'],
+  ['board', 'Draw the plan', 'Each round starts at the whiteboard. Drag from a magnet to draw a route, then pick what he does there. Tap Go to start.'],
+  ['drone', 'Send a drone', 'Attacking, you carry two drones. Anyone they see stays marked for your team. Tap to ping.'],
   ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
   ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Close what you cannot watch.'],
   ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],
