@@ -197,6 +197,7 @@ function fail(code) {
     denied: f
       ? 'The browser or app refuses to share motion data here. If it has a site setting for motion sensors, allow it and try again.'
       : 'Motion sensors are turned off for this site. Allow them in the browser’s site settings, then try again.',
+    app: 'Motion is not available here. The Claude app does not pass it on to games. Open this game’s link in Chrome to use gyro.',
     asked: 'The browser needs your OK first. Try again and choose Allow when it asks about motion sensors.',
     none: 'The browser reports no gyroscope on this device.',
     unsupported: 'This browser does not offer the motion sensor. Try Chrome.',
@@ -257,9 +258,28 @@ const permission = async () => {
     return '';
   }
 };
+// Inside a claude.ai page the viewer is asked through that page's own permission call, and saying yes reloads the game (the setting is saved, so
+// gyro then starts by itself). The namespace is fetched early: asking has to happen right after a tap.
+let host = null;
+const hostReady = (async () => {
+  try {
+    host = (await window.claude?.use?.('permissions')) || null;
+  } catch {}
+  return host;
+})();
+const hostState = async () => {
+  try {
+    return host ? String((await host.state('motion')) ?? '') : '';
+  } catch {
+    return '';
+  }
+};
+const soon = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
 // Gyro was left on last time: start it, or wait for the first tap where the browser has to ask.
 export async function resumeGyro() {
-  if (!asks() || (await permission()) === 'granted') return startGyro();
+  if (window.claude?.use) await soon(hostReady, 8000);
+  const hs = await hostState();
+  if (hs === 'unavailable' || hs === 'denied' || ((!hs || hs === 'granted') && (!asks() || (await permission()) === 'granted'))) return startGyro();
   const go = () => {
     removeEventListener('click', go, true);
     if (settings.gyro && gyro.state === 'off') startGyro();
@@ -272,6 +292,23 @@ export async function startGyro() {
   const me = run;
   gyro.state = 'wait';
   G.emit('gyro', gyro);
+  if (window.claude?.use && !host) await soon(hostReady, 1500);
+  if (me !== run) return false;
+  if (host) {
+    let st = await hostState();
+    if (st !== 'granted' && st !== 'unavailable') {
+      try {
+        await host.request(['motion']);
+      } catch {}
+      st = await hostState();
+    }
+    if (me !== run) return false;
+    if (st === 'unavailable') {
+      fail('app');
+      return false;
+    }
+    if (st === 'denied') permDenied = true;
+  }
   if (asks()) {
     let a = '';
     try {
