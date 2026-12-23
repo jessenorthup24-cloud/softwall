@@ -1966,12 +1966,8 @@ export class Brain {
         fz = -Math.cos(pl.yaw),
         al = dx * fx + dz * fz,
         sd = dx * -fz + dz * fx;
-      if (this.goal?.k === 'order' && mv > 0.3) {
-        // on a drawn route he slips past you instead of being held back
-        const c2 = (dz * o.want.x - dx * o.want.z >= 0 ? 1 : -1) * (D < 0.8 ? 1.5 : 0);
-        o.want.x += (dz / D) * c2;
-        o.want.z -= (dx / D) * c2;
-      } else if (al > 0.2 && al < 7 && Math.abs(sd) < 0.55 && !o.job) {
+      if (this.goal?.k === 'order') G.squad.avoid(this); // under command: src/squad decides how he gives way
+      else if (al > 0.2 && al < 7 && Math.abs(sd) < 0.55 && !o.job) {
         const k = (sd >= 0 ? 1 : -1) * (al < 3 ? 2.6 : 1.5);
         o.want.x += -fz * k;
         o.want.z += fx * k;
@@ -2247,7 +2243,7 @@ export class Brain {
     if (!want) return;
     d.set(-Math.sin(o.aimY) * Math.cos(o.aimP), Math.sin(o.aimP), -Math.cos(o.aimY) * Math.cos(o.aimP));
     const f = G.ops.raycast(o.eye, d, D + 1, o);
-    if (f && f.op.team === o.team) {
+    if ((f && f.op.team === o.team) || G.squad?.holdFire?.(o, d, D)) {
       this.pause = G.time + 0.15;
       this.strafeT = 0;
       return;

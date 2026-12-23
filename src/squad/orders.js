@@ -1,752 +1,1455 @@
-// Drawn orders, carried out. A bot with op.orders walks its nodes one by one, does the job at each stop, and is handed back to the normal AI
-// when the order is finished, impossible or overtaken by the round. ai.js only calls goal() from think() and run() from run().
-import * as THREE from 'three';
-import { G, standing } from '../core/ctx.js';
+/* Squad orders, carried out. One order given to several men is one Task: it plans places and roles, moves everyone through the phases together,
+   and each man's brain asks it every frame what to do next. ai.js only calls goal() from think() and run() from run(); fighting stays there.
+   op.orders = { id, T, st, label, a, done } is the live order of a man. A man with nothing special to do has one too: follow, or post in defence. */
+import { G, standing, clamp } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
-import { charge, use, known, team } from '../ops/ai.js';
-import { solve, nearest, gap, len } from './route.js';
-import { roomAt, levelY, levelAt } from './geo.js';
-const V = THREE.Vector3,
-  a = new V(),
+import { charge, use, known } from '../ops/ai.js';
+import { V, hyp, WALK, pathLen, walk, snap, outside, roomName, portalOf, stackSpots, inRoom, lane, sees, open, boarded, steel } from './geo.js';
+import * as form from './follow.js';
+const a = new V(),
   b = new V(),
-  hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z),
-  WALK = { danger: 0, partial: false },
-  WAIT_MAX = 45,
-  LATE = 38;
-const say = (o, text, ic) => G.emit('bark', { op: o, kind: 'order', text, icon: ic });
-// ---------------------------------------------------------------- what an action aims at
-const steelable = p =>
-  p.type !== 'concrete' && p.type !== 'roof' && !(p.def.openings || []).length && p.w >= 0.75 && p.h >= 2 && p.def.matA !== 'garage_door';
-function wallNear(s, ok, max) {
-  // the wall he faces: first one along the aim, else the closest
-  const y = levelY(s.l),
-    ax = (s.aim?.x ?? s.x) - s.x,
-    az = (s.aim?.z ?? s.z) - s.z,
-    L = Math.hypot(ax, az);
-  let best = null,
-    bs = 1e9;
-  for (const w of nav.walls) {
-    if (Math.abs(w.O[1] - y) > 0.3 || w.h < 1.3 || (L <= 0.3 && !ok(w))) continue;
-    const wx = w.O[0] + w.u[0] * Math.max(0, Math.min(w.w, (s.x - w.O[0]) * w.u[0] + (s.z - w.O[2]) * w.u[2])),
-      wz = w.O[2] + w.u[2] * Math.max(0, Math.min(w.w, (s.x - w.O[0]) * w.u[0] + (s.z - w.O[2]) * w.u[2]));
-    let u = (wx - w.O[0]) * w.u[0] + (wz - w.O[2]) * w.u[2],
-      d = Math.hypot(wx - s.x, wz - s.z),
-      sc = d + 3;
-    if (L > 0.3) {
-      const c = w.ax ? w.O[0] - s.x : w.O[2] - s.z,
-        v = w.ax ? ax : az;
-      if (Math.abs(v) > 1e-3 && c / v > 0) {
-        const t = c / v,
-          m = w.ax ? s.z + az * t - w.O[2] : s.x + ax * t - w.O[0];
-        if (m >= -0.05 && m <= w.w + 0.05) {
-          u = Math.max(0, Math.min(w.w, m));
-          d = t * L;
-          sc = d;
-        }
-      }
-    }
-    if (d > max || sc >= bs) continue;
-    bs = sc;
-    best = { w, u };
-  }
-  if (!best || !ok(best.w)) return null;
-  const { w } = best,
-    m = Math.min(0.7, w.w / 2),
-    u = Math.max(m, Math.min(w.w - m, best.u)),
-    at = new V(w.O[0] + w.u[0] * u, y, w.O[2] + w.u[2] * u),
-    sg = (s.x - at.x) * w.n[0] + (s.z - at.z) * w.n[2] >= 0 ? 1 : -1;
-  return { wall: w, at, n: new V(w.n[0] * sg, 0, w.n[2] * sg) };
+  UP = new V(0, 1, 0);
+export const live = [];
+export const log = []; // finished orders, for measuring: { id, ok, why, t, n }
+export const say = (o, text, ic) => o && G.emit('bark', { op: o, kind: 'order', text, icon: ic });
+const M = () => G.match,
+  me = () => G.player.op,
+  att = o => o.team === 'attack',
+  lead = () => (standing(me()) ? me() : null),
+  near = (men, p) => men.slice().sort((x, y) => hyp(x.pos, p) + Math.abs(x.pos.y - p.y) * 3 - hyp(y.pos, p) - Math.abs(y.pos.y - p.y) * 3),
+  has = (men, k) => men.filter(o => o.gear?.[k] > 0),
+  sum = (men, k) => men.reduce((n, o) => n + (o.gear?.[k] || 0), 0),
+  low = s => s[0].toLowerCase() + s.slice(1),
+  the = ctx => (ctx.kind === 'none' ? 'here' : 'the ' + low(ctx.label).replace(/, door out$/, ' door'));
+const LABEL = { follow: 'Following', post: 'On post', move: 'Moving', hold: 'Holding', wait: 'Waiting for Go' };
+export function set(o, st, label) {
+  const od = o.orders;
+  od.st = st;
+  od.label = label || LABEL[st] || '';
 }
-function openingNear(s, ok, max) {
-  const y = levelY(s.l),
-    p = s.aim || s;
-  let best = null,
-    bd = max;
-  for (const o of nav.openings) {
-    if (o.panel.kind !== 'wall' || Math.abs(o.panel.O[1] - y) > 0.3 || !ok(o)) continue;
-    const d = Math.hypot(o.center.x - p.x, o.center.z - p.z),
-      e = Math.hypot(o.center.x - s.x, o.center.z - s.z);
-    if (e < max + 1.5 && d < bd) {
-      bd = d;
-      best = o;
-    }
-  }
-  return best && { o: best, at: new V(best.center.x, y, best.center.z) };
-}
-export function target(s) {
-  if (s.k === 'breach') {
-    const T = wallNear(s, w => w.type !== 'concrete' && w.type !== 'roof', 4.5),
-      w = T?.wall,
-      q = w && gap(w, (T.at.x - w.O[0]) * w.u[0] + (T.at.z - w.O[2]) * w.u[2], T.n.x * w.n[0] + T.n.z * w.n[2] > 0 ? 1 : -1, s.l);
-    if (!q) return null;
-    T.at.x = q.x;
-    T.at.z = q.z;
-    T.out = q.out;
-    T.in = q.in;
-    return T;
-  }
-  if (s.k === 'reinforce') return wallNear(s, steelable, 4.5);
-  if (s.k === 'barricade') return openingNear(s, o => !!G.world.opens?.get(o.id)?.barr, 3.5);
-  if (s.k === 'mine') return openingNear(s, o => (o.kind === 'door' || o.kind === 'arch') && o.w <= 2, 3.5);
-  return null;
-}
-export const plantSpot = s => {
-  let best = null,
-    bd = 1e9;
-  const site = G.match.site;
-  if (!site || !site.rooms.includes(roomAt(s.x, s.z, s.l)?.id)) return null;
-  for (const q of site.plant) {
-    const d = Math.hypot(q[0] - s.x, q[2] - s.z);
-    if (levelAt(q[1]) === s.l && d < bd) {
-      bd = d;
-      best = q;
-    }
-  }
-  return best && new V(...best);
-};
-// what this man can do at this spot. [key, label, icon]
-export const ACTS = {
-  hold: ['Hold angle', 'ads', 'Hold'],
-  clear: ['Clear room', 'op', 'Clear'],
-  breach: ['Breach', 'breach'],
-  flash: ['Flash', 'flash'],
-  smoke: ['Smoke', 'smoke'],
-  frag: ['Frag', 'frag'],
-  plant: ['Plant', 'bomb'],
-  follow: ['Follow me', 'helmet', 'Follow'],
-  reinforce: ['Reinforce', 'reinforce'],
-  barricade: ['Barricade', 'boards'],
-  mine: ['Trip mine', 'trap'],
-  wire: ['Wire', 'wire'],
-  roam: ['Roam', 'move'],
-  go: ['Keep going', 'chev'],
-};
-const GEAR = { breach: 1, flash: 1, smoke: 1, frag: 1, mine: 1, wire: 1 };
-export const throws = k => k === 'flash' || k === 'smoke' || k === 'frag';
-export function choices(op, s, used = {}) {
-  const L =
-    op.team === 'attack'
-      ? ['hold', 'clear', 'breach', 'flash', 'smoke', 'frag', 'plant', 'follow']
-      : ['hold', 'reinforce', 'barricade', 'mine', 'wire', 'roam'];
-  return (s.end ? L : ['go', ...L.filter(k => k !== 'follow' && k !== 'roam' && k !== 'plant')]).filter(k => {
-    if (GEAR[k] && (op.gear?.[k] || 0) - (used[k] || 0) <= 0) return false;
-    if (k === 'plant') return !!plantSpot(s);
-    if (k === 'clear') return !!roomAt(s.x, s.z, s.l) && !roomAt(s.x, s.z, s.l).outdoor;
-    if (k === 'breach' || k === 'reinforce' || k === 'barricade' || k === 'mine') return !!target({ ...s, k, aim: null }) || !!target({ ...s, k });
+// ---------------------------------------------------------------- getting about, looking about
+function go(B, p, sp, x = {}) {
+  const o = B.op,
+    D = hyp(o.pos, p),
+    y = Math.abs(o.pos.y - p.y) < 0.8;
+  if (D < (x.near ?? 0.24) && y) {
+    if (B.hasDest || !B.arrived) B.stop();
     return true;
-  });
+  }
+  B.move(p, sp, { danger: x.danger ?? 0.1, loose: x.loose ?? 0.03, vault: x.vault ?? 1, drop: x.drop ?? 1.2, noVault: x.noVault });
+  return B.arrived && D < 0.55 && y;
 }
-// ---------------------------------------------------------------- plan -> op.orders
-export function compile(op, plan, color) {
-  if (!plan?.raw.length) return null;
-  const r = solve(op.pos, plan.raw, op.gear);
-  if (!r.nodes.length) return null;
-  attach(r.nodes, plan.stops);
-  return { nodes: r.nodes, i: 0, color, st: 'move', done: false, a: null, mode: null, track: null, stall: 0, best: 99, fails: 0, log: [], t: G.time };
-}
-export function attach(nodes, stops) {
-  for (const s of stops) {
-    if (s.cross) {
-      let n = null,
-        bd = 1.6;
-      for (const q of nodes)
-        if (q.kind === 'breach') {
-          const d = Math.hypot(q.at.x - s.x, q.at.z - s.z);
-          if (d < bd) {
-            bd = d;
-            n = q;
-          }
-        }
-      if (n) n.wait = !!s.wait;
-      continue;
-    }
-    if (s.end) {
-      nodes[nodes.length - 1].stop = s;
-      continue;
-    }
-    const h = nearest(nodes, s.x, s.z, s.l);
-    if (!h) continue;
-    const [i, t] = h,
-      p = nodes[i],
-      q = nodes[i + 1];
-    if (!q || q.kind === 'vault' || q.kind === 'drop' || p.kind === 'breach' || t * hyp(p, q) < 0.3) p.stop = p.kind === 'breach' ? p.stop : s;
-    else {
-      const n = p.clone().lerp(q, t);
-      n.kind = q.kind === 'break' ? 'break' : 'walk';
-      n.opening = q.opening;
-      n.stop = s;
-      nodes.splice(i + 1, 0, n);
-    }
+// eyes on a place, on the move as well. A man running looks where he runs
+function eyes(B, p) {
+  if (B.arrived || !B.path) B.watch = p;
+  else if (B.speed < 4.2) {
+    B.glance.copy(p);
+    B.glanceT = G.time + 0.1;
   }
 }
-// ---------------------------------------------------------------- the runner
-export const sync = { t: -99 };
-export const waiting = () => G.ops.list.filter(o => standing(o) && o.orders && !o.orders.done && o.orders.st === 'wait');
-export function release(o, why) {
-  const od = o.orders,
-    B = o.brain;
-  if (!od || od.done) return;
-  od.done = true;
-  od.why = why;
-  od.st = '';
-  if (od.a) od.a.go ||= why; // a charge held for the call goes off
-  od.a = null;
+// eyes stay on that place unless someone is close or in the same direction
+function lock(B, p) {
+  const o = B.op,
+    c = known(B, 6);
+  B.watch = p;
+  B.lockAim = true;
+  if (!c) return;
+  const w = Math.atan2(-(c.pos.x - o.pos.x), -(c.pos.z - o.pos.z)) - Math.atan2(-(p.x - o.pos.x), -(p.z - o.pos.z)),
+    off = Math.abs(Math.atan2(Math.sin(w), Math.cos(w)));
+  if (c.pos.distanceTo(o.pos) < 5 || off < 0.7) B.lockAim = false;
+}
+const inside = o => !outside(nav.room(o.pos));
+// ---------------------------------------------------------------- tasks
+export class Task {
+  constructor(id, men, ctx, x) {
+    this.id = id;
+    this.men = men;
+    this.ctx = ctx;
+    this.ph = 0;
+    this.t = 0; // in this phase
+    this.t0 = G.time;
+    this.go = !x.wait;
+    this.wait = !!x.wait;
+    this.sub = x.sub || null;
+    this.by = new Map();
+    this.def = DEF[id];
+    live.push(this);
+  }
+  d(o) {
+    let q = this.by.get(o);
+    if (!q) this.by.set(o, (q = {}));
+    return q;
+  }
+  next(ph) {
+    this.ph = ph;
+    this.t = 0;
+  }
+  tick(dt) {
+    this.t += dt;
+    this.men = this.men.filter(o => o.orders?.T === this);
+    const up = this.men.filter(standing);
+    if (!up.length) {
+      if (!this.men.some(o => o.alive)) this.end(false, 'lost');
+      return;
+    }
+    this.up = up;
+    if (!this.go && this.set) {
+      if (!this.told) {
+        this.told = true;
+        say(up[0], up.length > 1 ? 'Set. On your go' : 'In position. On your go', 'check');
+        G.emit('squadReady', { ops: up.slice() });
+      }
+      // nobody waits for ever, and nobody waits while he is shot at from the front
+      if (!lead() && this.t > 3) this.go = true;
+    }
+    this.def.tick?.(this, dt, up);
+  }
+  end(ok, why, text) {
+    if (this.over) return;
+    this.over = true;
+    this.go = true;
+    const i = live.indexOf(this);
+    if (i >= 0) live.splice(i, 1);
+    log.push({ id: this.id, sub: this.sub, ok, why: why || '', t: G.time - this.t0, n: this.men.length });
+    if (log.length > 200) log.shift();
+    if (text) say(this.men.find(standing), text, ok ? 'check' : 'back');
+    for (const o of this.men) if (o.orders?.T === this) resume(o);
+  }
+}
+const fresh = o => {
+  const B = o.brain;
   o.job = null;
   if (!B) return;
-  B.stop();
   B.lockAim = false;
   B.watch = null;
-  B.goal = null;
+  B.hasDest = false;
+  B.path = null;
+  if (B.req) nav.cancel(B.req);
+  B.req = null;
+  B.arrived = false;
   B.rethink = 0;
-  if (o.team === 'attack' && !B.squad) {
-    // back into the attack as a pair of one: straight to clearing and planting
-    const P = team('attack'),
-      S = { id: 20 + o.id, members: [o], entry: null, seen: new Map(), phase: 'assault', t: G.time, escort: null, stage: null, breachPanel: null };
-    (P.squads ||= []).push(S);
-    B.squad = S;
-    B.slot = 0;
+  if (B.goal?.k === 'order') B.goal = null;
+};
+export function assign(o, od) {
+  const old = o.orders;
+  o.orders = { a: null, st: 'move', label: '', done: false, ...od };
+  if (old?.T && old.T !== od.T) old.T.men = old.T.men.filter(q => q !== o);
+  fresh(o);
+}
+// the order a man goes back to when a small job is done
+const lasting = od => (od ? (od.T && !od.T.over && DEF[od.id]?.stay ? od : od.T ? od.prev || null : od) : null);
+function resume(o) {
+  const p = o.orders?.prev;
+  if (p?.T && !p.T.over) {
+    p.T.men.push(o);
+    o.orders = p;
+    p.a = null;
+    fresh(o);
+    if (!live.includes(p.T)) live.push(p.T);
+  } else base(o);
+}
+export function base(o) {
+  assign(o, att(o) ? { id: 'follow', st: 'follow', label: LABEL.follow } : { id: 'post', st: 'post', label: LABEL.post });
+}
+export function give(id, men, ctx, x) {
+  const T = new Task(id, men.slice(), ctx, x),
+    why = T.def.begin(T, x);
+  if (why) {
+    live.splice(live.indexOf(T), 1);
+    return why;
+  }
+  // a job for one man out of the group leaves the others where they are
+  for (const o of T.men) assign(o, { id, T, prev: T.def.small ? lasting(o.orders) : null });
+  for (const o of T.men) T.def.start?.(T, o);
+  return null;
+}
+export const waiting = () => G.ops.list.filter(o => standing(o) && o.orders?.st === 'wait');
+// ---------------------------------------------------------------- shared planning
+const portal = (ctx, from) => (ctx._p === undefined ? (ctx._p = portalOf(ctx, from || G.player.pos)) : ctx._p);
+export { portal };
+// left and right of the door, whoever is nearer to a side goes there, nobody crosses in front of it without need
+function share(T, men, P, clear) {
+  const S = stackSpots(P, clear),
+    lat = o => (o.pos.x - P.c.x) * P.r.x + (o.pos.z - P.c.z) * P.r.z,
+    L = men.slice().sort((x, y) => lat(x) - lat(y));
+  let n0 = S[0].length ? (S[1].length ? Math.round(men.length / 2) : men.length) : 0;
+  if (S[0].length && S[1].length && men.length % 2)
+    n0 = L.filter(o => lat(o) < 0).length > men.length / 2 ? Math.ceil(men.length / 2) : Math.floor(men.length / 2);
+  n0 = clamp(n0, Math.max(0, men.length - S[1].length), S[0].length);
+  const left = L.slice(0, n0),
+    right = L.slice(n0),
+    rest = [];
+  for (const [side, G2] of [
+    [0, left],
+    [1, right],
+  ]) {
+    G2.sort((x, y) => hyp(x.pos, S[side][0] || P.a) - hyp(y.pos, S[side][0] || P.a));
+    G2.forEach((o, k) => {
+      const q = S[side][k],
+        d = T.d(o);
+      d.side = side;
+      d.k = k;
+      if (q) d.p = q;
+      else rest.push(o);
+    });
+  }
+  // no wall left: hang back and watch the rear
+  rest.forEach((o, i) => {
+    const d = T.d(o);
+    d.k = 3;
+    d.p =
+      [
+        [1.4, 2],
+        [-1.4, 2],
+        [0.8, 3],
+        [-2.4, 2.4],
+        [0, 1.6],
+      ]
+        .slice(i)
+        .map(([r, n]) =>
+          snap(
+            a
+              .copy(P.a)
+              .addScaledVector(P.r, r)
+              .addScaledVector(P.kind === 'hatch' ? a.set(0, 0, 0) : P.n, n),
+            3,
+          ),
+        )
+        .find(q => q && nav.room(q)?.id === P.ra?.id) || P.a.clone();
+  });
+  return S[0].length + S[1].length;
+}
+const stackLabel = (T, o) => {
+  const d = T.d(o);
+  return T.P.kind === 'hatch' ? 'At the hatch' : d.k === 3 ? 'Watching the rear' : d.side ? 'Stacked right' : 'Stacked left';
+};
+// stand at the wall, weapon on the opening, the last man on a side looks back
+function stand(T, B, o, dt) {
+  const d = T.d(o),
+    P = T.P,
+    // once in place a nudge from a neighbour does not send him off again
+    at = go(B, d.p, hyp(o.pos, d.p) > 6 ? 4.8 : 3, { danger: 0.05, near: d.here ? 0.6 : 0.24 });
+  d.here = at;
+  B.careful = false;
+  if (!at) {
+    B.wantC = 0;
+    if (hyp(o.pos, d.p) < 4) eyes(B, (d.w ||= P.c.clone().setY(P.c.y + 1.3)));
+    // somebody or something is in his place: close enough will do
+    d.t = (d.t || 0) + dt;
+    const L = hyp(o.pos, d.p);
+    return L < 0.9 ? d.t > 3 : L < 2 ? d.t > 7 : d.t > 22;
+  }
+  const back = d.k >= 2;
+  d.look ||= new V();
+  if (back)
+    d.look
+      .copy(o.pos)
+      .addScaledVector(P.r, d.side ? 4 : -4)
+      .addScaledVector(P.kind === 'hatch' ? P.r : P.n, 2.2)
+      .setY(o.pos.y + 1.35);
+  else if (P.kind === 'hatch') d.look.copy(P.c).setY(P.c.y + 0.2);
+  // past the edge into the opening, not into the back of the man in front
+  else
+    d.look
+      .copy(P.c)
+      .addScaledVector(P.r, (d.side ? 1 : -1) * P.w * 0.18)
+      .addScaledVector(P.n, d.k ? 0.3 : 0.05)
+      .setY(P.c.y + (P.kind === 'window' ? 1.55 : 1.3));
+  lock(B, d.look);
+  B.wantC = d.k === 0 || d.k === 3 ? 1 : 0;
+  o.high = d.k === 1 || d.k === 2 ? 1 : 0; // muzzle up behind a friend
+  return true;
+}
+// a spread of places to stand near p, all with a free line to it
+function around(p, men, o = {}) {
+  const out = [],
+    r0 = nav.room(p);
+  for (const m of near(men, p)) {
+    let best = null,
+      bs = 1e9;
+    for (let ring = 0; ring < 5; ring++)
+      for (let i = 0; i < 12; i++) {
+        const an = i * 0.5236 + ring * 0.26,
+          R = (o.min ?? 0.2) + ring * (o.step ?? 0.75),
+          c = nav.cell(a.set(p.x + Math.cos(an) * R, p.y, p.z + Math.sin(an) * R), 0, true);
+        if (c < 0) continue;
+        nav.pos(c, b);
+        if (Math.abs(b.y - p.y) > 0.8 || out.some(q => hyp(q.p, b) < (o.gap ?? 1.15)) || (o.same && nav.room(b)?.id !== r0?.id)) continue;
+        let s = R * 0.5 + hyp(b, m.pos) * 0.12 + (nav.doorNear(b, 0.9) ? 4 : 0) + (form.inLane(b, 0.6, 5) ? 1.5 : 0);
+        if (o.see && !sees(b, o.see, 1.5, o.hs ?? 1.2)) s += 6;
+        if (o.score) s += o.score(b);
+        if (s < bs && (ring === 0 || nav.straight(p, b) || (s += 3) < bs)) {
+          bs = s;
+          best = b.clone();
+        }
+      }
+    out.push({ o: m, p: best || snap(m.pos, 3) || m.pos.clone() });
+  }
+  return out;
+}
+// what each man of a group standing somewhere should look at: the ways in, else outward
+function sectors(list, first) {
+  const c = list[0].p,
+    r = nav.room(c),
+    W = [];
+  if (first) W.push(first);
+  if (!outside(r))
+    for (const o of nav.openings) if (o.panel.kind === 'wall' && o.rooms.includes(r.id)) W.push(new V(o.center.x, o.panel.O[1] + 1.35, o.center.z));
+  list.forEach((q, i) => {
+    let best = null,
+      bs = 1e9;
+    for (const w of W) {
+      const s = (w.used || 0) * 5 + hyp(w, q.p) * 0.15 + (w === first ? -2 : 0) + (sees(q.p, a.copy(w).setY(w.y - 1.35), 1.45, 1.3) ? 0 : 3);
+      if (s < bs) {
+        bs = s;
+        best = w;
+      }
+    }
+    if (best && !(best.used && outside(r))) best.used = (best.used || 0) + 1;
+    else {
+      const y = G.player.yaw + [0, 2.1, -2.1, 3.1][i % 4];
+      best = new V(q.p.x - Math.sin(y) * 7, q.p.y + 1.35, q.p.z - Math.cos(y) * 7);
+    }
+    q.w = best;
+  });
+}
+const ownNear = (q, r, but) =>
+  G.ops.list.find(
+    o =>
+      !(but === o || but?.includes?.(o)) &&
+      o.alive &&
+      o.team === me()?.team &&
+      Math.abs(o.pos.y - q.y) < 1.8 &&
+      hyp(o.pos, q) < r &&
+      G.world.los(a.set(q.x, q.y + 0.35, q.z), b.set(o.pos.x, o.pos.y + (o.downed ? 0.3 : 1.1), o.pos.z)),
+  );
+const FUSE = { frag: 2.7, flash: 1.9, smoke: 1.5, impact: 1.1 },
+  NADE = { frag: 'frag', flash: 'flashbang', smoke: 'smoke', impact: 'impact grenade' },
+  BLAST = { frag: 4.8, impact: 3 };
+// where a grenade meant for this context lands
+function aimPoint(ctx) {
+  if (ctx.kind === 'door' || ctx.kind === 'window' || ctx.hole) {
+    const P = portal(ctx);
+    if (!P) return null;
+    return {
+      P,
+      q:
+        inRoom(P, [
+          [0, 2],
+          [0.8, 1.7],
+          [-0.8, 1.7],
+          [0, 1.2],
+        ]) || P.b.clone(),
+    };
+  }
+  if (ctx.kind === 'hatch') return null;
+  if (ctx.kind === 'wall') return { q: snap(a.copy(ctx.point).addScaledVector(ctx.normal, 0.7), 3) || ctx.point.clone() };
+  return { q: ctx.point.clone() };
+}
+const eyeAt = p => new V(p.x, p.y + 1.6, p.z);
+// a place from which o can throw at q
+function throwSpot(o, q, P, k) {
+  const min = k === 'frag' ? 3.6 : k === 'impact' ? 3 : 1.6,
+    ok = p => {
+      const D = hyp(p, q) + Math.abs(p.y - q.y);
+      return D > min && D < 15 && lane(eyeAt(p), q);
+    };
+  if (!P && ok(o.pos)) return o.pos.clone();
+  const L = [];
+  if (P)
+    for (const [r, n] of [
+      [0, 0.35],
+      [0.45, 0.6],
+      [-0.45, 0.6],
+      [0, 1.1],
+      [0.7, 1.4],
+      [-0.7, 1.4],
+      [0, 2],
+    ])
+      L.push(a.copy(P.a).addScaledVector(P.r, r).addScaledVector(P.n, n).clone());
+  // the player sees the place, so a step beside him will do
+  const p = G.player.pos;
+  for (const R of [0.9, 1.4, 0.5, 2.1]) for (let i = 0; i < 8; i++) L.push(new V(p.x + Math.cos(i * 0.785) * R, p.y, p.z + Math.sin(i * 0.785) * R));
+  let best = null,
+    bs = 1e9;
+  L.forEach((c, i) => {
+    const s = snap(c, 1);
+    if (!s || !ok(s)) return;
+    const d = hyp(s, o.pos) + Math.abs(s.y - o.pos.y) * 3 + i * 0.03;
+    if (d < bs) {
+      bs = d;
+      best = s;
+    }
+  });
+  return best;
+}
+// throw it, then out of sight until it is over
+function toss(T, B, o, d, k, q, dt) {
+  if (!d.thrown) {
+    if (!go(B, d.sp, 3.6)) return (d.wt = (d.wt || 0) + dt) > 9 ? 'fail' : '';
+    B.wantC = 0;
+    B.watch = (d.lk ||= new V()).copy(q).setY(q.y + 0.9);
+    B.lockAim = true;
+    if (!T.go) return 'set';
+    if ((d.aim = (d.aim || 0) + dt) < 0.4) return '';
+    if (BLAST[k] && ownNear(q, BLAST[k], o)) {
+      if (d.aim < 3.5) return '';
+      return 'close';
+    }
+    d.thrown = G.time;
+    if (!use(o, k, { target: q.clone() })) return 'fail';
+    say(o, { frag: 'Frag out!', flash: 'Flashbang out!', smoke: 'Smoke out!', impact: 'Impact out!' }[k], k === 'impact' ? 'frag' : k);
+    return '';
+  }
+  if (BLAST[k] && G.time - d.thrown > 0.3) {
+    if (!d.hide) {
+      let bs = -1e9;
+      const m = o.pos.clone();
+      for (let i = 0; i < 16; i++) {
+        const R = 1 + (i % 3) * 0.9,
+          c = nav.cell(a.set(m.x + Math.cos(i * 0.79) * R, m.y, m.z + Math.sin(i * 0.79) * R), 1);
+        if (c < 0) continue;
+        const p = nav.pos(c);
+        if (!nav.straight(m, p)) continue;
+        const s = Math.min(6, hyp(p, q)) + (sees(q, p, 0.3, 1) ? 0 : 5) - hyp(p, m) * 0.2;
+        if (s > bs) {
+          bs = s;
+          d.hide = p;
+        }
+      }
+      d.hide ||= m;
+    }
+    go(B, d.hide, 4);
+    B.wantC = 1;
+  }
+  return G.time - d.thrown > FUSE[k] ? 'done' : '';
+}
+// ---------------------------------------------------------------- opening a way
+export const thick = P => P.wall?.type === 'exterior'; // brick
+function canOpen(P, men, sub) {
+  if (P.kind !== 'hatch' ? open(P) : open(P)) return { how: 'open' };
+  const c = sum(men, 'breach'),
+    h = has(men, 'hammer').length > 0 && !thick(P);
+  if (P.kind === 'hatch') return c ? { how: 'charge' } : { why: 'No charge left' };
+  if (steel(P)) return c > 1 ? { how: 'charge' } : { why: c ? 'Steel takes two charges' : 'Steel, and no charge left' };
+  if (boarded(P)) {
+    if (sub === 'charge') return c ? { how: 'charge' } : { why: 'No charge left' };
+    if (sub === 'hammer') return h ? { how: 'hammer' } : { why: thick(P) ? 'Too thick for a hammer' : 'No hammer' };
+    if (sub === 'kick') return { how: 'kick' };
+    return { how: h ? 'hammer' : c ? 'charge' : 'kick' };
+  }
+  if (sub === 'kick') return { why: 'Walls do not kick in' };
+  if (sub === 'hammer') return h ? { how: 'hammer' } : { why: thick(P) ? 'Too thick for a hammer' : 'No hammer' };
+  if (sub === 'charge') return c ? { how: 'charge' } : { why: 'No charge left' };
+  return c ? { how: 'charge' } : h ? { how: 'hammer' } : { why: 'No charge and no hammer' };
+}
+// room for a man's shoulders all the way through
+function clearance(P) {
+  for (let i = 0; i <= 6; i++)
+    if (
+      G.world.blocked(
+        b
+          .copy(P.a)
+          .lerp(P.b, 0.2 + i * 0.1)
+          .setY(P.c.y + 0.1),
+        0.27,
+        1.6,
+      )
+    )
+      return false;
+  return true;
+}
+const passable = P => {
+  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return clearance(P);
+  if (open(P)) return true;
+  if (P.kind !== 'wall') return false;
+  const p = nav.path(P.a, P.b, { danger: 0, partial: false, barr: 40 });
+  return !!p && pathLen(p) < 4.2;
+};
+// one man opens it. Returns 'done' or 'fail' at the end. T.fire lets a set charge go off
+function opener(T, B, o, dt) {
+  const P = T.P,
+    d = T.d(o);
+  o.orders.a ||= {};
+  const A = o.orders.a;
+  A.t = (A.t || 0) + dt;
+  if (T.how === 'charge') {
+    if (!d.placed) {
+      set(o, 'breach', 'Setting the charge');
+      if (!go(B, P.a, hyp(o.pos, P.a) > 6 ? 4.8 : 3.2)) return A.t > 24 ? 'fail' : '';
+      B.watch = d.w1 ||= P.c.clone().setY(P.c.y + (P.kind === 'hatch' ? 0.1 : 1.1));
+      B.lockAim = true;
+      if ((d.st = (d.st || 0) + dt) < 0.3) return '';
+      const n = P.n.clone(),
+        pt =
+          P.kind === 'hatch'
+            ? P.c.clone()
+            : P.c
+                .clone()
+                .addScaledVector(n, P.panel.t / 2)
+                .setY(P.a.y + 1.1);
+      if (!charge(o, pt, n, P.panel?.def || null, { hold: () => !T.fire && !T.over && standing(o) })) return 'fail';
+      d.placed = G.time;
+      A.ph = 1; // downed.js reads this: a man setting a charge does not run off to help
+      T.placed = o;
+      return '';
+    }
+    if (G.time - d.placed < 1.5) {
+      B.stop();
+      B.watch = d.w1;
+      return '';
+    }
+    A.ph = 0;
+    if (o.charge) return 'set';
+    return '';
+  }
+  // boards: boot or hammer. walls: hammer only
+  const sledge = T.how === 'hammer';
+  if (!T.fire) return 'set';
+  set(o, 'breach', sledge ? 'Swinging the hammer' : 'Kicking it in');
+  if (P.o ? !boarded(P) : passable(P)) return 'done';
+  const at = P.o ? (d.fr ||= snap(a.copy(P.c).addScaledVector(P.n, 0.62), 2) || P.a) : P.a;
+  if (!go(B, at, 3.4, { near: 0.3 }) && (d.gt = (d.gt || 0) + dt) < 5) return '';
+  B.stop();
+  d.w1 ||= P.c.clone().setY(P.c.y + 1.2);
+  B.watch = d.w1;
+  B.lockAim = true;
+  if ((d.hit = (d.hit ?? 0.35) - dt) > 0) return '';
+  d.hit = sledge ? 0.72 : 0.62;
+  d.n = (d.n || 0) + 1;
+  o.rig.play('melee', 0.5);
+  let u = 0,
+    h = 1.1;
+  if (!P.o) {
+    // whatever still stands of a man-sized piece, waist first
+    const w = P.wall,
+      cu = (P.c.x - w.O[0]) * w.u[0] + (P.c.z - w.O[2]) * w.u[2],
+      c = Math.floor(cu / 0.25),
+      L = [];
+    for (const r of [4, 2, 5, 3, 1, 0])
+      for (const k of [0, 1, -1]) if (c + k >= 0 && c + k < w.cols && (w.mask[c + k] >> r) & 1) L.push([(c + k + 0.5) * 0.25 - cu, (r + 0.5) * 0.25]);
+    // then the ragged edges
+    if (!L.length) for (const h2 of [1.1, 0.5, 1.5, 0.2]) for (const k of [0.36, -0.36, 0.2, -0.2]) L.push([k, h2]);
+    const q = L[d.n % Math.min(L.length > 14 ? 16 : 3, L.length)];
+    u = q[0] * (P.r.x * w.u[0] + P.r.z * w.u[2]);
+    h = q[1];
+  }
+  a.copy(P.c)
+    .addScaledVector(P.r, u)
+    .setY(P.c.y + h);
+  b.copy(o.eye).setY(P.c.y + clamp(h + 0.2, 0.7, 1.5));
+  if (P.o) G.world.melee(b.clone(), a.sub(b).normalize().clone(), sledge ? 3.2 : 1.6);
+  else {
+    b.set(P.c.x + P.n.x * 0.8 + P.r.x * u, P.c.y + h, P.c.z + P.n.z * 0.8 + P.r.z * u);
+    G.world.melee(b.clone(), P.n.clone().negate(), 3.2);
+  }
+  G.audio.play?.(sledge ? 'sledge' : 'hammer', { pos: P.c });
+  G.emit('noise', { pos: o.pos, loud: 0.9, team: o.team });
+  if (P.o) {
+    nav.touchOpening(P.o);
+    if (d.n >= (sledge ? 2 : 4)) {
+      G.world.removeBarricade(P.o.id);
+      nav.touchOpening(P.o);
+      return 'done';
+    }
+  } else if (d.n > 22) return 'fail';
+  return '';
+}
+// ---------------------------------------------------------------- the orders
+const roomWord = r => roomName(r);
+// rooms that are one space under one name count as one
+const parts = r => (outside(r) ? [] : nav.inside.filter(q => q.level === r.level && q.name === r.name));
+function hot(r) {
+  // somebody of theirs seen or heard in there lately?
+  const R = parts(r).map(q => q.id);
+  for (const o of G.ops.list) {
+    if (!standing(o) || o.team === me()?.team) continue;
+    if (!R.includes(nav.room(o.pos)?.id)) continue;
+    for (const m of G.ops.list) if (m.team === me()?.team && m.brain?.target === o) return true;
+  }
+  return false;
+}
+function sweepPlan(T, men, r) {
+  // corners of the room shared out, far ones first
+  const R = parts(r),
+    pts = [];
+  for (const q of R)
+    for (const [u, v] of [
+      [0.16, 0.16],
+      [0.84, 0.84],
+      [0.16, 0.84],
+      [0.84, 0.16],
+      [0.5, 0.5],
+    ]) {
+      const p = snap(new V(q.min[0] + (q.max[0] - q.min[0]) * u, q.min[1], q.min[2] + (q.max[2] - q.min[2]) * v), 4);
+      if (p && parts(nav.room(p)).some(z => R.includes(z)) && pts.every(z => hyp(z, p) > 1.8)) pts.push(p);
+    }
+  const n = men.length;
+  T.sweep = Math.max(1, Math.min(2, Math.ceil(pts.length / n)));
+  for (const o of men) T.d(o).pts = [];
+  for (let k = 0; k < T.sweep; k++)
+    for (const o of men) {
+      if (!pts.length) break;
+      const L = T.d(o).pts,
+        from = L[L.length - 1] || o.pos;
+      pts.sort((x, y) => hyp(x, from) - hyp(y, from));
+      L.push(pts.shift());
+    }
+}
+function sweep(T, B, o, dt) {
+  const d = T.d(o),
+    p = d.pts?.[(d.pi ||= 0)];
+  set(o, 'clear', 'Clearing');
+  if (!p) {
+    B.stop();
+    B.sweep();
+    return true;
+  }
+  B.careful = true;
+  const at = go(B, p, 2.7, { near: 0.5, danger: 0.3 });
+  if (at || (d.pt = (d.pt || 0) + dt) > 7) {
+    B.sweep();
+    if ((d.dw = (d.dw || 0) + dt) > 0.55) {
+      d.dw = d.pt = 0;
+      d.pi++;
+    }
+  }
+  return false;
+}
+function report(T, r) {
+  if (!r || outside(r)) return T.end(true, '', 'We are out');
+  if (hot(r) && T.t < 14) return;
+  T.end(true, '', hot(r) ? `Contact, ${roomWord(r)}` : `${roomWord(r)} clear`);
+}
+// who goes when, and to which corner
+function lineUp(T, up) {
+  const P = T.P;
+
+  // first man left, second right, the rest deep. The one who opened it with a charge comes last, a kicker is already at the door
+  const L = up.slice().sort((x, y) => {
+    const k = o => (o === T.op ? (T.how === 'charge' ? 9 : -1) : o === T.thr ? 5 : 0) + (T.d(o).k || 0) + hyp(o.pos, P.a) * 0.3;
+    return k(x) - k(y);
+  });
+  T.line = L;
+  const taken = [];
+  L.forEach((o, i) => {
+    const d = T.d(o),
+      s = i % 2 ? 1 : -1;
+    d.go = i * (P.kind === 'window' ? 1 : P.kind === 'hatch' ? 0.8 : 0.42);
+    d.corner = P.b
+      .clone()
+      .addScaledVector(P.r, s * 4)
+      .addScaledVector(P.kind === 'hatch' ? P.r : P.n, P.kind === 'hatch' ? 0 : i < 2 ? -0.6 : -3)
+      .setY(P.b.y + 1.35);
+    d.to =
+      (P.kind === 'hatch'
+        ? around(P.b, [o], { min: 1.2, same: true, gap: 1, score: q => (taken.some(z => hyp(z, q) < 1.1) ? 5 : 0) })[0].p
+        : inRoom(
+            P,
+            i < 2
+              ? [
+                  [s * 1.9, 0.35],
+                  [s * 1.3, 0.8],
+                  [s * 0.8, 1.4],
+                  [0, 1.8 + i],
+                ]
+              : [
+                  [s * 1.5, 2.3],
+                  [s * 0.8, 2.9],
+                  [0, 2.4],
+                  [-s * 1.2, 1.6],
+                  [s * 1, 1],
+                ],
+            taken,
+          )) || P.b.clone();
+    taken.push(d.to);
+  });
+
+  T.next(3);
+}
+// stack, open, throw, go in one after another, clear. `flow` skips the stack for a doorway that is open anyway
+const ENTRY = {
+  begin(T, x) {
+    const men = T.men;
+    let P = T.P || portal(T.ctx);
+    // they already stand at it
+    const S = men.map(o => o.orders?.T).find(q => q && q.id === 'stack' && P && q.P.c.distanceTo(P.c) < 0.8);
+    if (S && S.P.n.dot(P?.n || UP) > 0.5) P = S.P;
+    if (!P) return 'No way in there';
+    T.P = P;
+    const nade = ['frag', 'flash', 'smoke'].includes(T.sub) ? T.sub : null,
+      how = canOpen(P, men, nade ? null : T.sub);
+    if (how.why) return how.why;
+    T.how = how.how;
+    if (nade) {
+      const k = nade === 'frag' && !has(men, 'frag').length && has(men, 'impact').length ? 'impact' : nade;
+      if (!has(men, k).length) return `No ${NADE[k]} left`;
+      T.nade = k;
+      T.nq =
+        inRoom(P, [
+          [0, 2.2],
+          [0.8, 1.9],
+          [-0.8, 1.9],
+          [0, 1.4],
+        ]) || P.b.clone();
+      const c = BLAST[k] && ownNear(T.nq, BLAST[k], men);
+      if (c) return tooClose(c);
+    }
+    const far = T.how === 'charge' ? (P.kind === 'hatch' ? 1.9 : Math.max(0.45, 1.9 - P.w / 2)) : 0.42;
+    T.flow = x.flow && T.how === 'open' && !nade;
+    if (!T.flow) {
+      if (!share(T, men, P, far)) share(T, men, P, 0.42);
+    }
+    // the man with the tool, who is not the one with the grenade if it can be helped
+    if (T.how !== 'open') {
+      const k = T.how === 'charge' ? 'breach' : T.how === 'hammer' ? 'hammer' : null,
+        L = near(k ? has(men, k) : men, P.a);
+      T.op = L.find(o => !T.nade || !(o.gear?.[T.nade] > 0)) || L[0];
+    }
+    if (T.nade) {
+      const L = near(has(men, T.nade), P.a);
+      T.thr = L.find(o => o !== T.op) || L[0];
+    }
+    T.room = P.rb;
+  },
+  tick(T, dt, up) {
+    const P = T.P,
+      all = f => up.every(o => f(T.d(o), o));
+    if (T.op && !up.includes(T.op) && T.ph < 2) {
+      // the tool went down with him
+      const k = T.how === 'charge' ? 'breach' : T.how === 'hammer' ? 'hammer' : null,
+        blown = T.placed && !T.placed.charge;
+      if (!blown && !T.placed?.charge) {
+        T.op = near(k ? has(up, k) : up, P.a)[0];
+        T.placed = null;
+        if (!T.op) return T.end(false, 'No tool left', 'Cannot open it any more');
+      }
+    }
+    if (T.thr && !up.includes(T.thr)) T.thr = near(has(up, T.nade), P.a)[0] || null;
+    if (T.ph === 0) {
+      // everybody in place, the charge on the wall
+      T.set = T.flow || (all(d => d.at) && (T.how !== 'charge' || T.d(T.op).ready));
+      if (!T.set && T.t > 32) return T.end(false, 'Could not get there', 'We cannot get there');
+      if (!T.set || !T.go || (T.set0 = (T.set0 || 0) + dt) < 0.25) return;
+      T.fire = true;
+      return T.how !== 'open' ? T.next(1) : T.nade ? T.next(2) : lineUp(T, up);
+    }
+    if (T.ph === 1) {
+      const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P) : T.opened;
+      if (ok) return T.nade ? T.next(2) : lineUp(T, up);
+      if (T.how === 'charge' && T.placed && !T.placed.charge) {
+        // it went off and nothing gave: steel buckles first, the second one opens it
+        if ((T.dud = (T.dud || 0) + dt) > (P.kind === 'hatch' ? 1.8 : 2.4)) {
+          const o = near(has(up, 'breach'), P.a)[0];
+          if (!o || T.second) return T.end(false, 'It did not open', 'It holds. We cannot get in here');
+          T.second = true;
+          T.dud = 0;
+          T.op = o;
+          T.placed = null;
+          T.d(o).placed = 0;
+          T.d(o).st = 0;
+          T.d(o).ready = false;
+          say(o, 'Steel! Second charge', 'breach');
+        }
+      }
+      if (T.failed && T.how === 'hammer' && P.wall && sum(up, 'breach')) {
+        // too much behind that wall for a hammer
+        T.how = 'charge';
+        T.failed = T.fire = false;
+        T.set0 = 0;
+        T.op = near(has(up, 'breach'), P.a)[0];
+        share(T, up, P, Math.max(0.45, 1.9 - P.w / 2));
+        for (const o of up) Object.assign(T.d(o), { at: false, here: false, t: 0 });
+        say(T.op, 'Hammer will not do. Charge', 'breach');
+        return T.next(0);
+      }
+      if (T.t > 40 || T.failed) return T.end(false, 'It did not open', 'We cannot open it');
+      return;
+    }
+    if (T.ph === 2) {
+      if (!T.thr || T.tossed || T.t > 14) return lineUp(T, up);
+      return;
+    }
+    if (T.ph === 3) {
+      if (all(d => d.in) || T.t > 13 + up.length) {
+        if (!up.some(o => T.d(o).in)) return T.end(false, 'Could not get in', 'We cannot get through');
+        if (outside(P.rb)) return report(T, P.rb);
+        sweepPlan(T, up, P.rb);
+        T.next(4);
+      }
+      return;
+    }
+    if (T.ph === 4) {
+      if (all(d => d.swept) || T.t > 16) report(T, T.room);
+    }
+  },
+  run(T, B, o, dt) {
+    const d = T.d(o),
+      P = T.P;
+    o.orders.u = 0.92;
+    if (T.ph === 0 || T.ph === 1) {
+      if (T.flow) {
+        set(o, 'move', 'Moving in');
+        go(B, P.a, 4.2, { near: 1.6 });
+        return;
+      }
+      if (o === T.op && (T.how === 'charge' || T.ph === 1)) {
+        o.orders.u = T.ph === 1 || d.placed ? 1.8 : 0.95;
+        const r = opener(T, B, o, dt);
+        if (r === 'done') T.opened = true;
+        if (r === 'fail') T.failed = true;
+        if (T.how !== 'charge' || !d.placed || G.time - d.placed < 1.5) return;
+        d.ready = r === 'set';
+        o.orders.u = 1.2;
+      }
+      d.at = stand(T, B, o, dt);
+      if (d.at) set(o, T.set && !T.go ? 'wait' : 'stack', T.set && !T.go ? LABEL.wait : stackLabel(T, o));
+      else set(o, 'move', 'Stacking up');
+      return;
+    }
+    if (T.ph === 2) {
+      if (o === T.thr && !T.tossed) {
+        o.orders.u = 1.2;
+        set(o, 'throw', 'Throwing');
+        d.sp ||= throwSpot(o, T.nq, P, T.nade) || P.a.clone();
+        const r = toss(T, B, o, d, T.nade, T.nq, dt);
+        if (r === 'done' || r === 'fail' || r === 'close') T.tossed = true;
+        if (r === 'close') say(o, 'Ours are in there, no frag', T.nade);
+        return;
+      }
+      stand(T, B, o, dt);
+      return;
+    }
+    if (T.ph === 3) {
+      o.orders.u = d.in ? 0.92 : 1.35;
+      set(o, 'enter', 'Going in');
+      if (d.in) {
+        B.stop();
+        B.watch = d.corner;
+        return;
+      }
+      if (T.t < (d.go || 0)) {
+        if (!T.flow) stand(T, B, o, dt);
+        return;
+      }
+      // over the threshold first, then along the wall to his corner
+      B.careful = false;
+      const V2 = P.kind === 'window' ? { vault: 0.04, near: 0.6 } : P.kind === 'hatch' ? { drop: 0.05, near: 0.9 } : { near: 0.5 };
+      if (!d.th) {
+        if (go(B, P.b, 4, V2) || (Math.abs(o.pos.y - P.b.y) < 1 && nav.room(o.pos)?.id === P.rb?.id && P.rb)) d.th = true;
+        eyes(B, d.corner);
+        return;
+      }
+      eyes(B, d.corner);
+      if (go(B, d.to, 3.7, { near: 0.45 }) || (d.tt = (d.tt || 0) + dt) > 3.5) d.in = true;
+      return;
+    }
+    o.orders.u = 1;
+    d.swept = sweep(T, B, o, dt);
+  },
+};
+// a doorway into that room, coming from where they are
+export function wayInto(r, from) {
+  const R = parts(r).map(q => q.id);
+  let best = null,
+    bs = 1e9;
+  const try_ = (ctx, i0) => {
+    const w = ctx.wall || ctx.opening.panel,
+      s = new V(w.n[0], 0, w.n[2]).multiplyScalar(i0 ? -1 : 1), // the side that is not in the room
+      P = portalOf(ctx, a.copy(ctx.point).addScaledVector(s, 0.6).clone());
+    if (!P || !P.rb || !R.includes(P.rb.id)) return;
+    const d = walk(from, P.a) + (boarded(P) ? 8 : 0) + (P.kind === 'window' ? 5 : 0);
+    if (d < bs) {
+      bs = d;
+      best = P;
+    }
+  };
+  for (const o of nav.openings) {
+    if (o.panel.kind !== 'wall') continue;
+    const s = o.rooms.map(q => R.includes(q));
+    if (s[0] !== s[1]) try_({ kind: o.kind === 'window' ? 'window' : 'door', opening: o, point: o.center }, s[0] ? 1 : 0);
+  }
+  return best;
+}
+const posts = (T, list, first, st) => {
+  sectors(list, first);
+  for (const q of list) {
+    const d = T.d(q.o);
+    d.p = q.p;
+    d.w = q.w;
+  }
+  T.st = st;
+};
+const HOLDING = {
+  tick(T, dt, up) {
+    if (!T.set && up.every(o => T.d(o).at)) {
+      T.set = true;
+      log.push({ id: T.id, ok: true, why: '', t: G.time - T.t0, n: up.length });
+      if (T.id === 'move' && T.t > 3) say(up[0], 'In position', 'check');
+    }
+  },
+  run(T, B, o, dt) {
+    const d = T.d(o),
+      D = hyp(o.pos, d.p),
+      in2 = inside(o);
+    o.orders.u = 0.92;
+    const at = go(B, d.p, in2 ? (D > 7 ? 3.6 : 2.8) : D > 5 ? 4.8 : 3.4, { danger: 0.5 });
+    B.careful = in2;
+    if (!at && (d.t = (d.t || 0) + dt) > 25 && !d.at) {
+      // no way there: make do with where he is
+      const q = snap(o.pos, 3);
+      if (q) d.p = q;
+      d.t = 0;
+    }
+    d.at ||= at;
+    if (at) {
+      set(o, 'hold', T.st);
+      if (T.id === 'move') eyes(B, d.w);
+      else lock(B, d.w);
+      d.low ??= Math.random() < 0.4;
+      B.wantC = d.low || G.player.crouch > 0.5 ? 1 : 0;
+      const c = known(B, 6);
+      if (c && !B.lockAim) {
+        B.tryWall(c);
+        o.wantLean = Math.sin(G.time * 1.3 + B.ex) > 0.5 ? 1 : 0;
+      }
+      if (o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
+    } else set(o, 'move', 'Moving');
+  },
+};
+function watchPoint(T, ctx) {
+  // something to cover, and the side to do it from
+  if (ctx.kind === 'door' || ctx.kind === 'window' || ctx.hole || ctx.kind === 'wall') {
+    const P = ctx.kind === 'wall' && !ctx.hole ? null : portal(ctx);
+    const c = P ? P.c : ctx.point;
+    return { w: new V(c.x, c.y + (ctx.kind === 'window' ? 1.6 : 1.3), c.z), base: c, P };
+  }
+  if (ctx.kind === 'hatch') return { w: new V(ctx.point.x, ctx.point.y + (ctx.above ? 0 : 0.1), ctx.point.z), base: ctx.point };
+  if (ctx.kind === 'floor' || ctx.kind === 'enemy' || ctx.kind === 'plant')
+    return { w: new V(ctx.point.x, ctx.point.y + 1.2, ctx.point.z), base: ctx.point };
+  const y = G.player.yaw,
+    p = G.player.pos;
+  return { w: new V(p.x - Math.sin(y) * 9, p.y + 1.4, p.z - Math.cos(y) * 9), base: null };
+}
+const movable = () => G.ops.list.filter(o => o.brain && o.team === me()?.team && standing(o) && o.orders && !o.orders.done),
+  tooClose = o => (o.isPlayer ? 'You are too close to that' : `Too close to ${o.name}`);
+// would a grenade meant for this context land on somebody who cannot get out of the way?
+export function unsafe(id, ctx, men, entry) {
+  const k = kindFor(id, men),
+    A = aimPoint(ctx);
+  if (!A?.q) return 'Nowhere to throw it';
+  const c = BLAST[k] && ownNear(A.q, BLAST[k], entry ? men : movable());
+  if (c) return tooClose(c);
+  return entry || has(men, k).some(o => throwSpot(o, A.q, A.P, k)) ? null : 'No line for the throw';
+}
+const THROW = {
+  small: true,
+  begin(T) {
+    const k = kindFor(T.id, T.men),
+      A = aimPoint(T.ctx);
+    T.k = k;
+    if (!A?.q) return 'Nowhere to throw it';
+    T.q = A.q;
+    let best = null,
+      bs = 1e9;
+    for (const o of has(T.men, k)) {
+      const s = throwSpot(o, A.q, A.P, k);
+      if (!s) continue;
+      const d = hyp(s, o.pos) < 0.3 ? 0 : walk(o.pos, s);
+      if (d < bs) {
+        bs = d;
+        best = [o, s];
+      }
+    }
+    const c = BLAST[k] && ownNear(A.q, BLAST[k], movable());
+    if (c) return tooClose(c);
+    if (!best) return 'No line for the throw';
+    T.men = [best[0]];
+    T.d(best[0]).sp = best[1];
+    // everyone else who could catch it backs off first
+    if (BLAST[k])
+      for (const o of movable())
+        if (
+          o !== best[0] &&
+          ownNear(
+            A.q,
+            BLAST[k] + 0.8,
+            G.ops.list.filter(z => z !== o),
+          )
+        )
+          o.orders.shy = { T, q: A.q };
+  },
+  run(T, B, o, dt) {
+    const d = T.d(o);
+    o.orders.u = d.thrown ? 1.8 : 1.2;
+    set(o, 'throw', 'Throwing');
+    const r = toss(T, B, o, d, T.k, T.q, dt);
+    if (r === 'set') {
+      T.set = true;
+      set(o, 'wait');
+    } else if (r === 'done') T.end(true);
+    else if (r === 'fail') T.end(false, 'No line for the throw', 'No line for the throw');
+    else if (r === 'close') T.end(false, 'Too close to our own people', 'Ours are too close, holding it');
+  },
+};
+export const kindFor = (id, men) => (id === 'frag' && men[0] && !att(men[0]) ? 'impact' : id);
+const JOB = kind => ({
+  begin(T) {
+    const pl = M().plant,
+      q = kind === 'plant' ? plantSpot(T.ctx, T.men) : pl.pos.clone();
+    if (!q) return 'Only in the marked rooms';
+    T.q = q;
+    T.at = snap(q, 5) || q;
+    const L = near(T.men, q);
+    T.man = L[0];
+    const rest = L.slice(1);
+    if (rest.length) posts(T, around(T.at, rest, { min: 1.7, gap: 1.4, same: true }), null, 'Covering');
+  },
+  tick(T, dt, up) {
+    if (!up.includes(T.man)) {
+      T.man = near(up, T.q)[0];
+      T.d(T.man).p = null;
+    }
+    if (kind === 'plant' ? M().plant.state !== 'none' : M().plant.state !== 'planted') return T.end(true);
+    if (T.t > 60) T.end(false, 'Could not reach it', 'Cannot get to it');
+  },
+  run(T, B, o, dt) {
+    const d = T.d(o);
+    if (o !== T.man && d.p) return HOLDING.run(T, B, o, dt);
+    o.orders.u = 1;
+    if (hyp(o.pos, T.q) < 1.45 && Math.abs(o.pos.y - T.q.y) < 1.1 && (go(B, T.at, 3, {}) || hyp(o.pos, T.at) < 0.45)) {
+      B.stop();
+      B.watch = T.q;
+      if (!T.go) {
+        T.set = true;
+        return set(o, 'wait');
+      }
+      o.orders.u = 1.05;
+      o.job = kind;
+      set(o, 'plant', kind === 'plant' ? 'Planting' : 'Disarming');
+      const r = M().aiInteract(o, kind, dt);
+      if (!d.said) {
+        d.said = true;
+        d.j = 0;
+        say(o, kind === 'plant' ? 'Planting, cover me' : 'On the device, cover me', kind === 'plant' ? 'bomb' : 'defuse');
+      }
+      if (r.done) return T.end(true, '', kind === 'plant' ? 'Charge is set. Watch it' : 'Device is dead');
+      if (!r.ok && (d.j += dt) > 2) T.end(false, 'Somebody else is on it');
+      return;
+    }
+    o.job = null;
+    set(o, 'move', 'Moving');
+    B.careful = inside(o);
+    go(B, T.at, inside(o) ? 3.1 : 4.8, { danger: 0.3 });
+  },
+});
+export function plantSpot(ctx, men) {
+  const s = M().site,
+    from = ctx.kind === 'plant' || ctx.kind === 'floor' ? ctx.point : men[0].pos;
+  if (!s) return null;
+  return s.plant.map(q => new V(...q)).sort((x, y) => hyp(x, from) + Math.abs(x.y - from.y) * 4 - hyp(y, from) - Math.abs(y.y - from.y) * 4)[0];
+}
+export const steelable = p =>
+  !!p &&
+  p.type !== 'concrete' &&
+  p.type !== 'roof' &&
+  !(p.def.openings || []).length &&
+  p.w >= 0.75 &&
+  p.h >= 2 &&
+  p.def.matA !== 'garage_door' &&
+  !G.world.isReinforced(p.id);
+const WORK = {
+  small: true,
+  begin(T) {
+    const c = T.ctx;
+    if (T.id === 'trap') {
+      const P = c.kind === 'door' || c.kind === 'window' || c.hole ? portal(c) : null,
+        door = P?.o && P.kind === 'door' && P.o.w <= 2 && !boarded(P),
+        k = door && has(T.men, 'mine').length ? 'mine' : 'wire';
+      if (!has(T.men, k).length) return door ? 'No traps left' : 'No wire left';
+      T.k = k;
+      T.P = P;
+      T.q = k === 'mine' ? P.c.clone() : P ? P.a.clone() : snap(c.point, 3);
+      if (!T.q) return 'No room for it';
+      T.men = [near(has(T.men, k), T.q)[0]];
+      T.at = P ? P.a : snap(a.copy(T.q).addScaledVector(b.copy(T.men[0].pos).sub(T.q).setY(0).setLength(0.9), 1), 2) || T.q;
+      T.dur = 1.1;
+      return;
+    }
+    if (c.opening) {
+      const P = portal(c);
+      if (!P) return 'Cannot get at it';
+      T.k = 'barricade';
+      T.P = P;
+      T.q = P.c;
+      T.at = P.a;
+      T.dur = 1.6;
+    } else {
+      const s = (G.player.pos.x - c.point.x) * c.wall.n[0] + (G.player.pos.z - c.point.z) * c.wall.n[2] >= 0 ? 1 : -1;
+      T.k = 'reinforce';
+      T.q = c.point.clone();
+      T.at = null;
+      const u = (c.point.x - c.wall.O[0]) * c.wall.u[0] + (c.point.z - c.wall.O[2]) * c.wall.u[2];
+      for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5])
+        for (const d of [0.7, 1]) {
+          const v = clamp(u + k, 0.3, c.wall.w - 0.3);
+          T.at ||= snap(
+            new V(c.wall.O[0] + c.wall.u[0] * v + c.wall.n[0] * s * d, c.wall.O[1], c.wall.O[2] + c.wall.u[2] * v + c.wall.n[2] * s * d),
+            1,
+          );
+        }
+      if (!T.at) return 'Cannot get at it';
+      T.dur = 2.8;
+    }
+    T.men = [near(T.men, T.at)[0]];
+  },
+  run(T, B, o, dt) {
+    const d = T.d(o),
+      w = T.ctx.wall;
+    o.orders.u = 1;
+    set(o, 'move', T.k === 'mine' || T.k === 'wire' ? 'Setting a trap' : T.k === 'reinforce' ? 'Reinforcing' : 'Boarding up');
+    const at = go(B, T.at, M().phase === 'prep' ? 4.8 : 3.8, { near: 0.35 });
+    if (!at && !d.on) {
+      if (T.t > 25) T.end(false, 'Could not reach it', 'Cannot get to it');
+      return;
+    }
+    if (!T.go) {
+      T.set = true;
+      return set(o, 'wait');
+    }
+    d.on = true;
+    B.stop();
+    B.watch = d.w ||= T.q.clone().setY(o.pos.y + (T.k === 'mine' || T.k === 'wire' ? 0.3 : 1.3));
+    d.j = (d.j || 0) + dt;
+    o.orders.u = 1.3;
+    if (T.k === 'mine' || T.k === 'wire') {
+      B.wantC = 1;
+      if (!d.put) {
+        const p = T.P?.o?.panel,
+          u = T.P?.o ? T.P.o.x + 0.06 : 0;
+        d.put = use(
+          o,
+          T.k,
+          T.k === 'mine'
+            ? { point: new V(p.O[0] + p.u[0] * u, p.O[1] + 0.32, p.O[2] + p.u[2] * u), normal: new V(...p.u) }
+            : { point: T.q.clone(), normal: UP.clone() },
+        );
+        if (!d.put) return T.end(false, 'Nothing left', 'Nothing left to set');
+      }
+      o.job = 'hammer';
+      if (d.j > T.dur) {
+        o.job = null;
+        T.end(true, '', T.k === 'mine' ? 'Trap is set' : 'Wire is down');
+      }
+      return;
+    }
+    o.job = d.j > 0.2 ? 'hammer' : null;
+    if (d.j < T.dur) return;
+    o.job = null;
+    if (T.k === 'reinforce') {
+      if (!M().aiReinforce(o, w.id)) return T.end(false, 'It will not take steel', 'It will not take steel');
+      nav.setReinforced(w.id);
+      G.audio.play?.('reinforce', { pos: T.q });
+      T.end(true, '', 'Steel is up');
+    } else {
+      if (!G.world.barricade(T.P.o.id, o.pos)) return T.end(false, 'Cannot board that up', 'Cannot board that up');
+      nav.touchOpening(T.P.o);
+      T.end(true, '', 'Boarded up');
+    }
+  },
+};
+export const DEF = {
+  stack: {
+    stay: true,
+    begin(T) {
+      const P = (T.P = portal(T.ctx));
+      if (!P) return 'No room to stack there';
+      const shut = !open(P);
+      if (!share(T, T.men, P, !P.o && shut ? Math.max(0.45, 1.9 - P.w / 2) : P.kind === 'hatch' ? 1.3 : 0.42)) return 'No room to stack there';
+    },
+    tick(T, dt, up) {
+      if (!T.set && up.every(o => T.d(o).at)) {
+        T.set = true;
+        log.push({ id: 'stack', ok: true, why: '', t: G.time - T.t0, n: up.length });
+        const S = new Set(up.map(o => T.d(o).side));
+        say(
+          up[0],
+          T.P.kind === 'hatch' ? 'Set on the hatch' : S.size > 1 ? 'Stacked left and right' : S.has(1) ? 'Stacked right' : 'Stacked left',
+          'check',
+        );
+        G.emit('squadReady', { ops: up.slice() });
+        T.told = true;
+      } else if (!T.set && T.t > 40) {
+        for (const o of up) T.d(o).at = true;
+      }
+    },
+    run(T, B, o, dt) {
+      o.orders.u = 0.92;
+      const at = stand(T, B, o, dt);
+      T.d(o).at ||= at;
+      if (at) set(o, 'stack', stackLabel(T, o));
+      else set(o, 'move', 'Stacking up');
+    },
+  },
+  breach: ENTRY,
+  clear: {
+    begin(T, x) {
+      const c = T.ctx,
+        way = c.kind === 'door' || c.kind === 'window' || c.hole ? portal(c) : null,
+        r = way ? way.rb : c.room;
+      if (!r || outside(r)) return 'Nothing to clear out here';
+      T.room = r;
+      const R = parts(r).map(q => q.id),
+        inn = T.men.filter(o => R.includes(nav.room(o.pos)?.id));
+      if (inn.length * 2 >= T.men.length && !way) {
+        sweepPlan(T, T.men, r);
+        T.ph = 4;
+        return;
+      }
+      T.P = way || wayInto(r, near(T.men, G.player.pos)[0].pos);
+      if (!T.P) return 'No way in there';
+      return ENTRY.begin(T, { ...x, flow: true });
+    },
+    tick: (T, dt, up) => ENTRY.tick(T, dt, up),
+    run: (T, B, o, dt) => ENTRY.run(T, B, o, dt),
+  },
+  hold: {
+    ...HOLDING,
+    stay: true,
+    begin(T) {
+      const c = T.ctx,
+        W = watchPoint(T, c),
+        far = c.kind !== 'none' && !c.far && c.kind !== 'mate';
+      if (W.P || (c.kind === 'hatch' && !c.above)) {
+        // cover the opening from our side of it, off to the side rather than straight in front
+        const P = W.P,
+          from = P ? P.a : portal(c)?.a || G.player.pos,
+          L = around(P ? snap(a.copy(P.a).addScaledVector(P.n, 2.2), 4) || from : from, T.men, {
+            min: 0.4,
+            step: 0.9,
+            gap: 1.25,
+            same: true,
+            see: W.base,
+            score: q => (P ? (hyp(q, P.c) < 1.7 ? 3 : 0) + Math.max(0, 1.1 - Math.abs((q.x - P.c.x) * P.r.x + (q.z - P.c.z) * P.r.z)) * 0.9 : 0),
+          });
+        posts(T, L, W.w, 'Holding');
+        for (const q of L.slice(0, 2)) T.d(q.o).w = W.w;
+        return;
+      }
+      const spot = far && (c.kind === 'floor' || c.kind === 'plant') ? c.point : null;
+      if (spot) return void posts(T, around(spot, T.men), null, 'Holding');
+      // right where they are
+      const L = [];
+      for (const o of T.men) {
+        let p = snap(o.pos, 3) || o.pos.clone();
+        if (nav.doorNear(p, 0.8) || L.some(q => hyp(q.p, p) < 0.9)) p = around(p, [o], { score: q => (L.some(z => hyp(z.p, q) < 1.1) ? 6 : 0) })[0].p;
+        L.push({ o, p });
+      }
+      posts(T, L, W.w, 'Holding');
+    },
+  },
+  cover: {
+    ...HOLDING,
+    stay: true,
+    begin(T) {
+      const c = T.ctx;
+      if (c.kind === 'mate' || (c.kind === 'none' && !c.far)) {
+        T.me = true; // cover me: the ring that follow keeps when he stands still
+        return;
+      }
+      const W = watchPoint(T, c),
+        L = [];
+      for (const o of near(T.men, G.player.pos)) {
+        const p = snap(o.pos, 3) || o.pos.clone(),
+          free = q => L.every(z => hyp(z.p, q) > 1) && !nav.doorNear(q, 0.7);
+        if (free(p) && !form.inLane(p, 0.6, 6) && (!W.base || (sees(p, W.base, 1.5, 1.2) && hyp(p, W.base) > 1.8))) L.push({ o, p });
+        else
+          L.push(
+            around(snap(G.player.pos, 3) || p, [o], {
+              min: 0.9,
+              step: 0.8,
+              see: W.base,
+              score: q => (L.some(z => hyp(z.p, q) < 1.1) ? 6 : 0) + (W.base && hyp(q, W.base) < 1.8 ? 4 : 0),
+            })[0],
+          );
+      }
+      for (const q of L) {
+        const d = T.d(q.o);
+        d.p = q.p;
+        d.w = W.w;
+      }
+      T.st = 'Covering';
+    },
+    tick(T, dt, up) {
+      if (!T.me) return HOLDING.tick(T, dt, up);
+      if (!T.set) {
+        T.set = true;
+        log.push({ id: 'cover', ok: true, why: '', t: 0, n: up.length });
+      }
+    },
+    run(T, B, o, dt) {
+      if (!T.me) return HOLDING.run(T, B, o, dt);
+      follow(B, dt);
+      set(o, 'follow', 'Covering you');
+    },
+  },
+  move: {
+    ...HOLDING,
+    stay: true,
+    begin(T) {
+      const c = T.ctx,
+        P = c.kind === 'door' || c.kind === 'window' || c.hole ? portal(c) : null,
+        p = P ? P.a : snap(c.point, 5);
+      if (!p) return 'Cannot get there';
+      const L = around(p, T.men, { min: 0 });
+      if (walk(near(T.men, p)[0].pos, L[0].p) === Infinity) return 'No way there';
+      posts(T, L, null, 'Holding');
+    },
+  },
+  frag: THROW,
+  smoke: THROW,
+  flash: THROW,
+  plant: JOB('plant'),
+  disarm: JOB('defuse'),
+  revive: {
+    small: true,
+    begin(T) {
+      const L = G.ops.list.filter(o => o.downed && o.team === me().team && o !== me()),
+        n = T.ctx.op?.downed ? T.ctx.op : near(L, T.ctx.point)[0];
+      if (!n) return 'Nobody is down';
+      T.who = n;
+      T.men = near(
+        T.men.filter(o => o !== n),
+        n.pos,
+      ).slice(0, 1);
+      if (!T.men.length) return 'Nobody free to help him';
+    },
+    tick(T) {
+      if (!T.who.alive) return T.end(false, 'Too late', 'We lost him');
+      if (!T.who.downed) return T.end(true, '', T.who.name + ' is back up');
+      if (T.t > 40) T.end(false, 'Could not reach him', 'Cannot get to him');
+    },
+    run(T, B, o) {
+      set(o, 'move', 'Helping ' + T.who.name);
+      B.stop();
+      B.rethink = 0;
+    },
+  },
+  fortify: WORK,
+  trap: WORK,
+};
+// ---------------------------------------------------------------- the standing orders: follow, or a post in defence
+let postKey = '',
+  postT = -99;
+const post = new Map();
+function planPosts() {
+  const men = G.ops.list.filter(o => o.orders?.id === 'post' && standing(o)),
+    p = G.player.pos,
+    S = M().site,
+    k = men.map(o => o.id).join() + (nav.room(p)?.id || 'yard'),
+    far = men.some(o => post.has(o) && hyp(post.get(o).p, p) > 12);
+  if (!men.length || (k === postKey && !far) || (G.time - postT < 7 && men.every(o => post.has(o)))) return;
+  postKey = k;
+  postT = G.time;
+  const W = nav.openings.filter(o => o.panel.kind === 'wall' && S.rooms.includes(o.rooms[0]) !== S.rooms.includes(o.rooms[1])),
+    val = o => hyp(o.center, p) * 0.35 + (o.barricaded ? 3 : 0) + (o.outside ? 1 : 0) + (o.kind === 'window' ? 1 : 0);
+  W.sort((x, y) => val(x) - val(y));
+  const taken = [p];
+  men.forEach((o, i) => {
+    let q = null,
+      w = null;
+    for (let j = 0; j < 4 && !q && W.length; j++) {
+      w = W[(i + j) % W.length];
+      q = nav.hold(
+        w.rooms.find(r => S.rooms.includes(r)),
+        w.center,
+        { min: 2.2, max: 8, taken },
+      );
+    }
+    q ||= snap(o.pos, 3) || o.pos.clone();
+    taken.push(q);
+    const c = (w || W[0])?.center;
+    post.set(o, { p: q, w: c ? new V(c.x, w.panel.O[1] + 1.35, c.z) : null });
+  });
+}
+function follow(B, dt) {
+  const o = B.op,
+    s = form.slotOf(o),
+    P = G.player,
+    I = form.info(),
+    D = hyp(o.pos, s.p) + Math.abs(o.pos.y - s.p.y) * 2,
+    gap = hyp(o.pos, P.pos) + Math.abs(o.pos.y - P.pos.y) * 2,
+    moving = I.mode === 'move',
+    low2 = P.crouch > 0.5;
+  o.orders.u = gap > 10 ? 1.16 : 0.86;
+  const run = gap > 7.5 || (moving && I.speed > 4.4 && D > 1.2),
+    sp = run ? 5.3 : clamp((moving ? I.speed * 0.95 : 1.3) + (D - 0.4) * 1.3, 1.1, low2 && gap < 6 ? 2.4 : 4),
+    at = go(B, s.p, sp, { near: moving ? 0.3 : 0.22, loose: moving ? 0.09 : 0.03, danger: 0.25, vault: 0.7, drop: 0.8 });
+  B.careful = false;
+  B.wantC = low2 && gap < 8 ? 1 : 0;
+  set(o, 'follow', gap > 9 ? 'Catching up' : LABEL.follow);
+  if (run && B.speed > 4.2 && !at) return;
+  // a doorway passed close by gets a look
+  if ((B.fdT = (B.fdT || 0) - dt) < 0) {
+    B.fdT = 0.35;
+    B.fd = null;
+    if (moving)
+      for (const q of nav.openings) {
+        if (q.panel.kind !== 'wall' || q.kind === 'window' || q.barricaded || Math.abs(q.center.y - o.pos.y) > 1) continue;
+        const L = hyp(q.center, o.pos);
+        if (L > 2.4 || L < 0.5) continue;
+        a.copy(q.center).sub(o.pos).setY(0).normalize();
+        if (Math.abs(a.x * o.vel.x + a.z * o.vel.z) > 0.75 * Math.hypot(o.vel.x, o.vel.z)) continue;
+        B.fd = (B.fdP ||= new V()).set(q.center.x, o.pos.y + 1.4, q.center.z);
+        B.fdT = 0.7;
+        break;
+      }
+  }
+  const w = B.fd || (s.hasLook ? s.look : null);
+  if (w) eyes(B, w);
+  if (!moving && o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
+  if (!moving && !low2) B.wantC = (o.index || 0) % 2 && I.still > 2 && inside(o) ? 1 : 0;
+}
+// a frag is about to land near him: back, and out of its sight
+function shyAway(B, o, s) {
+  o.orders.u = 1.5;
+  if (!s.p) {
+    let bs = -1e9;
+    for (let i = 0; i < 24; i++) {
+      const R = 0.8 + (i % 4) * 1.3,
+        c = nav.cell(a.set(o.pos.x + Math.cos(i * 0.83) * R, o.pos.y, o.pos.z + Math.sin(i * 0.83) * R), 1, true);
+      if (c < 0) continue;
+      const p = nav.pos(c),
+        D = hyp(p, s.q),
+        v = Math.min(6, D) + (D > 5.8 || !sees(s.q, p, 0.35, 1.1) ? 6 : 0) - hyp(p, o.pos) * 0.45 - (nav.straight(o.pos, p) ? 0 : 2);
+      if (v > bs) {
+        bs = v;
+        s.p = p;
+      }
+    }
+    s.p ||= o.pos.clone();
+  }
+  set(o, 'back', 'Backing off');
+  if (go(B, s.p, 4.4)) {
+    B.wantC = 1;
+    B.watch = null;
   }
 }
-const lead = () => {
-  const p = G.player?.op;
-  return standing(p) ? p : null;
-};
+// ---------------------------------------------------------------- what ai.js calls
 export function goal(B, add) {
   const o = B.op,
     od = o.orders,
-    M = G.match;
+    m = M();
   B.lockAim = false;
-  if (!od || od.done) return false;
-  if (M.plant.state === 'planted' || M.plant.state === 'done') return (release(o, 'planted'), false);
-  if (o.team === 'attack' && M.phase === 'action' && M.time < LATE && od.st !== 'plant') return (release(o, 'late'), false);
-  if (od.st === 'hold' || od.st === 'follow') {
-    if (!lead() && G.time - (od.alone ||= G.time) > 8) return (release(o, 'alone'), false);
-    if (o.team === 'defend' && M.busyPlanting?.() && !M.site.rooms.includes(nav.room(o.pos)?.id)) return (release(o, 'retake'), false);
-  }
-  if (od.st === 'follow') {
-    add('escort', 0.66, lead() || o);
+  if (!od || od.done || m.phase === 'end') return false;
+  if (od.id === 'post' && (m.phase === 'prep' || m.plant.state === 'planted' || m.busyPlanting?.() || !lead())) return false;
+  if (od.id === 'follow' && !me()?.alive) return false;
+  if (od.id === 'revive' && od.T) {
+    add('revive', 1.25, od.T.who, 'rv' + od.T.who.id);
     return true;
   }
-  add('order', od.a?.busy ? 1.8 : 0.92, null); // busy: a charge is burning, nothing else matters
+  add('order', od.u ?? 0.9, null);
   return true;
-}
-function rejoin(B, od) {
-  od.mode = 'rejoin';
-  od.track = null;
-  od.stall = 0;
-  od.best = 99;
-}
-const stops = n => n.kind === 'breach' || n.stop;
-function advance(B, od, dt) {
-  const o = B.op,
-    N = od.nodes;
-  let e = od.i;
-  while (e < N.length - 1 && !stops(N[e])) e++;
-  // walked onto the drawn line: feed the whole stretch to follow(), node by node
-  if (od.mode === 'track') {
-    if (B.path === od.track && B.path) od.i = Math.min(e, Math.max(od.i, od.base + B.pi));
-    else if (B.arrived && !B.path && hyp(o.pos, N[e]) < 0.6 && Math.abs(o.pos.y - N[e].y) < 1) {
-      od.i = e;
-      od.mode = null;
-      return true;
-    } else if (B.arrived || B.req || !B.path) rejoin(B, od);
-  }
-  if (od.mode !== 'track') {
-    const n = N[od.i];
-    if (hyp(o.pos, n) < 0.45 && Math.abs(o.pos.y - n.y) < 0.8 && od.i === e) {
-      od.mode = null;
-      B.stop();
-      return true;
-    }
-    if ((nav.straight(o.pos, n) && n.kind !== 'vault') || (hyp(o.pos, n) < 0.45 && Math.abs(o.pos.y - n.y) < 0.8)) {
-      if (B.req) nav.cancel(B.req);
-      B.req = null;
-      const p = o.pos.clone();
-      p.kind = 'walk';
-      od.track = [p, ...N.slice(od.i, e + 1)];
-      od.base = od.i - 1;
-      od.mode = 'track';
-      B.path = od.track;
-      B.pi = 1;
-      B.hasDest = true;
-      B.arrived = false;
-      B.pathV = nav.version;
-      B.dest.copy(N[e]);
-    } else {
-      // a window can only be climbed from the node before it
-      if (n.kind === 'vault' && od.i > 0) od.i--;
-      B.move(N[od.i], 3.1, { danger: 0.15, loose: 0.04 });
-    }
-  }
-  const out = !nav.room(o.pos) || !!nav.room(o.pos).outdoor,
-    left = hyp(o.pos, N[e]) + Math.abs(o.pos.y - N[e].y);
-  B.speed = G.match.phase === 'prep' ? 5.1 : out ? (left > 5 ? 5.1 : 3.4) : 2.7;
-  B.careful = !out;
-  B.watch = null;
-  // no headway for a while: skip a node, then go around, then give up
-  const d = hyp(o.pos, N[od.i]) + Math.abs(o.pos.y - N[od.i].y) - od.i * 50;
-  if (d < od.best - 0.12) {
-    od.best = d;
-    od.stall = 0;
-  } else if ((od.stall += dt) > 5) {
-    od.fails++;
-    if (od.fails > 4) return lost(o, od);
-    if (od.i < e && od.fails < 3) {
-      od.i++;
-      rejoin(B, od);
-      B.hasDest = false;
-    } else reroute(B, od, e);
-  }
-  return false;
-}
-function lost(o, od) {
-  od.log.push({ k: 'route', ok: false });
-  say(o, 'No way through, moving on', 'arrow');
-  release(o, 'lost');
-  return false;
-}
-function reroute(B, od, e) {
-  const o = B.op,
-    p = nav.path(o.pos, od.nodes[e], WALK);
-  if (!p) return lost(o, od);
-  const s = od.nodes[e];
-  p[p.length - 1].stop = s.stop;
-  if (s.kind === 'breach')
-    Object.assign(p[p.length - 1], { kind: 'breach', wall: s.wall, hole: s.hole, at: s.at, n: s.n, in: s.in, out: s.out, wait: s.wait });
-  od.nodes = [...p, ...od.nodes.slice(e + 1)];
-  od.i = 0;
-  od.a = null;
-  od.off = true;
-  rejoin(B, od);
-  B.hasDest = false;
-}
-const goNow = (B, od, A) => {
-  const o = B.op;
-  if (A.go) return true;
-  A.w0 ??= G.time;
-  if (sync.t >= A.w0 - 0.01) return (A.go = 'go');
-  if (B.target || G.time - (B.hurtT || -9) < 1.2) return (A.go = 'contact');
-  if (G.time - A.w0 > WAIT_MAX || G.match.time < 55) return (A.go = 'timeout');
-  if (!lead() && G.time - A.w0 > 3) return (A.go = 'alone');
-  return !standing(o);
-};
-const aimAt = (B, s, y = 1.35) => {
-  const o = B.op;
-  B.oaim ||= new V();
-  if (s?.aim) B.oaim.set(s.aim.x, o.pos.y + y, s.aim.z);
-  else B.oaim.set(o.pos.x - Math.sin(o.aimY) * 5, o.pos.y + y, o.pos.z - Math.cos(o.aimY) * 5);
-  if (Math.hypot(B.oaim.x - o.pos.x, B.oaim.z - o.pos.z) < 2.2) {
-    a.set(B.oaim.x - o.pos.x, 0, B.oaim.z - o.pos.z);
-    if (a.length() > 0.05) {
-      a.setLength(3);
-      B.oaim.x = o.pos.x + a.x;
-      B.oaim.z = o.pos.z + a.z;
-    }
-  }
-  return (B.watch = B.oaim);
-};
-// are at least two columns of the wall gone at chest height?
-function holed(n) {
-  const w = nav.panels[n.wall.id],
-    c = Math.floor(((n.at.x - w.O[0]) * w.u[0] + (n.at.z - w.O[2]) * w.u[2]) / 0.25);
-  let k = 0;
-  for (let i = Math.max(0, c - 2); i <= Math.min(w.cols - 1, c + 2); i++) if (!(w.mask[i] & 0b11110000)) k++;
-  return k >= 2;
-}
-// set a charge, get clear, blow it (or wait for the call), then see whether it really opened
-function blow(B, od, A, n, dt) {
-  const o = B.op;
-  A.t = (A.t || 0) + dt;
-  od.st = 'breach';
-  const open = () => (n.hole ? G.world.floorAt(n.at.x, n.at.z, n.at.y + 0.5) < n.at.y - 1 : nav.straight(n.out, n.in));
-  if (!A.ph) {
-    if (open()) return 'done';
-    const steel = n.wall && G.world.isReinforced?.(n.wall.id);
-    if (!(o.gear?.breach > 0) || (steel && !A.hit && o.gear.breach < 2)) {
-      say(o, steel ? 'That wall is steel, going round' : 'Out of charges, going round', 'breach');
-      return 'fail';
-    }
-    B.stop();
-    B.watch = a
-      .copy(n.at)
-      .setY(o.pos.y + (n.hole ? 0.1 : 1.1))
-      .clone();
-    if (A.t < 0.45) return;
-    A.busy = true;
-    A.ph = 1;
-    A.t = 0;
-    const nr = n.hole ? new V(0, 1, 0) : n.n,
-      pt = n.hole ? n.at.clone() : new V(n.at.x + (nr.x * n.wall.t) / 2, o.pos.y + 1.1, n.at.z + (nr.z * n.wall.t) / 2);
-    A.placed = charge(o, pt, nr.clone(), n.wall?.def || null, n.wait && !A.go ? { hold: () => standing(o) && !A.go } : null);
-    if (!A.placed) return 'fail';
-    A.watch = B.watch;
-    G.emit('bark', { op: o, kind: 'breaching' });
-    return;
-  }
-  B.watch = A.watch;
-  if (A.ph === 1) {
-    B.stop();
-    if (A.t < 1.5) return;
-    A.ph = 2;
-    A.t = 0;
-    const nr = n.hole ? a.copy(n.out).sub(n.at).setY(0).normalize().clone() : n.n;
-    let best = null,
-      bs = -1;
-    for (const [u, w] of [
-      [2.3, 0.2],
-      [-2.3, 0.2],
-      [1.8, 0.9],
-      [-1.8, 0.9],
-      [0, 2.6],
-      [0.8, 2],
-      [-0.8, 2],
-    ]) {
-      const i = nav.cell(b.set(n.out.x - nr.z * u + nr.x * w, n.out.y, n.out.z + nr.x * u + nr.z * w), 2);
-      if (i < 0) continue;
-      const p = nav.pos(i);
-      if (Math.abs(p.y - n.out.y) > 0.5 || nav.room(p)?.id !== nav.room(n.out)?.id) continue;
-      const s = Math.min(2.4, hyp(p, n.at)) - hyp(p, o.pos) * 0.05;
-      if (s > bs) {
-        bs = s;
-        best = p;
-      }
-    }
-    A.back = best || n.out.clone();
-  }
-  if (A.ph === 2) {
-    A.busy = o.charge ? A.t < 1.6 : false;
-    B.move(A.back, 3.1, { danger: 0, loose: 0.05 });
-    if (n.wait && !A.go) {
-      if (B.arrived) od.st = 'wait';
-      goNow(B, od, A);
-    }
-    B.wantC = B.arrived ? 1 : 0;
-    if (o.charge && A.t < WAIT_MAX + 8) return;
-    A.ph = 3;
-    A.t = 0;
-    return;
-  }
-  A.busy = true;
-  B.stop();
-  if (A.t < 0.3) return;
-  if (open()) return 'done';
-  if (A.t > 1.2 && !n.hole && !((A.chk = (A.chk || 0) + 1) % 12)) {
-    // open, but something still stands behind it: is there a short way in all the same?
-    const p = nav.path(n.out, n.in, WALK);
-    if (p && len(p) < 4.5) return 'done';
-  }
-  if (A.t > 1.6 && n.show && holed(n)) return 'done'; // the hole was the job, nobody has to fit through it
-  if (A.t > 2.6) {
-    // steel only buckles the first time
-    if (!A.hit && o.gear?.breach > 0) {
-      A.hit = 1;
-      A.ph = 0;
-      A.t = 0;
-      B.move(n.out, 3.1, { danger: 0 });
-      return;
-    }
-    return 'fail';
-  }
-}
-function perform(B, od, A, s, dt) {
-  const o = B.op,
-    M = G.match,
-    k = s.k;
-  if (s.wait && !A.go && k !== 'breach') {
-    B.stop();
-    aimAt(B, s);
-    B.wantC = 1;
-    od.st = 'wait';
-    if (!A.told) {
-      A.told = true;
-      say(o, 'In position, on your go', 'check');
-    }
-    goNow(B, od, A);
-    return;
-  }
-  A.t = (A.t || 0) + dt;
-  if (k === 'go') return 'done';
-  if (throws(k)) {
-    od.st = 'throw';
-    B.stop();
-    aimAt(B, s, 1.5);
-    if (!A.thrown) {
-      if (A.t < 0.55) return;
-      // boards in the doorway? knock them out first. A wall in the way? keep it, it would only bounce back
-      const E = b.set(s.aim.x, levelY(s.l) + 0.9, s.aim.z).sub(o.eye),
-        L = E.length(),
-        h = G.world.raycast(o.eye, E.divideScalar(L), L, { ignoreGlass: true, ignoreProps: true });
-      if (h && h.dist < L * 0.72) {
-        const w = nav.openings.find(
-          q =>
-            q.barricaded &&
-            q.panel.kind === 'wall' &&
-            Math.hypot(q.center.x - h.point.x, q.center.z - h.point.z) < q.w / 2 + 0.4 &&
-            Math.abs(q.panel.O[1] - o.pos.y) < 1,
-        );
-        if (w && A.t < 12) {
-          if (hyp(o.pos, w.center) > 1.1 && A.t < 5)
-            B.move(
-              w.sides.reduce((p, q) => (p.distanceTo(o.pos) < q.distanceTo(o.pos) ? p : q)),
-              2.6,
-              { danger: 0, loose: 0.05 },
-            );
-          else B.smash(w, dt);
-          return;
-        }
-        if (k !== 'smoke') {
-          say(o, 'No line for the throw', k);
-          return 'fail';
-        }
-      }
-      // never a frag into your own people: give them a moment, else keep it
-      if (
-        k === 'frag' &&
-        G.ops.list.some(
-          q =>
-            q !== o &&
-            standing(q) &&
-            q.team === o.team &&
-            Math.abs(q.pos.y - levelY(s.l)) < 1.6 &&
-            Math.hypot(q.pos.x - s.aim.x, q.pos.z - s.aim.z) < 4.6 &&
-            G.world.los(a.set(s.aim.x, levelY(s.l) + 0.4, s.aim.z), q.eye),
-        )
-      ) {
-        if (A.t < 5) return;
-        say(o, 'Too close to ours, no frag', 'frag');
-        return 'done';
-      }
-      A.thrown = true;
-      A.t = 0;
-      a.set(s.aim.x, levelY(s.l) + 0.05, s.aim.z);
-      A.ok = use(o, k, { target: a.clone() });
-      return A.ok ? undefined : 'fail';
-    }
-    if (k === 'frag') {
-      // out of the doorway and out of sight until it goes off
-      if (!A.safe) {
-        let bs = -1e9;
-        const f = b.set(s.aim.x, levelY(s.l) + 0.3, s.aim.z).clone(),
-          m = o.pos.clone().setY(o.pos.y + 0.3);
-        for (let q = 0; q < 18; q++) {
-          const an = q * 0.7,
-            i = nav.cell(a.set(o.pos.x + Math.cos(an) * (1.4 + (q % 3)), o.pos.y, o.pos.z + Math.sin(an) * (1.4 + (q % 3))), 1);
-          if (i < 0) continue;
-          const p = nav.pos(i);
-          if (!nav.straight(o.pos, p)) continue;
-          const v =
-            Math.min(6, hyp(p, f)) + (G.world.los(f, a.copy(p).setY(p.y + 1)) ? 0 : 5) + (G.world.los(m, a) ? 0 : 2) + Math.min(2.5, hyp(p, m)) * 0.6;
-          if (v > bs) {
-            bs = v;
-            A.safe = p;
-          }
-        }
-        A.safe ||= o.pos.clone();
-      }
-      B.move(A.safe, 4, { danger: 0, loose: 0.05 });
-      A.busy = true;
-    }
-    B.wantC = 1;
-    if (A.t < { flash: 1.85, smoke: 1.2, frag: 2.6 }[k]) return;
-    return 'done';
-  }
-  if (k === 'breach') {
-    A.n ||= (() => {
-      const T = target(s);
-      if (!T) return 0;
-      return { wall: T.wall, at: T.at, n: T.n, out: T.out, in: T.in, wait: !!s.wait, show: true };
-    })();
-    if (!A.n) return 'fail';
-    if (!A.near) {
-      B.move(A.n.out, 3.1, { danger: 0, loose: 0.02 });
-      od.st = 'breach';
-      if (B.arrived || hyp(o.pos, A.n.out) < 0.3) A.near = true;
-      else if (A.t > 6) return 'fail';
-      if (A.near) A.t = 0;
-      return;
-    }
-    return blow(B, od, A, A.n, dt);
-  }
-  if (k === 'clear') {
-    od.st = 'clear';
-    if (!A.pts) {
-      const r = roomAt(s.x, s.z, s.l) || nav.room(o.pos);
-      if (!r) return 'done';
-      A.pts = [];
-      for (let q = 0; q < 14 && A.pts.length < 3; q++) {
-        const p = nav.random(r, 4);
-        if (p && [o.pos, ...A.pts].every(z => hyp(z, p) > 1.9)) A.pts.push(p);
-      }
-      A.q = 0;
-    }
-    const p = A.pts[A.q];
-    if (!p || A.t > 16) return 'done';
-    B.move(p, 2, { danger: 0.6 });
-    B.careful = true;
-    if (B.arrived || hyp(o.pos, p) < 0.4) {
-      B.sweep();
-      if ((A.sw = (A.sw || 0) + dt) > 0.9) {
-        A.sw = 0;
-        A.q++;
-      }
-    }
-    return;
-  }
-  if (k === 'plant') {
-    od.st = 'plant';
-    const q = (A.spot ||= plantSpot(s));
-    if (!q || M.plant.state !== 'none') return 'fail';
-    if (!A.at) {
-      const i = nav.cell(q, 5);
-      A.at = i >= 0 ? nav.pos(i) : q;
-    }
-    B.careful = true;
-    if (hyp(o.pos, q) < 1.45 && Math.abs(o.pos.y - q.y) < 1 && (B.arrived || hyp(o.pos, A.at) < 0.45)) {
-      B.stop();
-      o.job = 'plant';
-      B.watch = q;
-      const r = M.aiInteract(o, 'plant', dt);
-      if (!A.said) {
-        A.said = true;
-        A.t = 0;
-        say(o, 'Planting, cover me', 'bomb');
-        if (o.gear?.smoke > 0) use(o, 'smoke', { target: q.clone() });
-      }
-      if (r.done) return 'done';
-      if (!r.ok && A.t > 1) return 'fail';
-    } else {
-      o.job = null;
-      B.move(A.at, 3.1, { danger: 0.3, loose: 0.02 });
-      if (A.t > 25) return 'fail';
-    }
-    return;
-  }
-  if (k === 'reinforce' || k === 'barricade') {
-    od.st = k;
-    const T = (A.T ||= target(s) || 0);
-    if (!T) return 'fail';
-    if (!A.at) {
-      const c = T.at,
-        n =
-          T.n ||
-          a
-            .set(s.x - c.x, 0, s.z - c.z)
-            .multiply(b.set(Math.abs(T.o.normal.x), 0, Math.abs(T.o.normal.z)))
-            .normalize()
-            .clone();
-      let i = -1;
-      for (const d of [0.75, 1.1, 1.5]) if ((i = nav.cell(b.set(c.x + n.x * d, c.y, c.z + n.z * d), 2)) >= 0) break;
-      A.at = i >= 0 ? nav.pos(i) : o.pos.clone();
-      A.face = c.clone().setY(o.pos.y + 1.35);
-    }
-    if (!A.on) {
-      B.move(A.at, 3.6, { danger: 0, loose: 0.02 });
-      if (B.arrived || hyp(o.pos, A.at) < 0.35) {
-        A.on = true;
-        A.t = 0;
-      } else if (A.t > 9) return 'fail';
-      return;
-    }
-    B.stop();
-    B.watch = A.face;
-    if (k === 'reinforce' ? M.reinforceLeft.defend <= 0 || G.world.isReinforced(T.wall.id) : G.world.isBarricaded(T.o.id)) {
-      o.job = null;
-      return k === 'reinforce' && M.reinforceLeft.defend <= 0 ? 'fail' : 'done';
-    }
-    A.busy = true;
-    o.job = A.t > 0.25 ? 'hammer' : null;
-    if (A.t < (k === 'reinforce' ? 2.8 : 1.6)) return;
-    o.job = null;
-    for (const t of team('defend').tasks || []) if ((T.wall && t.p?.id === T.wall.id) || (T.o && t.o?.id === T.o.id)) t.done = true;
-    if (k === 'reinforce') {
-      if (!M.aiReinforce(o, T.wall.id)) return 'fail';
-      nav.setReinforced(T.wall.id);
-      G.audio.play?.('reinforce', { pos: T.at });
-    } else {
-      if (!G.world.barricade(T.o.id, o.pos)) return 'fail';
-      nav.touchOpening(T.o);
-    }
-    return 'done';
-  }
-  if (k === 'mine' || k === 'wire') {
-    od.st = 'trap';
-    if (!A.set) {
-      if (!(o.gear?.[k] > 0)) return 'fail';
-      const T = k === 'mine' ? target(s) : null;
-      if (k === 'mine' && !T) return 'fail';
-      A.pt = T ? T.at : new V(s.aim?.x ?? s.x, levelY(s.l), s.aim?.z ?? s.z);
-      if (!A.near) {
-        const d = hyp(o.pos, A.pt);
-        if (d > 1.5) {
-          const i = nav.cell(A.pt, 4);
-          if (i >= 0) B.move(nav.pos(i), 3.1, { danger: 0, loose: 0.1 });
-          if (A.t < 8 && !B.arrived) return;
-        }
-        A.near = true;
-        A.t = 0;
-        B.stop();
-      }
-      B.watch = A.pt;
-      B.stop();
-      if (A.t < 0.3) return;
-      if (T) {
-        const p = T.o.panel,
-          u = T.o.x + 0.06;
-        A.set = use(o, 'mine', { point: new V(p.O[0] + p.u[0] * u, p.O[1] + 0.32, p.O[2] + p.u[2] * u), normal: new V(...p.u) });
-      } else A.set = use(o, 'wire', { point: A.pt.clone(), normal: new V(0, 1, 0) });
-      if (!A.set) return 'fail';
-      A.t = 0;
-      A.busy = true;
-      o.job = 'hammer';
-      return;
-    }
-    B.stop();
-    B.wantC = 1;
-    B.watch = A.pt;
-    if (A.t < 1.1) return;
-    o.job = null;
-    return 'done';
-  }
-  if (k === 'follow') {
-    od.st = 'follow';
-    B.slot = Math.max(0, (o.index || 1) - 1);
-    B.rethink = 0;
-    od.log.push({ k, ok: true });
-    od.a = null;
-    return;
-  }
-  if (k === 'roam') {
-    B.role = 'roam';
-    return 'done';
-  }
-  return 'hold';
-}
-function holdAngle(B, od, s, dt) {
-  const o = B.op,
-    n = od.nodes[od.nodes.length - 1];
-  od.st = 'hold';
-  if (hyp(o.pos, n) > 0.45 || Math.abs(o.pos.y - n.y) > 1) {
-    B.move(n, 3.1, { danger: 0.1, loose: 0.04 });
-    B.careful = true;
-    if (!B.arrived) return;
-  } else B.stop();
-  aimAt(B, s);
-  od.low ??= Math.random() < 0.4;
-  B.wantC = od.low ? 1 : 0;
-  const c = known(B, 6);
-  B.lockAim = true;
-  if (c) {
-    const w = Math.atan2(-(c.pos.x - o.pos.x), -(c.pos.z - o.pos.z)) - Math.atan2(-(B.watch.x - o.pos.x), -(B.watch.z - o.pos.z)),
-      off = Math.abs(Math.atan2(Math.sin(w), Math.cos(w)));
-    if (c.pos.distanceTo(o.pos) < 5 || off < 0.6) B.lockAim = false;
-    if (off < 0.9) {
-      B.tryWall(c);
-      B.tryNade(c);
-      o.wantLean = Math.sin(G.time * 1.3 + B.ex) > 0.5 ? 1 : 0;
-    }
-  }
-  if (o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
-  void dt;
 }
 export function run(B, dt) {
   const o = B.op,
@@ -759,84 +1462,51 @@ export function run(B, dt) {
   B.lockAim = false;
   o.ready = 1;
   if (!s.on) {
-    // coming back from a fight: pick the line up again where it was left
+    // back from a fight, or a new order
     s.on = 1;
-    if (!od.a) rejoin(B, od);
     B.hasDest = false;
     B.arrived = false;
   }
-  if (od.st === 'hold') return holdAngle(B, od, od.held, dt);
-  if (!od.a) {
-    od.st = 'move';
-    if (!advance(B, od, dt)) return;
-    od.a = { n: null };
-    od.fails = 0;
+  if (od.shy) {
+    if (od.shy.T.over) od.shy = null;
+    else return shyAway(B, o, od.shy);
   }
-  const n = od.nodes[od.i],
-    A = od.a;
-  let r;
-  if (n.kind === 'breach' && !A.opened) {
-    r = blow(B, od, A, n, dt);
-    if (!r) return;
-    od.log.push({ k: 'wall', ok: r === 'done', steel: !!(n.wall && G.world.isReinforced?.(n.wall.id)) });
-    if (r === 'fail') {
-      // round to the far side by whatever way there is
-      od.a = null;
-      n.kind = 'walk';
-      const e = od.nodes[od.i + 1]?.kind === 'drop' ? od.i + 2 : od.i + 1;
-      return reroute(B, od, Math.min(od.nodes.length - 1, e));
+  if (od.T) return od.T.def.run(od.T, B, o, dt);
+  if (od.id === 'follow') return follow(B, dt);
+  // on post
+  planPosts();
+  const q = post.get(o);
+  od.u = 0.86;
+  if (!q) return B.stop();
+  if (go(B, q.p, 3, { danger: 0.4 })) {
+    set(o, 'post');
+    if (q.w) eyes(B, q.w);
+    const c = known(B, 6);
+    if (c && c.pos.distanceTo(o.pos) < 12) {
+      B.tryWall(c);
+      B.tryNade(c);
     }
-    A.opened = true;
-    A.busy = false;
-    n.kind = 'walk';
+    B.wantC = (o.index || 0) % 2;
+    if (o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
+  } else {
+    set(o, 'move', 'Taking post');
+    B.careful = true;
   }
-  if (n.stop) {
-    const st = n.stop;
-    r = perform(B, od, A, st, dt);
-    if (!r || od.st === 'follow') return;
-    if (r === 'hold') {
-      od.log.push({ k: 'hold', ok: true });
-      od.held = st;
-      od.a = null;
-      od.st = 'hold';
-      return;
-    }
-    od.log.push({ k: st.k, ok: r === 'done' });
-    n.stop = null;
-    o.job = null;
-    if (st.end) {
-      // jobs that end with the man on the spot: he keeps watching where he was pointed
-      if (['breach', 'flash', 'smoke', 'frag', 'reinforce', 'barricade', 'mine', 'wire'].includes(st.k) && r === 'done') {
-        if (o.team === 'attack') return release(o, 'done');
-        od.held = { ...st, aim: null };
-        const i = nav.cell(o.pos, 2);
-        if (i >= 0) od.nodes.push(Object.assign(nav.pos(i), { kind: 'walk' }));
-        if (st.k !== 'reinforce') {
-          od.held.aim = { x: B.watch?.x ?? st.x, z: B.watch?.z ?? st.z };
-          od.a = null;
-          od.st = 'hold';
-          return;
-        }
-      }
-      return release(o, r === 'done' ? 'done' : 'failed');
-    }
-  }
-  od.a = null;
-  if (od.i >= od.nodes.length - 1) return release(o, 'done');
-  od.i++;
-  rejoin(B, od);
-  B.hasDest = false;
 }
-export const DOING = {
-  move: 'moving',
-  wait: 'waiting for go',
-  breach: 'breaching',
-  throw: 'throwing',
-  clear: 'clearing',
-  plant: 'planting',
-  hold: 'holding',
-  follow: 'with you',
-  reinforce: 'reinforcing',
-  barricade: 'boarding up',
-  trap: 'setting a trap',
-};
+export function tick(dt) {
+  for (const T of live.slice()) T.tick(dt);
+  const p = me();
+  if (p && lead())
+    form.update(
+      dt,
+      G.ops.list.filter(o => standing(o) && (o.orders?.id === 'follow' || o.orders?.T?.me)),
+    );
+}
+export function reset() {
+  live.length = log.length = 0;
+  post.clear();
+  postKey = '';
+  postT = -99;
+  form.reset();
+}
+void WALK;
