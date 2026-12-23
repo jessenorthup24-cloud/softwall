@@ -311,7 +311,9 @@ export const player = {
       stride += P.speed * dt;
       const len = dn ? 0.55 : P.sprint ? 1.35 : P.crouch > 0.5 ? 0.85 : 1.0;
       bobT += ((P.speed * dt) / len) * Math.PI;
-      if (stride > len) {
+      const hm = P.op?.human;
+      if (stride > len * 1.4 || (stride > len * 0.45 && hm?.step)) {
+        if (hm) hm.step = false;
         stride = 0;
         G.emit('footstep', {
           op: P.op,

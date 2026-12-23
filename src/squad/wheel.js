@@ -72,6 +72,7 @@ function can() {
   return (
     (p === 'prep' || p === 'action') &&
     usable() &&
+    !G.plan?.open &&
     !G.paused &&
     !G.menu?.blocking &&
     !G.replay?.active &&

@@ -865,7 +865,7 @@ let noLock = false,
   mx = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
-  if (input.device !== 'mouse' || noLock || input.locked || G.replay?.mode === 'viewer') return;
+  if (input.device !== 'mouse' || noLock || input.locked || G.plan?.open || G.replay?.mode === 'viewer') return;
   const c = G.renderer?.domElement;
   if (!c?.requestPointerLock) {
     noLock = true;
@@ -902,11 +902,11 @@ function desktop() {
     const was = input.locked;
     input.locked = !!document.pointerLockElement;
     hadLock ||= input.locked;
-    if (was && !input.locked && isPlay()) G.menu?.pause?.();
+    if (was && !input.locked && isPlay() && !G.plan?.open) G.menu?.pause?.(); // the whiteboard wants the cursor
   });
   addEventListener('mousemove', e => {
     mx = e.clientX;
-    if (input.touch || !isPlay() || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    if (input.touch || !isPlay() || G.plan?.open || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
     if (G.wheel?.mode === 'mouse') return G.wheel.nudge(e.movementX, e.movementY);
     const k = 0.0021 * settings.mouseSens * adsK();
     input.look.x -= e.movementX * k;

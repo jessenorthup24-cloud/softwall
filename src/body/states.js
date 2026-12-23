@@ -92,6 +92,19 @@ export function follow(c, dt) {
       if (Math.hypot(q.kx, q.kz) < 0.05) q.kx = q.kz = 0;
     }
   }
+  // never lose anybody: a body that has left its man is brought back to him
+  const o = c.body.h.o,
+    off = Math.hypot(o[0] - pos.x, o[1] - pos.y - 0.6, o[2] - pos.z);
+  if (!c.body.light && !(off < 3.5)) {
+    c.root.x = pos.x;
+    c.root.y = pos.y;
+    c.root.z = pos.z;
+    c.anim.warp();
+    if (c.body.st === 'falling' || c.body.st === 'stumble') c.body.set('up');
+    c.body.fresh = true;
+    q.kx = q.kz = 0;
+    return;
+  }
   if (!OWN[st] && !c.body.knee) return;
   const x = c.root.x - pos.x,
     z = c.root.z - pos.z,
@@ -227,7 +240,7 @@ export function extra(c, dt) {
 /** after the gun has its hands: the free one works */
 export function hands(c) {
   const X = c.x;
-  if (!X || X.work < 0.05 || (c.state !== 'up' && c.state !== 'kneel')) return;
+  if (G.acts || !X || X.work < 0.05 || (c.state !== 'up' && c.state !== 'kneel')) return;
   const p = c.target,
     yaw = c.root.yaw,
     fx = Math.sin(yaw),

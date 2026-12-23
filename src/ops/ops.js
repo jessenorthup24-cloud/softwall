@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { G, clamp, damp, lerp, wrapAngle } from '../core/ctx.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { litMaterial, glowMaterial } from '../core/materials.js';
-import { buildModels, LOOKS } from './model.js';
-import { Rig, SkinRig } from './rig.js';
+import { LOOKS } from './looks.js';
 import { HumanRig } from '../body/rig.js';
+import { preview } from '../body/preview.js';
 import { Brain, aiTick, aiReset } from './ai.js';
 const V = THREE.Vector3,
   ZERO = new V(),
@@ -14,9 +14,7 @@ const V = THREE.Vector3,
   c = new V(),
   d = new V(),
   e = new V(),
-  ID = new THREE.Matrix4(),
   M = new THREE.Matrix4(),
-  S1 = new V(1, 1, 1),
   HID = new THREE.Matrix4().makeScale(0, 0, 0),
   QI = new THREE.Quaternion(),
   sph = new THREE.Sphere(),
@@ -27,15 +25,10 @@ export const RADIUS = 0.27,
   LOW = 0.6, // capsule height while downed
   TRADE = { attack: 0.46, defend: 0.4 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
 const headless = typeof document === 'undefined';
-let models = null,
-  uid = 0,
+let uid = 0,
   blob = null,
   tool = null,
   flashM = null,
-  magM = null,
-  magDrops = [],
-  gunMat = null,
-  meshPool = [],
   side = null; // the pistol every downed bot draws: { spec, stats, group }
 // zone capsules: [bone a, bone b, radius, zone]; head is a sphere pushed up into the skull
 const CAPS = [
@@ -69,106 +62,6 @@ const DEF = {
   range: [14, 40, 0.6],
   moveMul: 1,
 };
-const floorFn = (x, z, y) => G.world.floorAt(x, z, y),
-  bo = new V(),
-  bd = new V(),
-  // free floor behind someone lying down, so his legs do not go through the wall
-  backFn = (p, f) => G.world.raycast(bo.set(p.x, p.y + 0.2, p.z), bd.copy(f).negate(), 1.35, {})?.dist ?? 1.35;
-function boxGun() {
-  // stand-in until the arsenal is online
-  const g = new THREE.Group(),
-    geo = [];
-  const add = (w, h2, l, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h2, l), (gunMat ||= litMaterial({ color: 0x3a3d46, gloss: 0.4 })));
-    m.position.set(x, y, z);
-    g.add(m);
-    geo.push(m);
-  };
-  add(0.045, 0.08, 0.34, 0, 0.055, -0.08);
-  add(0.036, 0.05, 0.24, 0, 0.06, -0.36);
-  add(0.018, 0.018, 0.18, 0, 0.065, -0.54);
-  add(0.036, 0.1, 0.04, 0, -0.02, 0.01);
-  add(0.03, 0.15, 0.06, 0, -0.05, -0.12);
-  add(0.036, 0.09, 0.2, 0, 0.03, 0.19);
-  add(0.03, 0.035, 0.1, 0, 0.115, -0.06);
-  const s = (x, y, z) => {
-    const o = new THREE.Object3D();
-    o.position.set(x, y, z);
-    g.add(o);
-    return o;
-  };
-  g.userData = { muzzle: s(0, 0.065, -0.64), handR: s(0, -0.02, 0.01), handL: s(0, 0.035, -0.34), sight: { pos: new V(0, 0.13, -0.06) } };
-  return g;
-}
-const gunCache = new Map();
-async function loadGun(spec) {
-  const A = G.arsenal;
-  if (!A || A.stub || !spec || !A.buildGun) return null;
-  const key = JSON.stringify(spec);
-  let p = gunCache.get(key);
-  if (!p) {
-    p = Promise.resolve(A.buildGun(spec, { lod: 1 }));
-    gunCache.set(key, p);
-    if (gunCache.size > 40) gunCache.delete(gunCache.keys().next().value);
-  }
-  return await p;
-}
-function cloneGun(src) {
-  // meshes only, geometry and material shared (Object3D.clone would serialise userData textures)
-  src.updateMatrixWorld(true);
-  const g = new THREE.Group(),
-    inv = new THREE.Matrix4().copy(src.matrixWorld).invert();
-  src.traverse(o => {
-    if (!o.isMesh || !o.visible) return;
-    const m = new THREE.Mesh(o.geometry, o.material);
-    m.matrix.multiplyMatrices(inv, o.matrixWorld);
-    m.matrixAutoUpdate = false;
-    g.add(m);
-  });
-  return g;
-}
-function attachGun(op, g0) {
-  if (op.gun) op.gun.removeFromParent();
-  const src = g0 || boxGun(),
-    g = g0 ? cloneGun(g0) : src,
-    u = src.userData || {};
-  g.updateMatrixWorld(true);
-  const at = (o, df) => {
-    if (!o) return df.clone();
-    if (o.isObject3D) {
-      a.setFromMatrixPosition(o.matrixWorld);
-      return g.parent ? a.clone() : a.clone();
-    }
-    if (o.isVector3) return o.clone();
-    if (Array.isArray(o)) return new V(...o);
-    return o.pos ? at(o.pos, df) : df.clone();
-  };
-  src.updateMatrixWorld?.(true);
-  const R = op.rig.sock;
-  R.r.copy(at(u.handR, new V(0, 0, 0)));
-  R.l.copy(at(u.handL, new V(0, 0.02, -0.3)));
-  op.muzzle.copy(at(u.muzzle, new V(0, 0.06, -0.6)));
-  const bb = new THREE.Box3().setFromObject(src);
-  R.stock = clamp(isFinite(bb.max.z) ? bb.max.z : 0.25, 0.02, 0.4);
-  const si = at(u.sight, new V(0, 0.12, 0));
-  R.sight = clamp(si.y, 0.05, 0.2);
-  R.len = -bb.min.z;
-  R.pistol = (R.stock < 0.12 && R.len < 0.42) || op.spec?.family === 'pistol';
-  R.mag.set(0, clamp(bb.min.y * 0.6, -0.17, -0.07), op.spec?.family === 'bullpup' ? 0.1 : R.pistol ? 0 : -0.1);
-  if (u.mag?.isVector3) R.mag.copy(u.mag);
-  // short weapons: bring the support hand next to the grip
-  if (R.l.distanceTo(R.r) > 0.28) R.l.lerp(R.r, 1 - 0.28 / R.l.distanceTo(R.r));
-  g.traverse(o => {
-    if (o.isMesh) {
-      o.frustumCulled = false;
-      if (G.q?.shadowDynamic) o.layers.enable(LAYER_CAST_DYN);
-    }
-  });
-  g.userData = {};
-  g.visible = false;
-  op.gun = g;
-  op.root.add(g);
-}
 // a downed bot lets go of his main weapon and draws the pistol. The main weapon keeps its ammo and lies beside him until he is picked up.
 function drawPistol(op) {
   if (op.main || op.isPlayer) return;
@@ -185,22 +78,9 @@ function takeMain(op) {
   Object.assign(op, { spec: m.spec, stats: m.stats, ammo: m.ammo, main: null, drawT: 0 });
   G.humans.equip(op, op.spec);
 }
-function makeBody(look) {
-  const mesh = meshPool.pop() || new THREE.SkinnedMesh(look.geometry, models.material);
-  mesh.geometry = look.geometry;
-  mesh.bindMode = THREE.DetachedBindMode;
-  if (!mesh.skeleton) mesh.bind(new SkinRig(), ID);
-  mesh.frustumCulled = false;
-  mesh.layers.enable(LAYER_CAST_DYN);
-  mesh.matrixAutoUpdate = false;
-  mesh.visible = false;
-  return mesh;
-}
-
 export const ops = {
   list: [],
   LOOKS,
-  models: () => models,
   timing: { ai: 0, anim: 0, n: 0 },
   drawPistol,
   takeMain,
@@ -209,10 +89,9 @@ export const ops = {
     if (side || !G.arsenal || G.arsenal.stub) return;
     const spec = G.arsenal.defaultSpec('pistol'),
       stats = { ...G.arsenal.stats(spec) };
-    side = { spec, stats, group: await loadGun(spec) };
+    side = { spec, stats };
   },
   init() {
-    models = buildModels();
     if (headless) return;
     const g = new THREE.CircleGeometry(0.44, 10).rotateX(-Math.PI / 2);
     blob = new THREE.InstancedMesh(
@@ -235,10 +114,6 @@ export const ops = {
     tool.frustumCulled = false;
     G.scene.add(tool);
     tool.visible = false;
-    magM = new THREE.InstancedMesh(magGeo(), litMaterial({ vertexColors: true, gloss: 0.45 }), 16);
-    magM.frustumCulled = false;
-    magM.visible = false;
-    G.scene.add(magM);
     flashM = new THREE.InstancedMesh(
       flashGeo(),
       glowMaterial({
@@ -250,16 +125,16 @@ export const ops = {
     flashM.frustumCulled = false;
     flashM.visible = false;
     G.scene.add(flashM);
-    this.extra = { blob, tool, magM, flashM }; // shared little meshes, also used by the replay
+    this.extra = { blob, tool, flashM }; // shared little meshes, also used by the replay
   },
   // third-person gun for someone without a drawn body (the player), so the replay can show it
   fitGun(op, spec) {
     G.humans.equip(op, spec);
   },
   spawn({ team, pos, yaw = 0, name, spec, isPlayer = false, skill = 'veteran', index, look }) {
-    const set = models.looks[team],
+    const set = LOOKS[team],
       n = this.list.filter(o => o.team === team).length,
-      lk = look ? set.find(l => l.look.id === look) || set[0] : set[(n + this.seed[team]) % set.length];
+      lk = look ? set.find(l => l.id === look) || set[0] : set[(n + this.seed[team]) % set.length];
     let stats = null;
     try {
       stats = G.arsenal.stats?.(spec);
@@ -270,12 +145,12 @@ export const ops = {
     const op = {
       id: ++uid,
       team,
-      name: name || lk.look.name,
-      callsign: lk.look.name,
-      look: lk.look.id,
+      name: name || lk.name,
+      callsign: lk.name,
+      look: lk.id,
       hp: 100,
       maxHp: 100,
-      armor: lk.look.torso === 'heavy' ? 0.85 : lk.look.torso === 'carrier' ? 0.93 : 1,
+      armor: lk.torso === 'heavy' ? 0.85 : lk.torso === 'carrier' ? 0.93 : 1,
       alive: true,
       pos: new V(pos.x ?? pos[0], pos.y ?? pos[1], pos.z ?? pos[2]),
       yaw,
@@ -342,7 +217,6 @@ export const ops = {
       o.body = o.gun = null;
     }
     this.list.length = 0;
-    magDrops.length = 0;
     this.seed.attack = (Math.random() * 6) | 0;
     this.seed.defend = (Math.random() * 6) | 0;
     aiReset();
@@ -512,7 +386,9 @@ export const ops = {
     if (op.grounded && sp > (low ? 0.25 : 0.5)) {
       op.stride += sp * dt;
       const L = sp > 4 ? 1.3 : op.crouch > 0.5 ? 0.8 : 0.95;
-      if (op.stride > L) {
+      // heard when the boot comes down, not when a distance is full
+      if (op.stride > L * 1.4 || (op.stride > L * 0.45 && op.human?.step)) {
+        if (op.human) op.human.step = false;
         op.stride = 0;
         G.emit('footstep', {
           op,
@@ -539,7 +415,6 @@ export const ops = {
         blob.count = 0;
         tool.visible = false;
         flashM.visible = false;
-        magM.visible = false;
       }
       return;
     }
@@ -556,33 +431,7 @@ export const ops = {
     }
     let bn = 0,
       tn = 0,
-      fn = 0,
-      mn = 0;
-    if (magM)
-      for (let i = magDrops.length - 1; i >= 0; i--) {
-        const m = magDrops[i];
-        m.t += dt;
-        if (m.t > 7) {
-          magDrops.splice(i, 1);
-          continue;
-        }
-        if (!m.rest) {
-          m.v.y -= 11 * dt;
-          m.p.addScaledVector(m.v, dt);
-          m.q.multiply(gq.setFromAxisAngle(FX, dt * 9));
-          if (m.p.y < m.fy + 0.03) {
-            m.p.y = m.fy + 0.02;
-            if (m.v.y < -1.2) {
-              m.v.multiplyScalar(0.4);
-              m.v.y = Math.abs(m.v.y) * 0.6;
-            } else {
-              m.rest = true;
-              m.q.setFromEuler(ge.set(0, Math.random() * 6, Math.PI / 2));
-            }
-          }
-        }
-        if (mn < 16) magM.setMatrixAt(mn++, M.compose(m.p, m.q, S1));
-      }
+      fn = 0;
     const fno = G.frame;
     for (let n = 0; n < this.list.length; n++) {
       const op = this.list[n];
@@ -650,9 +499,6 @@ export const ops = {
     if (blob) {
       blob.count = bn;
       blob.instanceMatrix.needsUpdate = bn > 0;
-      magM.visible = mn > 0;
-      magM.count = mn;
-      if (mn) magM.instanceMatrix.needsUpdate = true;
       flashM.visible = fn > 0;
       flashM.count = fn;
       if (fn) flashM.instanceMatrix.needsUpdate = true;
@@ -783,32 +629,6 @@ function physGun(f, dt) {
     g.quaternion.setFromEuler(ge);
   }
 }
-function magGeo() {
-  const pos = [],
-    nor = [],
-    col = [],
-    uv = [],
-    add = (w2, h2, l, x, y, z, k, rx = 0) => {
-      const g = new THREE.BoxGeometry(w2, h2, l).rotateX(rx).translate(x, y, z).toNonIndexed();
-      pos.push(...g.attributes.position.array);
-      nor.push(...g.attributes.normal.array);
-      uv.push(...g.attributes.uv.array);
-      for (let i = 0; i < g.attributes.position.count; i++) col.push(...k);
-    };
-  add(0.024, 0.085, 0.056, 0, 0.01, 0, [0.045, 0.047, 0.056]);
-  add(0.026, 0.075, 0.058, 0, -0.06, -0.012, [0.035, 0.037, 0.044], 0.22);
-  add(0.03, 0.014, 0.066, 0, -0.1, -0.022, [0.02, 0.02, 0.025], 0.22);
-  add(0.014, 0.012, 0.036, 0, 0.057, 0, [0.6, 0.4, 0.12]);
-  const g = new THREE.BufferGeometry();
-  for (const [n, a2, s2] of [
-    ['position', pos, 3],
-    ['normal', nor, 3],
-    ['color', col, 3],
-    ['uv', uv, 2],
-  ])
-    g.setAttribute(n, new THREE.Float32BufferAttribute(a2, s2));
-  return g;
-}
 function toolGeo() {
   // claw hammer held in the right fist
   const pos = [],
@@ -856,67 +676,12 @@ G.on('explosion', e2 => {
       }
     }
 });
-/* Menu helper. Returns a Group with .userData.update(dt) and .userData.setGun(group). team 'attack'|'defend', look = id or index. */
-export function buildOperatorPreview(team, look = 0, opts = {}) {
-  models ||= buildModels();
-  const set = models.looks[team],
-    lk = typeof look === 'number' ? set[look % set.length] : set.find(l => l.look.id === look) || set[0],
-    g = new THREE.Group(),
-    body = makeBody(lk);
-  body.visible = true;
-  body.matrixAutoUpdate = true;
-  const fake = { rig: new Rig(), root: g, muzzle: new V(), gun: null };
-  fake.rig.skel = body.skeleton;
-  g.add(body);
-  const inp = {
-    pos: new V(),
-    vel: new V(),
-    yaw: 0,
-    pitch: 0,
-    crouch: 0,
-    lean: 0,
-    aim: opts.aim ?? 0,
-    ads: 0,
-    sprint: false,
-    stun: false,
-    grounded: true,
-    job: null,
-    floor: null,
-    ...opts.pose,
-  };
-  fake.rig.place(inp.pos, 0);
-  attachGun(fake, opts.gun || null);
-  fake.gun.visible = true;
-  if (opts.spec && !opts.gun)
-    loadGun(opts.spec)
-      .then(x => {
-        if (x) {
-          attachGun(fake, x);
-          fake.gun.visible = true;
-        }
-      })
-      .catch(() => {});
-  let t = Math.random() * 5;
-  g.userData = {
-    look: lk.look,
-    name: lk.look.name,
-    rig: fake.rig,
-    input: inp,
-    setGun(x) {
-      attachGun(fake, x);
-      fake.gun.visible = true;
-    },
-    update(dt) {
-      t += dt;
-      fake.rig.look.ty = Math.sin(t * 0.5) * 0.35;
-      fake.rig.look.tp = Math.sin(t * 0.31) * 0.08;
-      fake.rig.update(dt, inp);
-      fake.rig.write();
-      fake.gun.position.copy(fake.rig.gunPos);
-      fake.gun.quaternion.copy(fake.rig.gunQ);
-    },
-  };
-  for (let i = 0; i < 40; i++) fake.rig.update(1 / 30, inp);
-  g.userData.update(1 / 60);
+/* Menu helper. Returns a Group with .userData.update(dt) and .dispose(). team 'attack'|'defend', look = id or index, spec = the gun in his hands. */
+export function buildOperatorPreview(team, look = 0, spec = null) {
+  const set = LOOKS[team],
+    L = typeof look === 'number' ? set[look % set.length] : set.find(l => l.id === look) || set[0],
+    g = preview(team, L.id, spec);
+  g.userData.look = L;
+  g.userData.name = L.name;
   return g;
 }

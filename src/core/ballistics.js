@@ -25,12 +25,15 @@ export const ballistics = {
           [n, f, mn] = stats.range || [12, 40, 0.6],
           fall = d <= n ? 1 : d >= f ? mn : 1 - ((1 - mn) * (d - n)) / (f - n);
         const amount = stats.damage * fall * Math.min(1, 0.35 + energy) * (h.zone === 'head' ? (stats.headMul ?? 4) : h.zone === 'torso' ? 1 : 0.8);
-        const r = G.ops.damage(h.op, { amount, zone: h.zone, dir, point: h.point, shooter, stats, wallbang }) || {};
+        const r = G.ops.damage(h.op, { amount, zone: h.zone, dir, point: h.point, shooter, stats, wallbang, joint: h.joint, region: h.region, side: h.side, surface: h.surface }) || {};
         const e = {
           op: h.op,
           zone: h.zone,
           point: h.point.clone(),
-          normal: h.normal,
+          normal: h.normal.clone(),
+          joint: h.joint,
+          side: h.side,
+          surface: h.surface,
           dir: dir.clone(),
           amount,
           killed: !!r.killed,
