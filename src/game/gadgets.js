@@ -820,24 +820,11 @@ export const gadgets = {
     return false;
   },
   toggleDrone() {
-    if (!standing(P) || !P.op || P.op.team !== 'attack' || !(G.match.phase === 'prep' || G.match.phase === 'action')) return;
+    if (!standing(P) || !P.op || P.op.team !== 'attack' || G.match.phase !== 'action') return;
     if (hold) cancelHold();
     if (P.view === 'drone') droneView2Off();
     else droneView(true);
     if (drone.mesh) drone.mesh.visible = P.view !== 'drone';
-  },
-  startPrepDrone(p, yaw) {
-    drone.left = 2;
-    deployDrone(a.set(...p), yaw || 0);
-    P.view = 'drone';
-    this.droneActive = true;
-    G.gun.hide?.(true);
-    drone.mesh.visible = false;
-    G.emit('droneView', { on: true });
-  },
-  leaveDrone() {
-    if (P.view === 'drone') droneView2Off();
-    if (drone.mesh) drone.mesh.visible = true;
   },
   aiUse(op, kind, p = {}) {
     if (!standing(op) || !op.gear || !(op.gear[kind] > 0)) return false;
@@ -860,10 +847,12 @@ export const gadgets = {
         G.audio.play('stick', { pos: pt });
         G.audio.play('chargeBeep', { pos: pt, vol: 0.7 });
         G.emit('noise', { pos: pt, loud: 0.45, team: op.team });
-        after(2.2, () => {
+        const boom = () => {
+          if (p.hold?.()) return after(0.12, boom); // held for the call
           detonate(e);
           op.charge = null;
-        });
+        };
+        after(2.2, boom);
       });
       return true;
     }

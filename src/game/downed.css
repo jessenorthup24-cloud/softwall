@@ -23,4 +23,3 @@
 .kr em{font-weight:800;color:var(--paper);background:rgba(242,234,217,.16);padding:0 .5rem}.kr em.fdn{background:var(--or);color:var(--ink)}.kr em.fup{background:var(--good);color:var(--ink)}.kr.me em:not(.fdn):not(.fup){color:var(--ink);background:rgba(20,17,13,.14)}
 .mk.mate.dn .ic{transform:none}.mk.mate.dn span{color:var(--or)}.mk.mate.dn.edge span{display:block}.mk.mate.dn.late{animation:blink2 .6s steps(2) infinite}
 .sbt tr.dn td{color:var(--or)}
-.hm.down i{background:var(--or);height:3px;margin-top:-1.5px;width:1.2rem}

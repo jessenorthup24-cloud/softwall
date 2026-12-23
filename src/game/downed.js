@@ -103,6 +103,12 @@ function goDown(op, h) {
     B.wall = null;
     B.task = null;
     G.ops.drawPistol(op);
+    if (op.lay) keep(op.lay.g);
+    if (op.charge && G.time < op.charge.at - 2.2) {
+      // he never got to stick it on: it goes back in the bag
+      op.charge = null;
+      op.gear.breach++;
+    }
   }
   G.audio.play('bodyfall', { pos: op.pos, own: op.isPlayer, delay: 0.3 });
   G.emit('opDowned', {
@@ -116,6 +122,17 @@ function goDown(op, h) {
     dir: h.dir ? h.dir.clone() : ZERO,
     point: (h.point || op.pos).clone(),
   });
+}
+// weapons lying on the floor go into the round recording while they lie there
+const floor = new Set(),
+  keep = g => (floor.add(g), G.replay?.track?.(g)),
+  drop = g => (floor.delete(g), G.replay?.untrack?.(g));
+// drawn orders (src/plan) after a break: whatever he was in the middle of starts again from the line. A burning charge is left alone.
+function resume(op) {
+  const od = op.orders;
+  if (!od || od.done) return;
+  od.a = null;
+  if (od.st !== 'hold' && od.st !== 'follow') od.st = 'move';
 }
 // nobody can pick him up any more, or he ran out of time
 function bleedOut(op) {
@@ -134,7 +151,9 @@ function pickUp(op, by) {
     if (G.input.toggles) G.input.toggles.crouch = false;
     if (prevSlot === 'primary') G.gun.equip('primary');
   } else {
+    if (op.lay) drop(op.lay.g);
     G.ops.takeMain(op);
+    resume(op);
     const B = op.brain;
     B.stop();
     B.target = null;
@@ -280,7 +299,8 @@ export const downed = {
   consider(B, add) {
     const o = B.op,
       M = G.match;
-    if (M.phase !== 'action' || o.stunT > 0) return;
+    const od = o.orders && !o.orders.done ? o.orders : null; // drawn orders outrank this, unless it is close and quiet
+    if (M.phase !== 'action' || o.stunT > 0 || od?.a?.ph || od?.st === 'plant') return;
     let best = null,
       bu = 0.3;
     for (const n of list()) {
@@ -296,6 +316,10 @@ export const downed = {
       let u = (n.isPlayer ? 0.98 : 0.85) + (call ? 0.14 : 0) + (mine ? 0.1 : 0) - D * 0.013;
       u -= heat(o.team, n.pos, 9, 2.5) * 0.16 + heat(o.team, n.pos, 13, 6) * 0.05;
       if (G.time < d.hotT) u -= 0.4;
+      if (od) {
+        if (D < (n.isPlayer ? 16 : 9) && !heat(o.team, n.pos, 9, 4)) u += 0.32;
+        else u -= 0.1;
+      }
       u -= Math.min(0.2, nav.dangerAt(o.team, n.pos) * 0.05);
       if (B.supp > 0.6) u -= 0.15;
       if (o.hp < 35) u -= 0.08;
@@ -327,6 +351,10 @@ export const downed = {
       return;
     }
     const D = flat(n.pos, o.pos);
+    if (!s.on) {
+      s.on = true;
+      resume(o); // his drawn line is picked up again where he left it
+    }
     d.claim = o;
     d.claimT = G.time;
     d.claimD = D;
@@ -512,6 +540,7 @@ export const downed = {
   },
   reset() {
     prevSlot = 'primary';
+    for (const g of floor) drop(g);
     hudReset();
   },
 };

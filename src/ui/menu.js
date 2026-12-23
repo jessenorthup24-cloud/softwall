@@ -1,6 +1,7 @@
 import { G, clamp } from '../core/ctx.js';
 import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
 import { icon, setIcon } from './icons.js';
+import { gyroPanel } from './gyropanel.js';
 import { input, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js';
 import { hud, drawBoard } from './hud.js';
 import { drawLogo } from './logo.js';
@@ -18,6 +19,7 @@ let root,
   stack = [],
   S = {},
   roundT = 0,
+  held = 0, // finger down on Watch replay since
   rePick = null;
 const cfg = { startSide: 'attack', difficulty: 'veteran', site: null, spawn: 0, ...store.get('setup', {}) };
 const click = n => G.audio.play?.(n || 'click'),
@@ -114,7 +116,7 @@ export const menu = {
     else this.resume();
   },
   pause() {
-    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking) return;
+    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking || G.replay?.active) return;
     G.paused = true;
     this.show('pause');
     G.audio.duck?.(true);
@@ -136,9 +138,15 @@ export const menu = {
   layout() {
     S[cur]?.layout?.();
   },
+  // a replay was watched for ms: every running countdown waited
+  shift(ms) {
+    if (roundT) roundT += ms;
+    if (S.redeploy.t) S.redeploy.t += ms;
+  },
   update() {
     S[cur]?.update?.();
-    if (roundT && performance.now() > roundT) {
+    if (held && performance.now() - held > 6000) held = 0;
+    if (roundT && !held && performance.now() > roundT) {
       roundT = 0;
       if (G.match.phase === 'end' && nextSide()) this.show('redeploy', { back: true });
     }
@@ -165,8 +173,12 @@ export function buildMenu(r) {
   root.id = 'menu';
   loadLoadouts();
   G.on('roundEnd', e => {
-    menu.show('roundend', { back: true, e });
-    roundT = performance.now() + 2600;
+    const show = () => {
+      if (G.match.phase !== 'end') return;
+      menu.show('roundend', { back: true, e });
+      roundT = performance.now() + 2600;
+    };
+    if (!G.replay?.finale?.(e, show)) show(); // the deciding kill plays first
   });
   G.on('matchEnd', e => {
     roundT = 0;
@@ -431,6 +443,7 @@ S.redeploy = {
     $('h2', '', h).textContent = 'Next: ' + (side === 'attack' ? 'Attack' : 'Defend');
     $('span', 'sub', h).textContent = 'Round ' + (G.match.round + 1);
     this.c = $('span', 'cd', h);
+    watchBtn(p, h);
     this.t = performance.now() + 3400;
     const apply = () => {
       const c = G.match.cfg;
@@ -454,6 +467,29 @@ S.redeploy = {
     rePick = null;
   },
 };
+// "Watch replay" for the round just played
+function watchBtn(p, at, c = 'sm') {
+  const r = G.replay?.rounds?.at(-1);
+  if (!r || r.round !== G.match.round) return;
+  const b = btn(at, 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
+  void p;
+  // a slow, held press counts too: browsers send no click after one. The next screen waits while the finger is down
+  let at0 = null;
+  b.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    at0 = [e.clientX, e.clientY];
+    held = performance.now();
+  });
+  b.addEventListener('pointerup', e => {
+    const a = at0;
+    at0 = null;
+    held = 0;
+    if (a && Math.hypot(e.clientX - a[0], e.clientY - a[1]) < 30) b.click();
+  });
+  b.addEventListener('pointercancel', () => (held = 0));
+  b.addEventListener('touchend', e => e.cancelable && e.preventDefault(), { passive: false });
+  return b;
+}
 // ------------------------------------------------------------------ round end (does not block the game)
 const WHY = {
   eliminated: ['Every defender down', 'Every attacker down'],
@@ -473,6 +509,7 @@ S.roundend = {
     $('b', 'us', s).textContent = G.match.score[0];
     $('i', '', s);
     $('b', 'th', s).textContent = G.match.score[1];
+    watchBtn(p, b, 'hot');
   },
 };
 // ------------------------------------------------------------------ match end
@@ -512,6 +549,16 @@ S.matchend = {
     const bd = $('div', 'sb on in', r);
     drawBoard(bd);
     bd.querySelector('.sbh').remove();
+    const rs = G.replay?.rounds || [];
+    if (rs.length) {
+      const w = $('div', 'wrs', r);
+      $('b', '', w).textContent = 'Watch replay';
+      for (const q of rs) {
+        const b = btn(w, 'Round ' + q.round, () => G.replay.watch(q), 'sm ' + (q.result?.winner === 'us' ? 'won' : 'lost'));
+        b.setAttribute('aria-label', 'Watch replay of round ' + q.round);
+      }
+      if (G.replay.dropped) $('span', '', w).textContent = 'Earlier rounds were cleared to save memory';
+    }
     const f = $('footer', 'mf', p);
     btn(
       f,
@@ -711,11 +758,11 @@ S.settings = {
               ['ads', 'Aiming'],
               [true, 'Always'],
             ],
-            'Tilt the phone to fine-tune',
-            async v => {
-              if (!(await enableGyro(v)) && v) hud.toast('This browser will not share motion data');
-            },
+            'Turn the phone to turn the view',
+            v => enableGyro(v),
           );
+          gyroPanel(body);
+          slide('Gyro sensitivity', 'gyroSens', 0.25, 3, 0.05, pct, '100% turns the view as far as you turn the phone. Sights slow it by their zoom');
           tog('Vibration', 'haptics');
         } else tog('Hold to aim', 'adsHold', 'Off makes right mouse a toggle');
         tog('Invert vertical look', 'invert');
@@ -762,12 +809,25 @@ S.settings = {
           'Now running ' + ({ low: 'low', med: 'medium', high: 'high' }[G.q?.tier] || ''),
           setQuality,
         );
+        choice(
+          'Blood',
+          'blood',
+          [
+            ['full', 'Full'],
+            ['reduced', 'Reduced'],
+            ['off', 'Off'],
+          ],
+          'Off shows dust and sparks where shots land',
+        );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
+        tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to enlarge it');
+        slide('Helmet cam size', 'camSize', 0.7, 1.5, 0.05);
         sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed');
         sw('Crosshair color', 'xhColor', XH);
         slide('Crosshair size', 'xhSize', 0.7, 1.6, 0.1);
         if (t) slide('Button opacity', 'opacity', 0.25, 1, 0.05, pct, '', () => input.place());
+        tog('Kill cam', 'killCam', 'How you died, seen by whoever did it. Tap to skip');
         tog('Show frame rate', 'showFps');
         if (document.documentElement.requestFullscreen) btn(row('Full screen'), 'Go full screen', goFullscreen, 'sm');
       }
@@ -932,6 +992,7 @@ const KEYS = [
   ['X', 'Other gadget'],
   ['V', 'Melee'],
   ['T', 'Drone'],
+  ['N', 'Squad go'],
   ['Z', 'Ping'],
   ['B', 'Fire mode'],
   ['Tab', 'Scores'],
@@ -939,7 +1000,8 @@ const KEYS = [
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
   ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'],
-  ['drone', 'Scout first', 'You start each attack with a drone. Anyone it sees stays marked for your team. Tap to ping.'],
+  ['board', 'Draw the plan', 'Each round starts at the whiteboard. Drag from a magnet to draw a route, then pick what he does there. Tap Go to start.'],
+  ['drone', 'Send a drone', 'Attacking, you carry two drones. Anyone they see stays marked for your team. Tap to ping.'],
   ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
   ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Close what you cannot watch.'],
   ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],

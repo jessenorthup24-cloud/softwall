@@ -232,14 +232,6 @@ export function buildHud(root) {
     return { d, k: el('kbd', '', d), i: d.appendChild(icon('frag', 20)), n: el('b', '', d) };
   });
   E.gd = el('div', 'det', E.gl);
-  E.db = el('button', 'btn hot dback', H);
-  E.db.append(icon('drone', 20, INK, { mono: true }));
-  E.dbl = el('span', '', E.db);
-  E.dbk = el('kbd', '', E.db);
-  E.db.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    input.press('drone');
-  });
   E.pr = el('div', 'prm', H);
   E.prk = el('kbd', '', E.pr, 'F');
   E.pri = E.pr.appendChild(icon('hand', 20));
@@ -282,7 +274,7 @@ function hook() {
     if (!e.own) return;
     track.hits++;
     if (isUs(e.op)) return;
-    hitmark(e.killed ? 'kill' : e.op.dn?.t0 === G.time ? 'down' : e.zone === 'head' ? 'head' : vest(e) ? 'arm' : 'hit', e.zone === 'head', e.amount);
+    hitmark(e.killed ? 'kill' : e.zone === 'head' ? 'head' : vest(e) ? 'arm' : 'hit', e.zone === 'head', e.amount);
   });
   G.on('opKilled', e => {
     feed(e);
@@ -438,14 +430,16 @@ function onPhase(e) {
     pings.length = 0;
     lastHp = hpShown = hpLag = 100;
     E.pop.textContent = E.feed.textContent = E.radio.textContent = '';
-    banner(at ? 'Recon' : 'Fortify', at ? 'Drive the drone in and find them' : 'Reinforce walls, board up doors', 'info', 'Round ' + G.match.round);
   } else if (e.phase === 'action') {
     banner(at ? 'Breach' : 'Hold', at ? 'Plant in ' + site + ' or clear the house' : 'Keep them out of ' + site, at ? 'hot' : 'info');
     op(E.cd, 0);
   }
   coach.onPhase(e);
 }
+const HM = { hit: 0, arm: 1, head: 2, down: 3, kill: 4 };
 function hitmark(k, head, amount = 30) {
+  if (G.time - (E.hm._k ?? -9) < 0.06 && HM[k] < HM[E.hm._s]) return; // one shot can report twice: the stronger answer stays
+  E.hm._s = k;
   E.hm._k = G.time;
   const e = E.hm,
     kill = k === 'kill' || k === 'down',
@@ -459,9 +453,9 @@ function hitmark(k, head, amount = 30) {
       { opacity: 1, transform: `scale(${s.toFixed(2)})`, offset: 0.62 },
       { opacity: 0, transform: `scale(${(s * (kill ? 1.25 : 1.04)).toFixed(2)})` },
     ],
-    { duration: kill ? 420 : 200, easing: 'cubic-bezier(.1,.9,.2,1)' },
+    { duration: { hit: 230, arm: 260, head: 320, down: 440, kill: 460 }[k] }, // snaps in, holds, then goes
   );
-  if (kill || head) {
+  if (kill || head || k === 'down') {
     E.hmr.className = 'hmr ' + k;
     anim(
       E.hmr,
@@ -626,6 +620,7 @@ function ping(sx, sy) {
 export const hud = {
   track,
   banner,
+  hitmark,
   ping,
   found,
   toast(t, kind = 'info') {
@@ -754,7 +749,7 @@ export const hud = {
       }
       for (; a < 5; a++) cls(E.aus[4 - a], 'gone', true);
       for (; b < 5; b++) cls(E.ath[b], 'gone', true);
-      objective(m, planted, dr);
+      objective(m, planted);
     }
     objT -= dt;
     op(E.obj, end || (E.ban.style.visibility === 'visible' && objT > 7.7) ? 0 : dr || planted || m.phase === 'prep' ? 0.95 : clamp(objT, 0, 1) * 0.9);
@@ -902,14 +897,7 @@ export const hud = {
     cls(E.cue, 'on', !!cue);
     cls(E.cue, 'bad', !!cue && A.mag === 0);
     if (safe) txt(E.sft, 'Breach in ' + fmt(m.time)); // attackers in prep
-    const D = G.gadgets.drone,
-      dleft = D?.left ?? 0,
-      can = safe && (D?.out || dleft > 0) && m.time > 1;
-    cls(E.db, 'on', can);
-    if (can) {
-      txt(E.dbl, D.out ? 'Back to drone' : dleft > 1 ? 'Launch drone' : 'Launch second drone');
-      txt(E.dbk, keyHint('drone') || '');
-    }
+    const D = G.gadgets.drone;
     // gadgets on desktop
     const gs = G.gadgets.slots || [],
       act = activeSlot();
@@ -972,9 +960,8 @@ export const hud = {
   },
 };
 function drone(m, P, D, dt) {
-  // feed furniture: battery follows the prep clock, signal follows distance and walls
-  const total = m.phase === 'prep' ? 30 : 45,
-    b = m.phase === 'prep' ? clamp(m.time / total, 0.03, 1) : 0.6;
+  // feed furniture: battery follows the round clock, signal follows distance and walls
+  const b = clamp(m.time / 165, 0.03, 1);
   tf(E.bat, `scaleX(${b.toFixed(2)})`);
   cls(E.bat.parentNode, 'lo', b < 0.25);
   if ((sigT -= dt) < 0) {
@@ -1024,7 +1011,7 @@ function sitePos(s) {
   }
   return sp0;
 }
-function objective(m, planted, dr) {
+function objective(m, planted) {
   const at = team() === 'attack',
     site = m.site?.name || 'the site';
   txt(
@@ -1035,9 +1022,7 @@ function objective(m, planted, dr) {
         : 'Disarm the charge'
       : m.phase === 'prep'
         ? at
-          ? dr
-            ? 'Find the defenders'
-            : 'Pick your way in'
+          ? 'Get ready to breach'
           : 'Fortify ' + site + (m.reinforcements ? ', ' + m.reinforcements + ' steel left' : '')
         : (at ? 'Attack ' : 'Defend ') + site,
   );
@@ -1096,6 +1081,10 @@ function mark(pos, dy, kind, ic, col, name, dist, edge, alpha = 1) {
     m.className = cN;
   }
   setIcon(m._i, ic, col);
+  if (m._nc !== cN + col) {
+    m._nc = cN + col;
+    m._n.style.color = kind === 'mate' ? col : '';
+  }
   txt(m._n, name || '');
   txt(m._d, dist ? Math.round(d) + 'm' : '');
   const r = Math.hypot(X - M.w / 2, Y - M.h / 2) / M.h; // fade near the sights, in ADS and with distance
@@ -1109,6 +1098,7 @@ function markers(m, P, dr, planted) {
   }
   if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
+  if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
   const L = G.ops.list;
   fwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
@@ -1125,7 +1115,18 @@ function markers(m, P, dr, planted) {
         if (!mine) mark(o.pos, 0.75, o.bleed < 10 ? 'mate dn late' : 'mate dn', 'plus', OR, o.dn.by ? 'Picking up' : o.name + ' ' + Math.ceil(o.bleed), true, true);
         continue;
       }
-      mark(o.pos, 1.95 - (o.crouch || 0) * 0.5, 'mate', 'arrow', US, d < 14 && w.dot(fwd) / d > 0.93 ? o.name : '', false, false, d > 30 ? 0.5 : 0.9);
+      const doing = G.plan?.statusOf?.(o); // drawn orders: his marker colour and what he is up to
+      mark(
+        o.pos,
+        1.95 - (o.crouch || 0) * 0.5,
+        'mate',
+        'arrow',
+        G.plan?.colorOf?.(o) || US,
+        w.dot(fwd) / d > (doing ? 0.96 : 0.93) && d < (doing ? 26 : 14) ? (doing ? o.name + ', ' + doing : o.name) : '',
+        false,
+        false,
+        d > 30 ? 0.5 : 0.9,
+      );
     } else if (o.spotted > G.time) mark(o.spotPos || o.pos, o.downed ? 0.5 : 1.1, 'foe', 'op', THEM, '', true, true);
   }
   for (let i = mi; i < mk.length; i++) op(mk[i], 0);

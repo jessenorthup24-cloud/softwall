@@ -2048,7 +2048,7 @@ export const world = {
                     : 0.8;
       KDIR.copy(dir);
       leakFrom(k, h.point.x, h.point.y, h.point.z, h.normal.x, h.normal.y, h.normal.z);
-      if (!hurtPart(k, dmg * (0.6 + E * 0.4), KDIR, 2.2)) fx.decal(sf === 'metal' ? 'metal' : 'wood', h.point, h.normal, 0.026 * (0.7 + cal * 0.3));
+      if (!hurtPart(k, dmg * (0.6 + E * 0.4), KDIR, 2.2)) fx.decal(sf === 'metal' || sf === 'glass' ? sf : 'wood', h.point, h.normal, (sf === 'glass' ? 0.1 : 0.026) * (0.7 + cal * 0.3));
       const loss = Math.min(0.9, 0.03 + th * dens);
       return ret(E - loss < 0.06, loss, th + 0.012);
     }
@@ -3411,6 +3411,29 @@ export const world = {
   },
   dropPart,
   breakPart,
+};
+// what the replay (src/replay) needs to show another moment of the round: the drawn state, not the simulation
+world.rec = {
+  get dyn() {
+    return dyn;
+  },
+  get frame() {
+    return frame;
+  },
+  steels,
+  scars,
+  slots,
+  steelSlots,
+  dirty(walls, timber, props) {
+    if (walls) idxDirty = castDirty = true;
+    if (walls || timber) frameDirty = true;
+    if (props) partMesh.dirty = partMesh.sdirty = true;
+  },
+  draw(cam) {
+    updatePanelIndex(cam);
+    updatePartMesh(cam);
+    updateFrame();
+  },
 };
 export async function initDestruct(house) {
   const h = house || {};

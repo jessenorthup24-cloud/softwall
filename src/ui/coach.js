@@ -22,7 +22,7 @@ const STEPS = [
     ic: 'drone',
     when: () => G.player.view === 'drone',
     text: () =>
-      T() ? `${A()} thumb drives, ${B()} thumb looks. Roll inside and find them.` : 'WASD drives, the mouse looks. Roll inside and find them.',
+      T() ? `${A()} thumb drives, ${B()} thumb looks. You stand still while you drive it.` : 'WASD drives, the mouse looks. You stand still while you drive it.',
     done: () => moved > 5,
   },
   {
@@ -45,6 +45,13 @@ const STEPS = [
     when: () => live() && !G.player.safe && got.has('move'),
     text: () => (T() ? `Drag the ${B()} side to look. Fire keeps aiming while held.` : 'Right mouse aims, left mouse fires.'),
     done: () => looked > 2.5 && t > 1.5,
+  },
+  {
+    id: 'go',
+    ic: 'chev',
+    when: () => live() && G.plan?.waiting().length > 0,
+    text: () => (T() ? 'Your people are set and waiting. Tap Go when you are ready.' : 'Your people are set and waiting. Press N when you are ready.'),
+    done: () => !G.plan.waiting().length,
   },
   {
     id: 'fort',
@@ -71,7 +78,7 @@ const STEPS = [
     done: () => G.match.plant?.state === 'planted',
   },
 ];
-const live = () => G.player.alive && !G.player.downed && G.player.view !== 'drone';
+const live = () => !G.plan?.open && G.player.alive && !G.player.downed && G.player.view !== 'drone';
 export const coach = {
   build(H) {
     root = el('div', 'coach', H);
