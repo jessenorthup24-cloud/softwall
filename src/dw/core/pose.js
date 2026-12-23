@@ -27,6 +27,13 @@ export function initSkeleton(json) {
     }
     S.len[i] = Math.sqrt(l);
   });
+  // everything that hangs on a joint, without the fingers: they are put right once, at the end
+  const fing = /thumb|index|middle|ring|pinky/;
+  S.sub = S.names.map((_, j) => {
+    const L = [j];
+    for (let k = j + 1; k < n; k++) if (L.includes(S.parent[k]) && (fing.test(S.names[j]) || !fing.test(S.names[k]))) L.push(k);
+    return Int16Array.from(L);
+  });
   return S;
 }
 export class Pose {
@@ -76,6 +83,53 @@ export class Pose {
     }
     return this;
   }
+  /** fk of a joint and what hangs on it, fingers left behind */
+  sub(from) {
+    const { q, wq, wp, p } = this,
+      par = S.parent,
+      off = S.off,
+      L = S.sub[from];
+    for (let i = 0; i < L.length; i++) {
+      const j = L[i],
+        a = par[j],
+        j4 = j * 4,
+        j3 = j * 3;
+      if (a < 0) {
+        wp[0] = p[0];
+        wp[1] = p[1];
+        wp[2] = p[2];
+        wq[0] = q[0];
+        wq[1] = q[1];
+        wq[2] = q[2];
+        wq[3] = q[3];
+        continue;
+      }
+      const a4 = a * 4,
+        a3 = a * 3,
+        ax = wq[a4],
+        ay = wq[a4 + 1],
+        az = wq[a4 + 2],
+        aw = wq[a4 + 3],
+        bx = q[j4],
+        by = q[j4 + 1],
+        bz = q[j4 + 2],
+        bw = q[j4 + 3],
+        x = off[j3],
+        y = off[j3 + 1],
+        z = off[j3 + 2],
+        tx = 2 * (ay * z - az * y),
+        ty = 2 * (az * x - ax * z),
+        tz = 2 * (ax * y - ay * x);
+      wq[j4] = aw * bx + ax * bw + ay * bz - az * by;
+      wq[j4 + 1] = aw * by - ax * bz + ay * bw + az * bx;
+      wq[j4 + 2] = aw * bz + ax * by - ay * bx + az * bw;
+      wq[j4 + 3] = aw * bw - ax * bx - ay * by - az * bz;
+      wp[j3] = wp[a3] + x + aw * tx + ay * tz - az * ty;
+      wp[j3 + 1] = wp[a3 + 1] + y + aw * ty + az * tx - ax * tz;
+      wp[j3 + 2] = wp[a3 + 2] + z + aw * tz + ax * ty - ay * tx;
+    }
+    return this;
+  }
   /** nlerp whole pose toward o by t (optionally per-joint mask Float32Array(N)) - locals only; call fk() after */
   blend(o, t, mask) {
     const q = this.q;
@@ -112,7 +166,7 @@ export class Pose {
     T[11] = w;
     qmul(T, 12, T, 8, this.wq, j * 4);
     this.setWorldQ(j, T[12], T[13], T[14], T[15]);
-    this.fk(j);
+    this.sub(j);
   }
 }
 const T = new Float32Array(32);
@@ -273,7 +327,7 @@ export function ik2(pose, a, b, c, target, pole, endQ = null, weight = 1) {
       pose.setWorldQ(c, k2[20], k2[21], k2[22], k2[23]);
     } else pose.setWorldQ(c, endQ[0], endQ[1], endQ[2], endQ[3]);
   } else pose.setWorldQ(c, ex, ey, ez, ew);
-  pose.fk(c);
+  pose.sub(c);
 }
 export const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);

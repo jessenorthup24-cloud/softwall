@@ -1,4 +1,4 @@
-// The last seconds through the eyes of whoever fired. The match waits underneath and carries on where it stopped.
+// The last seconds over the shoulder of whoever fired. The match waits underneath and carries on where it stopped.
 import * as THREE from 'three';
 import { G, clamp } from '../core/ctx.js';
 import { el } from '../ui/settings.js';
@@ -6,7 +6,7 @@ import { icon } from '../ui/icons.js';
 import { Stage } from './stage.js';
 const V = THREE.Vector3,
   BEFORE = 5,
-  AFTER = 0.55;
+  AFTER = 0.8;
 export class KillCam {
   constructor(root, rec, k, final) {
     this.k = k;
@@ -108,9 +108,9 @@ export class KillCam {
     s.speed = d > -0.35 && d < 0.22 ? 0.3 : d > -0.7 && d <= -0.35 ? 0.3 + 0.7 * ((-0.35 - d) / 0.35) : 1;
     s.advance(real);
     if (s.t < this.cut) {
-      if (!s.eyes(k.by, G.player.baseFov)) s.orbit(k.i, 0, -0.4, 3);
+      if (!s.shoulder(k.by, G.player.baseFov)) s.orbit(k.i, 0, -0.4, 3);
     } else s.look(this.cam, this.at, 70);
-    this.dot.style.display = s.first >= 0 ? '' : 'none';
+    this.dot.style.display = s.t < this.cut ? '' : 'none';
     s.draw(real);
     this.prog.style.transform = `scaleX(${clamp((s.t - this.from) / (this.to - this.from), 0, 1).toFixed(3)})`;
     return s.t < this.to - 0.001;

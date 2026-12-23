@@ -82,7 +82,7 @@ export class GetUp {
       r = c.root,
       lp = c.body?.limp,
       hurt = lp ? Math.max(lp.L, lp.R) : 0;
-    this.t += dt * (c.isPlayer ? 1.45 : 1.12) * (1 - 0.3 * hurt);
+    this.t += dt * (c.rise ? clip.T / c.rise : c.isPlayer ? 1.45 : 1.12) * (1 - 0.3 * hurt);
     const u = this.T;
     // the root glides from under the pelvis to the spot he will stand on
     const k = 1 - sm((u - 0.1) / 0.75),
@@ -140,9 +140,9 @@ export class Crawl {
       go = 0;
     if (m > 0.1) {
       e = wrap(Math.atan2(i.mx, i.mz) - r.yaw);
-      go = Math.min(0.34, m) * Math.max(0, Math.cos(e)) * str;
+      go = Math.min(c.drive ? 0.75 : 0.34, m) * Math.max(0, Math.cos(e)) * str;
     }
-    const w = clamp(e * 1.2, -0.65, 0.65) * (m > 0.1 ? 1 : 0);
+    const w = clamp(e * (c.drive ? 3 : 1.2), -0.65 * (c.drive ? 3 : 1), 0.65 * (c.drive ? 3 : 1)) * (m > 0.1 ? 1 : 0);
     this.yawV = damp(this.yawV, w, 5, dt);
     r.yaw = wrap(r.yaw + this.yawV * dt * (0.6 + 0.4 * Math.sin(this.ph * 12.57)));
     this.v = damp(this.v, Math.max(go, Math.abs(this.yawV) * 0.22), 4, dt);
@@ -158,8 +158,16 @@ export class Crawl {
     const adv = go > 0 ? rate * surge * D : 0;
     r.vx = Math.sin(r.yaw) * adv;
     r.vz = Math.cos(r.yaw) * adv;
-    r.x += r.vx * dt;
-    r.z += r.vz * dt;
+    if (c.drive) {
+      // the game moves him: stay with that point
+      const d = c.drive,
+        k = 1 - Math.exp(-6 * dt);
+      r.x += d.dx + (d.x - r.x - d.dx) * k;
+      r.z += d.dz + (d.z - r.z - d.dz) * k;
+    } else {
+      r.x += r.vx * dt;
+      r.z += r.vz * dt;
+    }
     l.v = adv;
     l.phase = this.ph;
     this.b += dt * 2.6;

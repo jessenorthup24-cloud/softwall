@@ -97,7 +97,7 @@ function geometry(sets) {
   g = new THREE.BufferGeometry();
   for (const k in attrs) g.setAttribute(k, attrs[k]);
   const r = [],
-    pick = l => parts.filter(p => p.lod === l && sets.includes(p.set)),
+    pick = l => parts.filter(p => p.lod === l && !sets.includes('-' + p.name) && (sets.includes(p.set) || sets.includes('+' + p.name))),
     a = pick(0),
     b = pick(1);
   let n = 0;
@@ -166,15 +166,22 @@ export function makeView(c) {
   const helpOwn = k => (k < N + 4 ? tw[k - N].own : half[k - N - 4].b);
   const R = rng(c.seed * 7919),
     enemy = c.variant !== 'player',
-    sets = ['core', enemy ? 'enemy' : 'player'];
-  if (!enemy || R() < 0.55) sets.push('antenna');
-  if (enemy && R() < 0.5) sets.push('strobe');
+    sets = c.dress?.sets || ['core', enemy ? 'enemy' : 'player'];
+  if (!c.dress) {
+    if (!enemy || R() < 0.55) sets.push('antenna');
+    if (enemy && R() < 0.5) sets.push('strobe');
+  }
   const geo = geometry(sets),
-    mat = skinMaterial(enemy ? tex.soldier : tex.player, tex);
-  if (enemy) {
+    dark = c.dress ? c.dress.dark : !enemy,
+    mat = (G.skin || skinMaterial)(dark ? tex.player : tex.soldier, tex);
+  if (enemy || c.dress) {
     const l = 0.9 + 0.16 * R(),
       w = (R() - 0.5) * 0.07;
     mat.color.setRGB(l * (1 + w), l, l * (1 - w));
+  }
+  if (c.dress?.camo && mat.userData.u.uCamo) {
+    mat.userData.u.uCamo.value.setRGB(...c.dress.camo);
+    mat.userData.u.uTeam.value.setRGB(...c.dress.rim);
   }
   const m = new THREE.SkinnedMesh(geo, mat);
   m.bind(new THREE.Skeleton(bones, inv), new THREE.Matrix4());
@@ -182,7 +189,8 @@ export function makeView(c) {
   m.castShadow = m.receiveShadow = true;
   m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.25);
   m.name = 'human' + c.id;
-  G.scene.add(m);
+  m.frustumCulled = false;
+  (c.parent || G.scene).add(m);
   let lod = G.q.lod,
     forced = false;
   const L = geo.userData.lod,
@@ -305,7 +313,7 @@ export function makeView(c) {
       return lod;
     },
     dispose() {
-      G.scene.remove(m);
+      m.removeFromParent();
       m.skeleton.dispose();
       mat.dispose();
     },
