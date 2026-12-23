@@ -329,6 +329,31 @@ export class Stage {
     this.fov((fov || 74) - 14 * clamp(a.ads, 0, 1));
     return true;
   }
+  /** the way the game is played: over his right shoulder, along his aim. In a tight corner, through his eyes */
+  shoulder(i, fov) {
+    const a = this.place(i),
+      c = G.camera;
+    if (!a || !a.alive) return this.eyes(i, fov);
+    const k = clamp(a.ads, 0, 1),
+      cp = Math.cos(a.pitch);
+    p.copy(a.eye);
+    if (a.downed) p.y += 0.25;
+    q.set(Math.cos(a.yaw), 0, -Math.sin(a.yaw));
+    const side = 0.5 - 0.06 * k,
+      h = G.world.raycast(p, q, side + 0.2, {});
+    o.copy(p).addScaledVector(q, h ? Math.max(0, h.dist - 0.2) : side);
+    dir.set(Math.sin(a.yaw) * cp, -Math.sin(a.pitch), Math.cos(a.yaw) * cp);
+    const far = 1.75 - 0.75 * k,
+      b = G.world.raycast(o, dir, far + 0.2, {}),
+      d = b ? b.dist - 0.2 : far;
+    this.back = this.back === undefined || d < this.back ? d : Math.min(d, this.back + 0.05);
+    if (this.back < 0.45) return this.eyes(i, fov);
+    this.first = -1;
+    c.position.copy(o).addScaledVector(dir, this.back);
+    c.rotation.set(a.pitch, a.yaw, 0, 'YXZ');
+    this.fov((fov || 70) - 12 * k);
+    return true;
+  }
   orbit(i, yaw, pitch, dist = 2.6, snap = false) {
     const a = this.place(i);
     if (!a) return false;

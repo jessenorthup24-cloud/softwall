@@ -179,6 +179,10 @@ export function makeView(c) {
       w = (R() - 0.5) * 0.07;
     mat.color.setRGB(l * (1 + w), l, l * (1 - w));
   }
+  if (c.dress?.camo && mat.userData.u.uCamo) {
+    mat.userData.u.uCamo.value.setRGB(...c.dress.camo);
+    mat.userData.u.uTeam.value.setRGB(...c.dress.rim);
+  }
   const m = new THREE.SkinnedMesh(geo, mat);
   m.bind(new THREE.Skeleton(bones, inv), new THREE.Matrix4());
   m.matrixAutoUpdate = false;
