@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { G, clamp } from '../core/ctx.js';
+import { G, clamp, standing } from '../core/ctx.js';
 import { player as P } from './player.js';
 import { gadgets } from './gadgets.js';
 import { MODELS } from './boxkit.js';
@@ -70,7 +70,7 @@ export const match = {
     this.cfg = this.defaults(cfg);
     this.round = 0;
     this.score = [0, 0];
-    this.stats = { kills: 0, deaths: 0, headshots: 0, damage: 0, score: 0, plants: 0, defuses: 0, breaches: 0 };
+    this.stats = { kills: 0, deaths: 0, headshots: 0, damage: 0, score: 0, plants: 0, defuses: 0, breaches: 0, downs: 0, revives: 0 };
     this.side = this.cfg.startSide;
     this.result = null;
     first = true;
@@ -78,6 +78,7 @@ export const match = {
     this.loading = true;
     try {
       await G.arsenal.load?.([...need]);
+      await G.ops.loadSide?.();
     } catch (e) {
       console.error(e);
     }
@@ -345,9 +346,9 @@ export const match = {
   },
   update(dt) {
     if (this.phase === 'menu' || this.phase === 'over') return;
-    const alive = t => {
+    const up = t => {
       let n = 0;
-      for (const o of G.ops.list) if (o.alive && o.team === t) n++;
+      for (const o of G.ops.list) if (o.team === t && standing(o)) n++; // people who are down no longer hold the round open
       return n;
     };
     if (this.phase === 'prep') {
@@ -357,8 +358,8 @@ export const match = {
     }
     if (this.phase === 'action') {
       const pl = this.plant,
-        A = alive('attack'),
-        D = alive('defend');
+        A = up('attack'),
+        D = up('defend');
       if (pl.state === 'planted') {
         pl.timer -= dt;
         this.time = pl.timer;
@@ -386,6 +387,7 @@ export const match = {
                 shooter: null,
                 stats: { name: 'Bomb' },
                 blast: true,
+                finish: true,
               });
           this.end('attack', 'detonated');
           return;
@@ -427,13 +429,30 @@ export const match = {
 G.on('opKilled', e => {
   const s = match.stats;
   if (!s || !e) return;
-  if (e.shooter && e.shooter !== e.op) e.shooter.kills = (e.shooter.kills || 0) + 1;
-  if (e.shooter?.isPlayer && e.op.team !== match.side) {
-    s.kills++;
-    s.score += 100 + (e.zone === 'head' ? 50 : 0) + (e.wallbang ? 50 : 0);
-    if (e.zone === 'head') s.headshots++;
+  const by = e.credit || e.shooter; // whoever put him down owns the kill, even if someone else finished it
+  if (by && by !== e.op) by.kills = (by.kills || 0) + 1;
+  if (e.op.team !== match.side) {
+    if (by?.isPlayer) {
+      s.kills++;
+      s.score += killPoints(e);
+      if (e.zone === 'head' && !e.finish) s.headshots++;
+    } else if (e.finish && !e.bled && e.shooter?.isPlayer) s.score += POINTS.finish;
   }
   if (e.op?.isPlayer) s.deaths++;
+});
+// a man is worth 100 in all: 60 for putting him down, 40 when he dies of it
+export const POINTS = { down: 60, bled: 40, finish: 25, revive: 75 };
+export const killPoints = e => (e.finish ? POINTS.bled : 100 + (e.zone === 'head' ? 50 : 0) + (e.wallbang ? 50 : 0));
+G.on('opDowned', e => {
+  const s = match.stats;
+  if (!s || !e.shooter?.isPlayer || e.op.team === match.side) return;
+  s.downs++;
+  s.score += POINTS.down + (e.wallbang ? 50 : 0);
+});
+G.on('opRevived', e => {
+  if (!match.stats || !e.by?.isPlayer) return;
+  match.stats.revives++;
+  match.stats.score += POINTS.revive;
 });
 G.on('opHit', e => {
   if (e.own && match.stats && e.op.team !== match.side) match.stats.damage += Math.min(e.amount, 100);

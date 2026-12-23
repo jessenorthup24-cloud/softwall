@@ -319,6 +319,7 @@ function visible(id) {
   if (id === 'drone') return inDrone();
   if (inDrone()) return id === 'jump';
   if (!G.player.alive) return false;
+  if (G.player.downed && !['fire', 'fireL', 'ads', 'reload'].includes(id)) return false;
   if (b.opt) return leftFire();
   if (id === 'alt') return G.gun.altAmmo != null;
   if (id === 'gadgetNext') return (G.gadgets.slots?.length || 0) > 1;

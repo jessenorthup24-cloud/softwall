@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { G, clamp, lerp, damp, smooth, wrapAngle, spring } from '../core/ctx.js';
 import { B, NB, REST, LEN } from './skeleton.js';
+import { LowPose } from './lowpose.js';
 const V = THREE.Vector3,
   Q = THREE.Quaternion,
   X = new V(1, 0, 0),
@@ -57,7 +58,7 @@ export class SkinRig extends THREE.Skeleton {
   }
 }
 const GRIP = { R: new V(-0.02, -0.062, 0), L: new V(0.02, -0.062, 0) };
-const JOBS = { plant: 1, defuse: 1 };
+const JOBS = { plant: 1, defuse: 1, revive: 1 };
 export class Rig {
   constructor() {
     this.P = Array.from({ length: NB }, () => new V());
@@ -122,6 +123,8 @@ export class Rig {
     this.moving = false;
     this.dead = null;
     this.scale = 1;
+    this.dn = 0; // 0 standing .. 1 on the floor
+    this.low = null;
   }
   place(pos, yaw) {
     this.root.copy(pos);
@@ -131,6 +134,7 @@ export class Rig {
     this.dead = null;
     this.act = null;
     this.moving = false;
+    this.dn = 0;
     for (const k in this.w) this.w[k] = 0;
     for (const k in this.fl) this.fl[k].x = this.fl[k].v = 0;
     for (const F of this.feet) {
@@ -202,6 +206,9 @@ export class Rig {
       jump = this.root.distanceToSquared(i.pos) > 4;
     if (jump) this.place(i.pos, i.yaw);
     this.root.copy(i.pos);
+    // on the way down he drops fast, getting back up takes longer
+    this.dn = i.down ? Math.min(1, this.dn + dt / 0.62) : Math.max(0, this.dn - dt / 1.15);
+    const low = this.dn > 0 ? (this.low ||= new LowPose()) : null;
     const k = (n, v, r = 10) => (w[n] = damp(w[n], v, r, dt));
     k('crouch', i.crouch || 0, 11);
     k('lean', i.lean || 0, 10);
@@ -502,6 +509,7 @@ export class Rig {
       i.yaw + this.look.y + weld * 0.06 + w.stun * Math.sin(T * 2.3) * 0.3 + FL.y.x * 0.3,
       -w.lean * 0.24 - weld * 0.2 + FL.r.x * 0.8,
     );
+    if (low) low.body(this, dt, i);
     QQ[3].slerpQuaternions(QQ[2], QQ[4], 0.5);
     this.fk(1);
     this.fk(2);
@@ -590,6 +598,7 @@ export class Rig {
     }
     this.gunPos.copy(c).applyQuaternion(qa).add(eye);
     this.gunQ.copy(qa).multiply(euler(q, gp, gy, gr));
+    if (low) low.gun(this, i, eye);
     // ---- hands
     const hr = this.hand[0].copy(S.r).applyQuaternion(this.gunQ).add(this.gunPos),
       hl = this.hand[1].copy(S.l).applyQuaternion(this.gunQ).add(this.gunPos);
@@ -653,12 +662,12 @@ export class Rig {
       e.copy(i.pos).addScaledVector(fwd, 0.44 + u);
       e.x += lx * (0.09 + v);
       e.z += lz * (0.09 + v);
-      e.y += 0.2 + Math.abs(v);
+      e.y += (i.job === 'revive' ? 0.27 : 0.2) + Math.abs(v);
       hr.lerp(e, w.job);
       e.copy(i.pos).addScaledVector(fwd, 0.46 - v);
       e.x -= lx * (0.08 + u);
       e.z -= lz * (0.08 + u);
-      e.y += 0.19 + Math.abs(u);
+      e.y += (i.job === 'revive' ? 0.26 : 0.19) + Math.abs(u);
       hl.lerp(e, w.job);
       euler(q, 0.75, i.yaw, 0);
       qr.slerp(q, w.job);
@@ -674,6 +683,7 @@ export class Rig {
       euler(q, 2.35, i.yaw, -0.5);
       ql.slerp(q, w.stun);
     }
+    if (low) low.hand(this, hl, ql);
     this.arm(5, hr, qr, 1);
     this.arm(8, hl, ql, -1);
     // ---- legs
@@ -716,12 +726,14 @@ export class Rig {
     const x = clamp((L1 * L1 - L2 * L2 + D * D) / (2 * D), -L1, L1),
       y = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     e.set(s > 0 ? lerp(0.62, 0.5, this.w.ads) : -0.36, -1, s > 0 ? 0.3 : 0.05).applyQuaternion(QQ[2]);
+    const lo = this.dn > 0 ? this.low : null;
+    if (lo) e.normalize().lerp(lo.elbow[s > 0 ? 0 : 1], lo.k);
     e.addScaledVector(c, -e.dot(c)).normalize();
     const el = P[n + 1].copy(P[n]).addScaledVector(c, x).addScaledVector(e, y);
     f.crossVectors(c, e).normalize();
     f.negate();
     g.copy(X).applyQuaternion(QQ[2]);
-    if (f.dot(g) < 0) f.negate();
+    if (!lo && f.dot(g) < 0) f.negate();
     a.copy(el).sub(P[n]);
     limbQ(QQ[n], a, f);
     a.copy(wr).sub(el);
@@ -750,6 +762,9 @@ export class Rig {
       e.set(0, 0.1, 0.34).applyQuaternion(qy).add(F.pos);
       an.lerp(e, kn);
     }
+    const lo = this.dn > 0 ? this.low : null,
+      li = F.s > 0 ? 0 : 1;
+    if (lo) an.lerp(lo.ankle[li], lo.k);
     const L1 = LEN.ul,
       L2 = LEN.ll;
     c.copy(an).sub(P[n]);
@@ -765,17 +780,19 @@ export class Rig {
     const x = clamp((L1 * L1 - L2 * L2 + D * D) / (2 * D), -L1, L1),
       y = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     e.set(F.s * (0.02 + cr * 0.2), 0.1 - kn * 1.2, -1).applyQuaternion(qy);
+    if (lo) e.normalize().lerp(lo.knee[li], lo.k);
     e.addScaledVector(c, -e.dot(c)).normalize();
     const k = P[n + 1].copy(P[n]).addScaledVector(c, x).addScaledVector(e, y);
     f.crossVectors(c, e).normalize();
     g.copy(X).applyQuaternion(qy);
-    if (f.dot(g) < 0) f.negate();
+    if (!lo && f.dot(g) < 0) f.negate();
     a.copy(k).sub(P[n]);
     limbQ(QQ[n], a, f);
     a.copy(an).sub(k);
     limbQ(QQ[n + 1], a, f);
     P[n + 2].copy(an);
     QQ[n + 2].copy(qy).multiply(q.setFromAxisAngle(X, pit - kn * 1.25));
+    if (lo) QQ[n + 2].slerp(q2.copy(QQ[n + 1]).multiply(q.setFromAxisAngle(X, -0.95)), lo.k); // toes trail behind
   }
   write() {
     const o = this.skel.boneMatrices;
@@ -909,7 +926,7 @@ export class Ragdoll {
         if (hit.wide) this.o[i].y -= f2 * h0 * 0.45;
       }
     } // knees give way first
-    for (const i of [3, 4]) this.o[i].addScaledVector(this.fwd, -1.6 * h0);
+    if (!hit?.low) for (const i of [3, 4]) this.o[i].addScaledVector(this.fwd, -1.6 * h0);
   }
   push(point, dir, power) {
     this.asleep = false;

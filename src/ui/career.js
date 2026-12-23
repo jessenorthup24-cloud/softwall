@@ -28,12 +28,12 @@ export const career = { ...ZERO, ...old, guns: { ...(old.guns || {}) } };
 const save = () => store.set('career', career);
 let live = false,
   base = null;
-const mine = e => (e.own || e.shooter?.isPlayer) && e.op && e.op.team !== G.match.side;
+const mine = e => (e.credit ? e.credit.isPlayer : e.own || e.shooter?.isPlayer) && e.op && e.op.team !== G.match.side;
 G.on('opKilled', e => {
   if (!live) return;
   if (mine(e)) {
     career.kills++;
-    if (e.zone === 'head') career.headshots++;
+    if (e.zone === 'head' && !e.finish) career.headshots++;
     if (e.wallbang) career.wallbangs++;
     if (e.stats?.gadget) career.gadgetKills++;
     else if (e.stats?.melee) career.meleeKills++;

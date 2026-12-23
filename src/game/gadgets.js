@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { G, clamp, damp, lerp } from '../core/ctx.js';
+import { G, clamp, damp, lerp, standing } from '../core/ctx.js';
 import { MODELS } from './boxkit.js';
 import { player as P } from './player.js';
 import { glowMaterial } from '../core/materials.js';
@@ -118,7 +118,7 @@ export function blast(pos, radius, dmg, { shooter, wall = radius * 0.4, power = 
   for (const o of G.ops.list) {
     if (!o.alive) continue;
     a.copy(o.pos);
-    a.y += o.crouch > 0.5 ? 0.6 : 1;
+    a.y += o.downed ? 0.3 : o.crouch > 0.5 ? 0.6 : 1;
     const d = a.distanceTo(pos);
     if (d > radius) continue;
     const open = G.world.los(pos, a) ? 1 : 0.22 * (G.world.openness?.(pos, a) ?? 0.5) + 0.06;
@@ -544,6 +544,16 @@ function interactions(dt) {
     }
     return;
   }
+  const dq = G.downed?.prompt?.(); // down: only "give up". Standing beside a teammate who is: pick him up
+  if (dq) {
+    if (!dq.text) return;
+    G.prompt = { text: dq.text, progress: null, kind: dq.kind };
+    if (act) {
+      startHold(dq.kind, dq.dur, dq.busy, dq.done, dq);
+      hold.need = true;
+    }
+    return;
+  }
   const side = P.op?.team,
     near = (p, d) => Math.hypot(p.x - P.pos.x, p.z - P.pos.z) < d && Math.abs(p.y - P.pos.y) < 1.2;
   const begin = (kind, dur, text, done, o) => {
@@ -669,7 +679,7 @@ function previewLine() {
     !s.count ||
     s.armed ||
     !(s.id === 'breach' || s.id === 'hard') ||
-    !P.alive ||
+    !standing(P) ||
     P.safe ||
     P.busy ||
     P.view !== 'player' ||
@@ -726,7 +736,7 @@ export const gadgets = {
   },
   use() {
     const s = this.slots[this.active];
-    if (!s || !P.alive || P.busy || hold) return;
+    if (!s || !standing(P) || P.busy || hold) return;
     const D = defs[s.id];
     if (s.armed) {
       G.audio.play('click', { own: true });
@@ -746,7 +756,7 @@ export const gadgets = {
       s.cd = G.time + 0.85;
       G.gun.playAction?.('hammer', 0.8);
       after(0.32, () => {
-        if (!P.alive) return;
+        if (!standing(P)) return;
         P.forward(a);
         const h = G.world.melee(P.eye, a, 3.2);
         if (h) {
@@ -783,7 +793,7 @@ export const gadgets = {
     s.count--;
     G.gun.playAction?.('throw', 0.55);
     after(0.2, () => {
-      if (!P.alive) return;
+      if (!standing(P)) return;
       P.forward(a);
       c.copy(P.eye).addScaledVector(a, 0.35);
       c.y -= 0.05;
@@ -810,7 +820,7 @@ export const gadgets = {
     return false;
   },
   toggleDrone() {
-    if (!P.alive || !P.op || P.op.team !== 'attack' || !(G.match.phase === 'prep' || G.match.phase === 'action')) return;
+    if (!standing(P) || !P.op || P.op.team !== 'attack' || !(G.match.phase === 'prep' || G.match.phase === 'action')) return;
     if (hold) cancelHold();
     if (P.view === 'drone') droneView2Off();
     else droneView(true);
@@ -830,7 +840,7 @@ export const gadgets = {
     if (drone.mesh) drone.mesh.visible = true;
   },
   aiUse(op, kind, p = {}) {
-    if (!op.alive || !op.gear || !(op.gear[kind] > 0)) return false;
+    if (!standing(op) || !op.gear || !(op.gear[kind] > 0)) return false;
     if (kind === 'breach') {
       const n = p.normal?.clone(),
         pt = p.point?.clone();
@@ -838,7 +848,7 @@ export const gadgets = {
       op.gear.breach--;
       op.charge = { pos: pt.clone(), at: G.time + 3.6 };
       after(1.4, () => {
-        if (!op.alive) return;
+        if (!standing(op)) return;
         const floor = Math.abs(n.y) > 0.7;
         if (!floor && !p.target) {
           const y = G.world.floorAt(op.pos.x, op.pos.z, op.pos.y + 0.5);
@@ -860,7 +870,7 @@ export const gadgets = {
     if (kind === 'mine' || kind === 'wire') {
       op.gear[kind]--;
       after(0.9, () => {
-        if (!op.alive) return;
+        if (!standing(op)) return;
         if (kind === 'mine') {
           const e = add('mine', p.point, p.normal, op.team, op);
           arm(e);
@@ -879,7 +889,7 @@ export const gadgets = {
     if (!t) return false;
     op.gear[kind]--;
     after(0.35, () => {
-      if (!op.alive) return;
+      if (!standing(op)) return;
       const o = op.eye.clone(),
         d = t.clone().sub(o),
         h = Math.hypot(d.x, d.z),
@@ -977,6 +987,13 @@ export const gadgets = {
     G.prompt = null;
   },
 };
+// going down or getting up ends whatever the action button was doing, and it must be let go before it does anything new
+for (const n of ['opDowned', 'opRevived'])
+  G.on(n, e => {
+    if (!e.op?.isPlayer && !e.by?.isPlayer) return;
+    if (e.op.isPlayer) cancelHold();
+    latch = true;
+  });
 // bullets break gadgets and drones; mines and charges go off
 G.on('bulletPath', e => {
   if (!e.to) return;

@@ -1,0 +1,23 @@
+/* downed state: loaded by downed-hud.js */
+.dnv{inset:-6%;opacity:0;visibility:hidden;will-change:transform,opacity;background:radial-gradient(ellipse at center,transparent 26%,rgba(74,6,2,.5) 44%,rgba(40,3,1,.92) 62%,rgba(20,2,1,1) 74%)}
+.dnv.on{visibility:visible}
+#hud.isdown .ov.low,#hud.isdown .hp,#hud.isdown .gl,#hud.isdown .coach,#hud.isdown .cue{display:none!important}
+.dnb{display:none;width:16.5rem;height:4.6rem;padding:.6rem .9rem;background:rgba(74,12,4,.86);border-left:.3rem solid var(--or);grid-template:2.2rem 1fr/auto auto 1fr;align-items:center;column-gap:.6rem}
+#hud.isdown .dnb{display:grid}
+.dnb b{font:400 2.9rem/.8 SWDisplay,Impact;min-width:3rem}.dnb span{font-size:var(--t1);justify-self:end;white-space:nowrap}
+.dnb .bar{grid-column:1/-1;position:relative;height:.8rem;background:rgba(242,234,217,.18);overflow:hidden}.dnb .bar i{position:absolute;inset:0;background:var(--or);transform-origin:0 50%}
+.dnb.late{background:#a5200c}.dnb.late b{animation:blink2 .7s steps(2) infinite}
+.dnp{left:50%;top:calc(50% + 4.6rem);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:.5rem;white-space:nowrap}
+.dnp.on{display:flex}.dnp .tape{font:400 1.9rem/1.1 SWDisplay,Impact;background:var(--or);padding:.2rem 1.4rem .3rem}
+.dnp>span{font-size:var(--t2);font-weight:800;text-shadow:0 .1rem .2rem #000,0 0 .5rem rgba(0,0,0,.8)}
+#ui .dnp .btn{display:none;pointer-events:auto;background:rgba(20,17,13,.82);box-shadow:inset 0 0 0 .2rem var(--paper);font-size:var(--t2);padding:0 1.4rem;gap:.8rem}
+#ui .dnp .btn.on{display:inline-flex}#ui .dnp .btn.wait{opacity:.4}#ui .dnp .btn:active{background:var(--or)}#ui .dnp kbd:empty{display:none}
+.dnr{left:50%;top:50%;width:8.4rem;height:8.4rem;margin:-4.2rem;display:none;place-items:center}
+.dnr.on{display:grid}.dnr svg{position:absolute;inset:0;transform:rotate(-90deg)}.dnr circle{fill:rgba(20,17,13,.45);stroke:rgba(242,234,217,.3);stroke-width:8}.dnr .p{fill:none;stroke:var(--or)}
+.dnr .ic{position:relative}.dnr span:not(.ic){position:absolute;top:calc(100% + .3rem);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:var(--t2);font-weight:800;text-shadow:0 .1rem .2rem #000,0 0 .5rem rgba(0,0,0,.8)}
+/* squad row, feed, markers, scoreboard, hit marker */
+.al .ic.dn{opacity:1!important;filter:sepia(1) saturate(7) hue-rotate(-18deg);transform:rotate(90deg);animation:blink2 1.1s steps(2) infinite}
+.kr .tg{color:var(--paper);background:rgba(242,234,217,.16);padding:0 .5rem}.kr .tg.down{background:var(--or);color:var(--ink)}.kr .tg.up{background:var(--good);color:var(--ink)}.kr.me .tg:not(.down):not(.up){color:var(--ink);background:rgba(20,17,13,.14)}
+.mk.mate.dn .ic{transform:none}.mk.mate.dn span{color:var(--or)}.mk.mate.dn.edge span{display:block}.mk.mate.dn.late{animation:blink2 .6s steps(2) infinite}
+.sbt tr.dn td{color:var(--or)}
+.hm.down i{background:var(--or);height:3px;margin-top:-1.5px;width:1.2rem}
