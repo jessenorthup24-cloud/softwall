@@ -50,6 +50,7 @@ let acc = 0,
 const tier = () => (G.q?.tier === 'low' ? 'low' : G.q?.tier === 'high' ? 'high' : 'mid');
 // how many besides the player may have full muscles just for being close
 const NEAR = { low: 0, mid: 2, high: 4 },
+  SORE = { low: 1, mid: 3, high: 6 }, // and how many more because they have just been hit
   DIST = { low: 0, mid: 5, high: 8 };
 
 export const humans = {
@@ -523,7 +524,7 @@ function settle(c) {
   if (R0[0].body.IsActive()) {
     // still trembling in a heap: good enough, let him lie
     const h = c.body.h;
-    if (c.dead < 2.2) return;
+    if (c.dead < (D.q.name === 'low' ? 1.5 : 2.2)) return;
     let m = 0;
     for (const i of [0, 2, 3, 13, 14]) m = Math.max(m, Math.hypot(h.v[i * 3], h.v[i * 3 + 1], h.v[i * 3 + 2]));
     if (m > (c.dead > 5 ? 0.6 : 0.22) && c.dead < 9) return;
@@ -541,9 +542,20 @@ function levels() {
   for (const c of L) {
     const op = c.op;
     c.dist = cam ? cam.distanceTo(op.pos) : 99;
-    c.want = (op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive) && !(c.drive.over && c.state === 'up');
+    c.want = (op.isPlayer || c.state !== 'up' || c.kn || !op.alive) && !(c.drive.over && c.state === 'up');
+    c.maybe = !c.want && c.hot > D.time && !c.drive.over && (op.visible || c.dist < 4);
   }
-  if (left) {
+  // still sore from a hit: only as many as this machine can carry, the nearest first
+  let sore = SORE[T];
+  while (sore-- > 0) {
+    let m = null;
+    for (const c of L) if (c.maybe && (!m || c.dist < m.dist)) m = c;
+    if (!m) break;
+    m.want = true;
+    m.maybe = false;
+    left--;
+  }
+  if (left > 0) {
     const near = L.filter(c => !c.want && c.op.visible && c.dist < DIST[T]).sort((p, q) => p.dist - q.dist);
     for (const c of near.slice(0, left)) c.want = true;
   }
