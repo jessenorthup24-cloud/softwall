@@ -4,6 +4,7 @@
 .owh canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
 .owh .grab{position:absolute;left:50%;top:50%;border-radius:50%;transform:translate(-50%,-50%);touch-action:none}
 .owh .ogc{position:absolute;touch-action:none;display:flex;align-items:center;gap:.6rem;height:max(30px,3rem);padding:0 1.1rem 0 .8rem;background:rgba(20,17,13,.86);box-shadow:inset 0 0 0 .15rem rgba(242,234,217,.55);font-size:var(--t1);font-weight:800;white-space:nowrap}
+.owh .job{display:none;height:max(36px,3.6rem);background:var(--or);color:var(--ink);box-shadow:none;font-size:var(--t2);clip-path:var(--torn);padding:0 1.6rem 0 1.2rem}.owh .job.on{display:flex}
 .owh .ogc.on{background:var(--or);color:var(--ink);box-shadow:none}.owh .ogc.on .ic{filter:brightness(0) opacity(.88)}
 .owh.on:is(.tap,.hold) :is(.grab,.ogc){pointer-events:auto}
 #ui .owh .ogc kbd{height:1.8rem;min-width:1.8rem}
@@ -31,3 +32,5 @@
 .hc.pick{outline:.22rem solid var(--or);outline-offset:-.02rem;z-index:1}
 .hc s{position:absolute;left:.6rem;right:.2rem;top:.75rem;text-decoration:none;font-size:max(9px,.92rem);font-weight:700;line-height:1;color:#ffd9a8;text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap;overflow:hidden}
 .hc:is(.down,.dead) s{display:none}.hc.big s{font-size:1.3rem;top:1.5rem;left:.9rem}
+/* the icon says it; the words are only needed to leave the drone again */
+#touch:not(.dv):not(.edit) .tb.drone .blbl{display:none}

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { G, clamp, rng } from '../core/ctx.js';
 import { el, M, settings, buzz } from '../ui/settings.js';
-import { icon, iconPic, hasIcon } from '../ui/icons.js';
+import { icon, iconPic, hasIcon, setIcon } from '../ui/icons.js';
 import { input, keyHint } from '../ui/input.js';
 // sizes in layout units (1 = 1 css px on an 844x390 phone)
 const HUB = 43,
@@ -60,6 +60,9 @@ let root,
   lastR = 0,
   why = '',
   obv = null,
+  extra = null,
+  job,
+  seen = '',
   obvT = 0;
 
 const usable = () => typeof sq()?.options === 'function' && typeof sq()?.context === 'function' && !sq().stub;
@@ -93,12 +96,23 @@ function look() {
 }
 const list = c => {
   try {
-    return (sq().options(c, sq().sel) || []).slice(0, 8);
+    return sq().options(c, sq().sel) || [];
   } catch (e) {
     if (!wheel.err) console.error('[orders]', (wheel.err = e));
     return [];
   }
 };
+// Eight places on the wheel, always the same. A ninth order is the job of the moment (plant, disarm, pick him up) and gets a tag of its own.
+function take(L) {
+  opts = L.slice(0, 8);
+  extra = L[8] && L[8].ok !== false ? L[8] : null;
+  if (job._t !== (extra?.label || '')) {
+    job._t = extra?.label || '';
+    job.lastChild.textContent = job._t;
+    if (extra) setIcon(job.firstChild, nameOf(extra), INK, { mono: true });
+  }
+  job.classList.toggle('on', !!extra);
+}
 // the order most people would give for a target
 const WANT = {
   door: ['stack', 'breach', 'clear'],
@@ -112,8 +126,10 @@ const WANT = {
   none: ['follow'],
 };
 function obvious(c, L) {
+  const j = L[8];
+  if (j && j.ok !== false && (j.id === 'disarm' || /^(plant|floor|mate|none)$/.test(c.kind))) return j;
   for (const id of [...(WANT[c.kind] || []), 'follow']) {
-    const o = L.find(q => q?.id === id);
+    const o = L.find(q => q?.id === id) || L.flatMap(q => q?.sub || []).find(q => q.id === id);
     if (o && o.ok !== false) return o;
   }
   return null;
@@ -122,7 +138,7 @@ function begin(m) {
   if (!can()) return false;
   if (wheel.open) close(true);
   ctx = look();
-  opts = list(ctx);
+  take(list(ctx));
   if (!opts.length) return false;
   mode = m;
   hot = sub = -1;
@@ -172,6 +188,9 @@ function place() {
   if (L) chip.style.right = (BOX + 150) * s + 'px';
   else chip.style.left = (BOX + 150) * s + 'px';
   chip.style.top = (BOX + 92) * s + 'px';
+  job.style.left = chip.style.left;
+  job.style.right = chip.style.right;
+  job.style.top = (BOX - 128) * s + 'px';
   const d = Math.min(2.5, devicePixelRatio || 1),
     n = Math.round(2 * z * d);
   if (cv.width !== n) cv.width = cv.height = n;
@@ -279,7 +298,7 @@ function pick(id) {
 }
 function refresh() {
   const id = opts[hot]?.id;
-  opts = list(ctx);
+  take(list(ctx));
   if (!opts.length) return close(true);
   if (opts[hot]?.id !== id) {
     hot = opts.findIndex(o => o?.id === id);
@@ -446,7 +465,13 @@ export const wheel = {
   done() {
     if (mode === 'mouse' || mode === 'pad') hot < 0 ? close() : commit();
   },
+  special() {
+    if (!wheel.open || !extra) return;
+    send(extra, ctx);
+    close(true);
+  },
   number(i) {
+    if (i === 8) return wheel.special();
     if (!wheel.open || !opts[i]) return;
     hot = i;
     sub = -1;
@@ -476,9 +501,12 @@ export const wheel = {
       if (!ok || (mode === 'tap' && !thumb && t - touchAt > IDLE)) close(true);
       else if (t - optT > 250) {
         optT = t;
-        const k = JSON.stringify(opts);
-        const n = list(ctx);
-        if (n.length && JSON.stringify(n) !== k) refresh();
+        const n = list(ctx),
+          k = JSON.stringify(n);
+        if (n.length && k !== seen) {
+          seen = k;
+          refresh();
+        }
       }
       if (mode === 'hold' && hot >= 0 && !ring) steer(Math.atan2(dy, dx), Math.hypot(dx, dy)); // resting on Breach opens its ring
     }
@@ -543,7 +571,19 @@ function slice(a0, a1, r0, r1, seed, gap = 1.6) {
   }
   g.closePath();
 }
-const nameOf = o => (hasIcon(o.icon) ? o.icon : hasIcon(o.id) ? o.id : 'target');
+// the wheel's own pictures for the orders that have one
+const PICS = {
+  stack: 'stack',
+  clear: 'clear',
+  hold: 'hold',
+  cover: 'cover',
+  follow: 'follow',
+  regroup: 'regroup',
+  revive: 'revive',
+  'breach:kick': 'kick',
+  move: 'floor',
+};
+const nameOf = o => PICS[o.id] || (hasIcon(o.icon) ? o.icon : hasIcon(o.id) ? o.id : 'target');
 function words(t, x, y, w, lh, max = 2) {
   const W = String(t || '').split(' '),
     L = [''];
@@ -579,10 +619,10 @@ function piece(o, a, w, r0, r1, seed, lit, sel) {
   }
   g.globalAlpha = off ? (lit ? 0.9 : 0.5) : 1;
   const ink = off ? PAPER : INK;
-  pic(nameOf(o), x, y - (big ? 8 : 9), big ? 26 : 16, ink, lit || off ? { mono: true } : { accent: '#d2560a' });
   g.fillStyle = ink;
   g.font = `800 ${big ? 12 : 10.5}px SWText,"Arial Narrow",sans-serif`;
-  words(o.label, x, y + (big ? 13 : 8), Math.min(big ? 62 : 44, w * rm * 0.94), big ? 11 : 10, 2);
+  const two = words(o.label, x, y + (big ? 13 : 8), Math.min(big ? 62 : 44, w * rm * 0.94), big ? 11 : 10, 2) > 1;
+  pic(nameOf(o), x, y - (big ? (two ? 12 : 8) : two ? 10 : 7), big ? (two ? 22 : 26) : 16, ink, lit || off ? { mono: true } : { accent: '#d2560a' });
   g.globalAlpha = 1;
   if (big && o.sub?.length && !off) {
     // there is more further out
@@ -857,11 +897,19 @@ export function init() {
   chip.append(icon('clock', 16));
   el('span', '', chip, 'On my go');
   chip.k = el('kbd', '', chip);
+  job = el('div', 'ogc job', root);
+  job.append(icon('bomb', 18));
+  el('span', '', job);
   desk = el('div', 'ogo', document.getElementById('hud') || ui, '<kbd></kbd><span></span>');
   chip.addEventListener('pointerdown', e => {
     e.preventDefault();
     e.stopPropagation();
     toggleWait();
+  });
+  job.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    wheel.special();
   });
   grab.addEventListener('pointerdown', e => input.feed?.(e));
   document.fonts?.ready.then(() => (dirty = true));

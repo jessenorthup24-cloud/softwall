@@ -960,7 +960,7 @@ function desktop() {
     if (e.repeat) return;
     keys.add(e.code);
     const T = input.toggles;
-    if (G.wheel?.open && /^Digit[1-8]$/.test(e.code)) return G.wheel.number(+e.code[5] - 1);
+    if (G.wheel?.open && /^Digit[1-9]$/.test(e.code)) return G.wheel.number(+e.code[5] - 1);
     if (ORDER_KEYS[e.code]) return void G.wheel?.quick(ORDER_KEYS[e.code]);
     switch (e.code) {
       case 'KeyY':
@@ -1109,6 +1109,7 @@ function pad(dt) {
     if (E(14)) W.cycle(-1);
     if (E(15)) W.cycle(1);
     if (E(0)) W.toggleWait();
+    if (E(12)) W.special();
     if (E(1)) W.close();
     return;
   }
