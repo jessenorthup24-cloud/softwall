@@ -101,7 +101,11 @@ export function portalOf(ctx, from) {
         P.a = q;
       }
     }
-    return P.a ? P : null;
+    if (!P.a) return null;
+    // f: away from the hole towards us, r: sideways along its edge
+    P.f = new V(P.a.x - at.x, 0, P.a.z - at.z).normalize();
+    P.r = new V(P.f.z, 0, -P.f.x);
+    return P;
   }
   const w = ctx.wall || ctx.opening?.panel;
   if (!w || w.kind !== 'wall') return null;

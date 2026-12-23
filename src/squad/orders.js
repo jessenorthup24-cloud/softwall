@@ -240,7 +240,7 @@ function share(T, men, P, clear) {
             a
               .copy(P.a)
               .addScaledVector(P.r, r)
-              .addScaledVector(P.kind === 'hatch' ? a.set(0, 0, 0) : P.n, n),
+              .addScaledVector(P.kind === 'hatch' ? P.f : P.n, n),
             3,
           ),
         )
@@ -275,7 +275,7 @@ function stand(T, B, o, dt) {
     d.look
       .copy(o.pos)
       .addScaledVector(P.r, d.side ? 4 : -4)
-      .addScaledVector(P.kind === 'hatch' ? P.r : P.n, 2.2)
+      .addScaledVector(P.kind === 'hatch' ? P.f : P.n, 2.2)
       .setY(o.pos.y + 1.35);
   else if (P.kind === 'hatch') d.look.copy(P.c).setY(P.c.y + 0.2);
   // past the edge into the opening, not into the back of the man in front
