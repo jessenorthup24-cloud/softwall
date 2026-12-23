@@ -89,7 +89,7 @@ function makeParticles(scene) {
   const m = new THREE.ShaderMaterial({
     uniforms: {
       ...U,
-      map: { value: Object.assign(tex.clone(), { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true }) },
+      map: { value: tex },
     },
     defines: { DYN: 3, PCF: 0 },
     transparent: true,
@@ -110,7 +110,7 @@ function makeParticles(scene) {
           l+=uSunCol*sh*.42; for(int i=0;i<DYN;i++){ vec3 d=uDynPos[i].xyz-c; float a=clamp(1.-dot(d,d)/(uDynPos[i].w*uDynPos[i].w),0.,1.); l+=uDynCol[i]*a*a*.45; } col.rgb*=l; }
         if(s>.2&&L<=0.) col.a*=smoothstep(.25,.35+s*1.1,dist); col.rgb=mix(uFogCol*(vG<.5?1.:0.),col.rgb,exp(-dist*uFogDen)); vC=col; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
     fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec4 vC; varying float vG; flat varying float vS; ${LIT_GLSL}
-      void main(){ vec4 t=texture2D(map,vS<.34?(floor(vUv*256.)+.5)/256.:vUv); float a=t.a*vC.a; if(a<.004) discard; vec3 c=t.rgb*vC.rgb; if(vG<.5) gl_FragColor=vec4(tone(c)*a,a); else gl_FragColor=vec4(tone(c)*a,a*(vG>1.5?.0:.0)); }`,
+      void main(){ vec4 t=texture2D(map,vUv); float a=t.a*vC.a; if(a<.004) discard; vec3 c=t.rgb*vC.rgb; if(vG<.5) gl_FragColor=vec4(tone(c)*a,a); else gl_FragColor=vec4(tone(c)*a,a*(vG>1.5?.0:.0)); }`,
   });
   if (G.q.shadow) m.defines.SHADOWS = '';
   G.on('quality', () => {
@@ -671,11 +671,16 @@ const casts = new V(),
   dirTmp = new V();
 export const fx = {
   sprites: S,
+  add, // one particle, see the top of this file
+  cone,
+  cnt,
+  sparksAt: sparks,
+  glowAt: glow,
   beams,
   bodies,
   count: () => n,
   init(scene, dynSkins, slots) {
-    tex = spriteAtlas();
+    tex = spriteAtlas({ low: 64, high: 128 }[G.q.tier] || 96);
     beams.init(scene);
     makeDecals(scene);
     makeParticles(scene);

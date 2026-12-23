@@ -1,4 +1,5 @@
-// Small hand-dithered pixel sprite sheet, 8x8 cells of 32 px. White/grey so particles can tint it.
+// The sprite sheet for everything that flies or stains: 8x8 cells, soft and detailed. White/grey so particles can tint it. Every cell is a function
+// of its place, and the colour goes on under transparent pixels, so nothing gets a dark fringe when it is drawn small.
 import * as THREE from 'three';
 import { rng } from '../core/ctx.js';
 export const SPR = {
@@ -55,90 +56,122 @@ export const SPR = {
   fan: 66, // spray thrown to the right
   burst: 67,
 };
-export function spriteAtlas() {
-  const C = 32,
-    W = 256,
+const sm = (a, b, x) => {
+    x = (x - a) / (b - a);
+    return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+  },
+  mix = (a, b, t) => a + (b - a) * t;
+/** cell: pixels per cell (128, 64 on weak devices) */
+export function spriteAtlas(C = 128) {
+  const W = C * 8,
     d = new Uint8Array(W * W * 4),
     R = rng(4242),
-    px = (c, x, y, v, a) => {
-      if (x < 0 || y < 0 || x >= C || y >= C) return;
-      const X = (c % 8) * C + x,
-        Y = (c >> 3) * C + y,
-        i = (Y * W + X) * 4;
-      v = Math.max(0, Math.min(255, v));
-      d[i] = d[i + 1] = d[i + 2] = v;
-      d[i + 3] = Math.max(0, Math.min(255, a));
-    };
-  const each = (c, f) => {
-    for (let y = 0; y < C; y++)
-      for (let x = 0; x < C; x++) {
-        const u = ((x + 0.5) / C) * 2 - 1,
-          v = ((y + 0.5) / C) * 2 - 1,
-          r = f(u, v, x, y);
-        if (r) px(c, x, y, r[0], r[1]);
+    AA = 2.6 / C, // soft edge, in cell units (a cell is 2 wide)
+    T = new Float32Array(65536);
+  for (let i = 0; i < 65536; i++) T[i] = R();
+  // smooth noise and three octaves of it
+  const vn = (x, y) => {
+      const i = Math.floor(x),
+        j = Math.floor(y),
+        f = x - i,
+        g = y - j,
+        a = f * f * (3 - 2 * f),
+        b = g * g * (3 - 2 * g),
+        h = (p, q) => T[((p & 255) << 8) | (q & 255)];
+      return mix(mix(h(i, j), h(i + 1, j), a), mix(h(i, j + 1), h(i + 1, j + 1), a), b);
+    },
+    fbm = (x, y) => vn(x, y) * 0.55 + vn(x * 2.1 + 7, y * 2.1 + 3) * 0.28 + vn(x * 4.3 + 1, y * 4.3 + 9) * 0.17;
+  const put = (X0, Y0, S, f, dv) => {
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const q = f(((x + 0.5) / S) * 2 - 1, ((y + 0.5) / S) * 2 - 1),
+          i = ((Y0 + y) * W + X0 + x) * 4,
+          v = q ? Math.max(0, Math.min(255, q[0])) : dv;
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = q ? Math.max(0, Math.min(255, q[1])) : 0;
       }
   };
-  const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5],
-    dith = (x, y) => (B4[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+  const each = (c, f, dv = 220) => put((c % 8) * C, (c >> 3) * C, C, f, dv),
+    big = (c, f, dv = 200) => put((c - 64) * C * 2, 6 * C, C * 2, f, dv);
   const blobs = (n, spread, r0, r1) =>
     Array.from({ length: n }, () => {
       const a = R() * 6.283,
         r = Math.sqrt(R()) * spread;
       return [Math.cos(a) * r, Math.sin(a) * r, r0 + R() * (r1 - r0)];
     });
-  const cloud = (c, n, soft, hard) => {
-    const b = blobs(n, 0.52, 0.26, 0.46);
-    each(c, (u, v, x, y) => {
-      let h = 0,
-        s = 0;
-      for (const [bx, by, br] of b) {
-        const q = 1 - Math.hypot(u - bx, v - by) / br;
-        if (q > 0) {
-          h = Math.max(h, q);
-          s += q;
+  // ---- dust and smoke: billows lit from above, thinning out to nothing
+  const cloud = (c, n, dens, rough) => {
+    const b = blobs(n, 0.42, 0.34, 0.6),
+      o = R() * 90;
+    each(
+      c,
+      (u, v) => {
+        const wx = (vn(u * 2.4 + o, v * 2.4) - 0.5) * 0.3,
+          wy = (vn(u * 2.4, v * 2.4 + o) - 0.5) * 0.3,
+          r = Math.hypot(u, v);
+        let s = 0,
+          top = 0;
+        for (const [x, y, q] of b) {
+          const k = 1 - Math.hypot(u + wx - x, v + wy - y) / q;
+          if (k > 0) {
+            s += k * k;
+            if (k > top) top = k;
+          }
         }
-      }
-      if (h <= 0) return null;
-      const l = 0.72 + 0.28 * Math.max(-1, Math.min(1, -v * 0.7 - u * 0.4 + (h - 0.4) * 0.8));
-      const a = Math.min(1, s * soft);
-      const e = a > dith(x, y) * hard ? 1 : 0;
-      return [(255 * Math.round(l * 7)) / 7, 255 * e * Math.min(1, 0.35 + a * 0.75)];
-    });
+        const f = fbm(u * 3.2 + o, v * 3.2 - o),
+          a = sm(0, 1, s * dens * (1 - rough + rough * 2 * f)) * (1 - sm(0.55, 0.98, r));
+        return [255 * (0.7 + 0.3 * Math.min(1, Math.max(0, 0.45 - v * 0.42 - u * 0.2 + (f - 0.5) * 0.8 + top * 0.18))), 255 * a];
+      },
+      215,
+    );
   };
-  for (let i = 0; i < 4; i++) cloud(SPR.puff0 + i, 7 + i, 1.7, 0.75);
-  for (let i = 0; i < 3; i++) cloud(SPR.smoke0 + i, 12, 1.5, 0.55);
-  each(SPR.dot, (u, v) => (Math.hypot(u, v) < 0.5 ? [255, 255] : null));
-  each(SPR.mote, (u, v) => {
-    const r = Math.hypot(u, v);
-    return r < 0.3 ? [255, 255] : r < 0.7 ? [255, 110 * (1 - r)] : null;
-  });
-  each(SPR.star, (u, v) => {
-    const r = Math.hypot(u, v),
-      a = Math.max(0, 1 - r) ** 2,
-      k =
-        Math.max(0, 1 - Math.abs(u) * 9) * (1 - Math.abs(v)) +
-        Math.max(0, 1 - Math.abs(v) * 9) * (1 - Math.abs(u)) +
-        Math.max(0, 1 - Math.abs(u - v) * 9) * (0.6 - r) +
-        Math.max(0, 1 - Math.abs(u + v) * 9) * (0.6 - r);
-    const q = Math.min(1, a * 1.7 + Math.max(0, k));
-    return q > 0.04 ? [255, (255 * Math.round(q * 6)) / 6] : null;
-  });
-  each(SPR.ring, (u, v) => {
-    const r = Math.hypot(u, v),
-      a = Math.max(0, 1 - Math.abs(r - 0.86) / 0.13);
-    return a > 0 ? [255, 255 * a] : r < 0.86 ? [255, 40 * r * r] : null;
-  });
-  each(SPR.streak, (u, v) => {
-    const a = Math.max(0, 1 - Math.abs(v) * 2.4) * Math.min(1, (u + 1) * 0.9) * (u > 0.85 ? (1 - u) / 0.15 : 1);
-    return a > 0.03 ? [255, 255 * a] : null;
-  });
-  each(SPR.spark, (u, v) => {
-    const a = Math.max(0, 1 - Math.abs(v) * 3.2) * Math.max(0, 1 - Math.abs(u - 0.4) / (u > 0.4 ? 0.6 : 1.4));
-    return a > 0.05 ? [255, 255 * Math.min(1, a * 1.7)] : null;
-  });
+  for (let i = 0; i < 4; i++) cloud(SPR.puff0 + i, 7 + i, 1.15, 0.75);
+  for (let i = 0; i < 3; i++) cloud(SPR.smoke0 + i, 11, 1.25, 0.6);
+  each(SPR.dot, (u, v) => [255, 255 * (1 - sm(0.42, 0.42 + AA * 2, Math.hypot(u, v)))], 255);
+  each(SPR.mote, (u, v) => [255, 255 * Math.max(0, 1 - Math.hypot(u, v)) ** 2], 255);
+  // muzzle flash and strikes: a white core, uneven tongues
+  {
+    const L = Array.from({ length: 11 }, (_, i) => [(i / 11) * 6.283 + (R() - 0.5) * 0.45, 0.5 + R() * 0.48, 0.07 + R() * 0.09]);
+    each(
+      SPR.star,
+      (u, v) => {
+        const r = Math.hypot(u, v),
+          a = Math.atan2(v, u);
+        let q = Math.max(0, 1 - r / 0.42) ** 1.4 * 1.5 + Math.max(0, 1 - r) ** 3 * 0.5;
+        for (const [t, l, w] of L) {
+          let e = a - t;
+          e = Math.abs(Math.atan2(Math.sin(e), Math.cos(e))) * r;
+          if (r < l) q += Math.max(0, 1 - e / (w * (1 - r / l) + 0.004)) * (1 - r / l) * 0.9;
+        }
+        return [255, 255 * Math.min(1, q)];
+      },
+      255,
+    );
+  }
+  each(
+    SPR.ring,
+    (u, v) => {
+      const r = Math.hypot(u, v),
+        a = Math.max(0, 1 - Math.abs(r - 0.84) / 0.15);
+      return [255, 255 * a * a * (3 - 2 * a) + (r < 0.84 ? 30 * r * r : 0)];
+    },
+    255,
+  );
+  each(
+    SPR.streak,
+    (u, v) => [255, 255 * Math.max(0, 1 - Math.abs(v) * 2.2) ** 1.6 * Math.min(1, (u + 1) * 0.75) * (u > 0.8 ? (1 - u) / 0.2 : 1)],
+    255,
+  );
+  each(
+    SPR.spark,
+    (u, v) => [255, 255 * Math.min(1, Math.max(0, 1 - Math.abs(v) * 2.6) ** 1.5 * Math.max(0, 1 - Math.abs(u - 0.4) / (u > 0.4 ? 0.6 : 1.4)) * 2)],
+    255,
+  );
+  // ---- solid bits
   each(SPR.splinter, (u, v) => {
-    const w = 0.16 * (1 - Math.abs(u)) + 0.04;
-    return Math.abs(v + Math.sin(u * 5) * 0.05) < w ? [v < 0 ? 255 : 190, 255] : null;
+    const c = Math.sin(u * 4) * 0.05,
+      w = (0.15 + 0.05 * vn(u * 9, 3)) * (1 - Math.abs(u) ** 2.2);
+    return [(v - c < 0 ? 245 : 170) - 50 * vn(u * 3, v * 40), 255 * (1 - sm(w - AA, w + AA, Math.abs(v - c)))];
   });
   const poly = (c, n, r0, r1, sh) => {
     const p = Array.from({ length: n }, (_, i) => {
@@ -147,270 +180,260 @@ export function spriteAtlas() {
       return [Math.cos(a) * r, Math.sin(a) * r];
     });
     each(c, (u, v) => {
-      let ins = false;
+      let ins = false,
+        e = 9;
       for (let i = 0, j = n - 1; i < n; j = i++) {
         const [xi, yi] = p[i],
-          [xj, yj] = p[j];
+          [xj, yj] = p[j],
+          t = Math.max(0, Math.min(1, ((u - xj) * (xi - xj) + (v - yj) * (yi - yj)) / ((xi - xj) ** 2 + (yi - yj) ** 2)));
+        e = Math.min(e, Math.hypot(u - xj - (xi - xj) * t, v - yj - (yi - yj) * t));
         if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) ins = !ins;
       }
-      return ins ? [sh(u, v), 255] : null;
+      return [sh(u, v) - 45 * fbm(u * 6, v * 6), 255 * (ins ? sm(-AA, AA, e) : 1 - sm(-AA, AA, e))];
     });
   };
-  poly(SPR.chip, 5, 0.45, 0.85, (u, v) => (u + v < -0.1 ? 255 : u + v < 0.4 ? 200 : 140));
-  poly(SPR.chip2, 6, 0.5, 0.85, (u, v) => (v < -0.1 ? 255 : 170));
-  poly(SPR.paper, 5, 0.5, 0.95, (u, v) => (u > v ? 255 : 215));
-  poly(SPR.shard, 3, 0.75, 0.98, (u, v) => (u - v > 0.1 ? 255 : 170));
+  poly(SPR.chip, 7, 0.4, 0.85, (u, v) => mix(255, 135, sm(-0.5, 0.6, u + v)));
+  poly(SPR.chip2, 8, 0.45, 0.85, (u, v) => mix(255, 160, sm(-0.4, 0.4, v)));
+  poly(SPR.paper, 6, 0.5, 0.95, (u, v) => mix(215, 255, sm(-0.2, 0.2, u - v)));
+  poly(SPR.shard, 3, 0.75, 0.98, (u, v) => mix(170, 255, sm(-0.1, 0.3, u - v)));
   each(SPR.feather, (u, v) => {
     const c = 0.28 * u * u - 0.1,
-      w = 0.3 * (1 - u * u);
-    return Math.abs(v - c) < w ? [Math.abs(v - c) < 0.05 ? 200 : 255, u > 0.8 ? 120 : 255] : null;
+      w = 0.27 * (1 - u * u) * (0.8 + 0.3 * vn(u * 14, v * 3));
+    return [Math.abs(v - c) < 0.03 ? 200 : 250, 235 * (1 - sm(w - AA * 2, w + AA * 2, Math.abs(v - c)))];
   });
-  each(SPR.leaf, (u, v) => (Math.abs(v) < 0.45 * (1 - u * u) ? [Math.abs(v) < 0.07 ? 170 : 255, 255] : null));
-  each(SPR.drop, (u, v) => {
-    const r = Math.hypot(u, v);
-    return r < 0.62 ? [u + v < -0.35 ? 255 : 200, 255] : null;
+  each(SPR.leaf, (u, v) => {
+    const w = 0.42 * (1 - u * u);
+    return [Math.abs(v) < 0.05 ? 170 : 235 - 40 * vn(u * 6, v * 6), 255 * (1 - sm(w - AA, w + AA, Math.abs(v)))];
   });
-  cloud(SPR.mist, 9, 1.2, 1);
+  each(SPR.drop, (u, v) => [u + v < -0.3 ? 250 : 200, 255 * (1 - sm(0.55, 0.55 + AA * 2, Math.hypot(u, v)))], 200);
+  // blood in the air: torn vapour with droplets in it, denser in the middle
+  {
+    const sp = Array.from({ length: 60 }, () => {
+        const a = R() * 6.283,
+          r = Math.sqrt(R()) * 0.86;
+        return [Math.cos(a) * r, Math.sin(a) * r, 0.012 + R() * R() * 0.045];
+      }),
+      b = blobs(8, 0.4, 0.28, 0.5);
+    each(
+      SPR.mist,
+      (u, v) => {
+        const r = Math.hypot(u, v);
+        let s = 0,
+          h = 0;
+        for (const [x, y, q] of b) {
+          const k = 1 - Math.hypot(u - x, v - y) / q;
+          if (k > 0) s += k;
+        }
+        for (const [x, y, q] of sp) h = Math.max(h, 1 - sm(q * 0.6, q * 1.4 + AA, Math.hypot(u - x, v - y)));
+        const f = fbm(u * 5 + 3, v * 5);
+        return [210 + 40 * f, 255 * Math.min(1, Math.max(s * 0.55 * sm(0.3, 0.75, f) * (1 - sm(0.5, 0.95, r)), h * 0.9 * (1 - sm(0.8, 0.98, r))))];
+      },
+      220,
+    );
+  }
   for (let i = 0; i < 3; i++) {
-    const b = blobs(8, 0.45, 0.25, 0.5);
+    const b = blobs(8, 0.42, 0.28, 0.52),
+      o = R() * 50;
     each(SPR.fire0 + i, (u, v) => {
       let h = 0;
-      for (const [bx, by, br] of b) h = Math.max(h, 1 - Math.hypot(u - bx, v - by) / br);
-      if (h <= 0.03) return null;
-      const l = Math.round(Math.min(1, h * 1.5) * 5) / 5;
-      return [70 + 185 * l, 255 * Math.min(1, h * 4)];
+      for (const [x, y, q] of b) h = Math.max(h, 1 - Math.hypot(u - x + (vn(u * 3 + o, v * 3) - 0.5) * 0.3, v - y) / q);
+      h *= 0.55 + 0.9 * fbm(u * 4 + o, v * 4);
+      return [70 + 185 * Math.min(1, h * 1.6), 255 * Math.min(1, h * 3)];
     });
   }
   each(SPR.soft, (u, v) => {
-    const r = Math.hypot(u, v),
-      a = Math.max(0, 1 - r);
-    return a > 0 ? [255, 255 * a * a * (3 - 2 * a)] : null;
+    const a = Math.max(0, 1 - Math.hypot(u, v));
+    return [255, 255 * a * a * (3 - 2 * a)];
   });
-  each(SPR.hot, (u, v) => {
-    const r = Math.hypot(u, v),
-      a = Math.max(0, 1 - r);
-    return a > 0 ? [255, 255 * Math.min(1, a * a * 2)] : null;
-  });
-  for (let i = 0; i < 4; i++) {
-    const b = blobs(5, 0.22, 0.18, 0.4),
-      far = Array.from({ length: 16 }, () => {
-        const a = R() * 6.283,
-          r = 0.4 + R() * 0.52;
-        return [Math.cos(a) * r, Math.sin(a) * r, 0.03 + R() * 0.09 * (1.2 - r), a];
-      });
-    each(SPR.splat0 + i, (u, v) => {
-      let h = 0;
-      for (const [bx, by, br] of b) h = Math.max(h, 1 - Math.hypot(u - bx, v - by) / br);
-      for (const [bx, by, br] of far) {
-        const q = Math.hypot(u - bx, v - by);
-        if (q < br) h = Math.max(h, 0.6);
-      }
-      const th = Math.atan2(v, u),
-        rr = Math.hypot(u, v);
-      if (rr < 0.3 + 0.32 * Math.abs(Math.sin(th * 3.5 + i)) ** 6) h = Math.max(h, 0.4);
-      return h > 0.05 ? [h > 0.55 ? 255 : 205, 235] : null;
-    });
-  }
-  each(SPR.crater, (u, v, x, y) => {
-    const r = Math.hypot(u, v) + (R() - 0.5) * 0.16;
-    if (r < 0.2) return [18, 255];
-    if (r < 0.42) return [u + v > 0 ? 235 : 110, 255];
-    if (r < 0.62) return [200, dith(x, y) > 0.4 ? 170 : 0];
-    if (r < 0.9 && dith(x, y) > 0.8) return [60, 120];
-    return null;
-  });
-  {
-    const b = blobs(7, 0.3, 0.3, 0.5),
-      cr = Array.from({ length: 9 }, (_, i) => (i / 9) * 6.283 + R() * 0.5);
-    each(SPR.pit, (u, v, x, y) => {
-      let h = 0;
-      for (const [bx, by, br] of b) h = Math.max(h, 1 - Math.hypot(u - bx, v - by) / br);
-      const a = Math.atan2(v, u),
-        r = Math.hypot(u, v),
-        n = R() * 0.12;
-      if (h > 0.5 + n) return [38 + 60 * (1 - h), 255];
-      if (h > 0.26 + n) return [(u + v > 0 ? 150 : 70) + R() * 30, 255];
-      if (h > 0.08 + n) return [u + v > 0 ? 235 : 150, 255];
-      if (r < 0.98)
-        for (const c of cr) {
-          let d = a - c;
-          d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * r;
-          if (d < 0.05 * (1 - r) + 0.018 && r < 0.6 + 0.38 * Math.abs(Math.sin(c * 7))) return [45, 235];
+  each(SPR.hot, (u, v) => [255, 255 * Math.min(1, Math.max(0, 1 - Math.hypot(u, v)) ** 2 * 2)], 255);
+  // ---- holes and marks
+  // broken surface round a hole: pale crushed rim, dark throat, a dusting outside
+  const hole = (c, throat, rim, halo, lo, hi, ha) => {
+    const o = R() * 60;
+    each(
+      c,
+      (u, v) => {
+        const t = Math.atan2(v, u),
+          n = (vn(Math.cos(t) * 2.4 + o, Math.sin(t) * 2.4 + o) - 0.5) * 0.24 + (vn(u * 14 + o, v * 14) - 0.5) * 0.1,
+          r = Math.hypot(u, v) + n;
+        const deep = 1 - sm(throat - 0.05, throat + 0.06, r),
+          lit = mix(lo, hi, sm(-0.45, 0.45, (u + v) / Math.max(0.2, r)));
+        let l = mix(lit - 45 * vn(u * 20, v * 20 + o), 12, deep),
+          a = 1 - sm(rim - 0.05, rim + 0.05, r);
+        if (r > rim - 0.05) {
+          const q = (1 - sm(rim, halo, r)) * ha * (0.5 + vn(u * 9 + o, v * 9));
+          l = mix(l, 225, sm(rim - 0.05, rim + 0.06, r));
+          a = Math.max(a, q);
         }
-      return null;
-    });
-  }
-  each(SPR.bullet, (u, v) => {
-    const r = Math.hypot(u, v) + (R() - 0.5) * 0.12;
-    return r < 0.26 ? [10, 255] : r < 0.46 ? [u + v > 0 ? 210 : 60, 235] : null;
-  });
+        return [l, 255 * a];
+      },
+      210,
+    );
+  };
+  hole(SPR.crater, 0.2, 0.5, 0.95, 120, 240, 0.42);
+  hole(SPR.bullet, 0.24, 0.42, 0.62, 70, 215, 0.25);
+  hole(SPR.pit, 0.42, 0.72, 0.98, 75, 230, 0.4);
   each(SPR.dent, (u, v) => {
-    const r = Math.hypot(u, v);
-    return r < 0.22 ? [20, 255] : r < 0.42 ? [u + v > 0 ? 255 : 70, 255] : r < 0.55 ? [150, 130] : null;
+    const r = Math.hypot(u, v),
+      l = r < 0.24 ? 18 : mix(65, 255, sm(-0.4, 0.4, (u + v) / Math.max(r, 0.1)));
+    return [mix(18, l, sm(0.17, 0.26, r)), 255 * (1 - sm(0.36, 0.44, r)) + 95 * (1 - sm(0.4, 0.62, r)) * sm(0.36, 0.44, r)];
   });
-  each(SPR.scorch, (u, v, x, y) => {
+  each(SPR.scorch, (u, v) => {
     const t = Math.atan2(v, u),
-      r = Math.hypot(u, v) * (1 + 0.16 * Math.sin(t * 7) + 0.1 * Math.sin(t * 13 + 1));
-    const a = Math.max(0, 1 - r);
-    if (a <= 0) return null;
-    const k = Math.min(1, a * 1.5 + (R() - 0.5) * 0.1);
-    return k > 0.06 ? [255, 40 + (175 * Math.round(Math.sqrt(k) * 5)) / 5] : null;
+      r = Math.hypot(u, v) * (1 + 0.32 * (vn(Math.cos(t) * 3 + 5, Math.sin(t) * 3) - 0.5) + 0.2 * (vn(t * 9, 1) - 0.5)),
+      a = Math.max(0, 1 - r);
+    return [255, 235 * Math.min(1, Math.sqrt(a) * 1.15) * (0.6 + 0.55 * fbm(u * 5, v * 5))];
   });
   {
     const seg = [];
-    for (let i = 0; i < 7; i++) {
-      let a = (i / 7) * 6.283 + R(),
+    for (let i = 0; i < 9; i++) {
+      let a = (i / 9) * 6.283 + R() * 0.6,
         x = 0,
         y = 0;
-      for (let k = 0; k < 9; k++) {
-        const nx = x + Math.cos(a) * 0.11,
-          ny = y + Math.sin(a) * 0.11;
-        seg.push([x, y, nx, ny]);
+      for (let k = 0; k < 11; k++) {
+        const nx = x + Math.cos(a) * 0.09,
+          ny = y + Math.sin(a) * 0.09;
+        seg.push([x, y, nx, ny, 1 - k / 12]);
         x = nx;
         y = ny;
-        a += (R() - 0.5) * 0.9;
+        a += (R() - 0.5) * 0.8;
       }
     }
     each(SPR.crack, (u, v) => {
-      for (const [a, b, c, e] of seg) {
-        const t = Math.max(0, Math.min(1, ((u - a) * (c - a) + (v - b) * (e - b)) / 0.0121));
-        if (Math.hypot(u - a - (c - a) * t, v - b - (e - b) * t) < 0.035) return [255, 220];
+      let q = 0;
+      for (const [a, b, c, e, w] of seg) {
+        const t = Math.max(0, Math.min(1, ((u - a) * (c - a) + (v - b) * (e - b)) / 0.0081));
+        q = Math.max(q, (1 - sm(0.008 * w, 0.012 * w + AA, Math.hypot(u - a - (c - a) * t, v - b - (e - b) * t))) * w);
       }
-      return null;
+      return [255, 240 * q];
     });
   }
   each(SPR.full, () => [255, 255]);
-  // ---- blood. Three flat tones: rim, body, one wet glint
-  const DARK = 150,
-    BODY = 205,
-    WET = 255;
+  // ---- blood that has landed. It dries from the rim inwards: a darker edge, an even body, the thick middle a little darker again
+  const wet = h => mix(150, 208, sm(0, 0.16, h)) - 26 * sm(0.45, 0.95, h);
   each(SPR.dash, (u, v) => {
-    const w = 0.5 * Math.max(0, u < 0.45 ? (u + 1) / 1.45 : 1 - ((u - 0.45) / 0.55) ** 2);
-    return Math.abs(v) < w ? [v < -w * 0.35 ? WET : BODY, 255] : null;
+    const w = 0.46 * Math.max(0, u < 0.45 ? ((u + 1) / 1.45) ** 1.3 : 1 - ((u - 0.45) / 0.55) ** 2);
+    return [v < -w * 0.2 ? 235 : 195, 255 * (1 - sm(w - AA, w + AA, Math.abs(v)))];
   });
-  const dabs = (c, L) =>
-    each(c, (u, v) => {
-      let best = null,
-        h = 0;
-      for (const [x, y, rx, ry, rot] of L) {
-        const cs = Math.cos(rot),
-          sn = Math.sin(rot),
-          a = ((u - x) * cs + (v - y) * sn) / rx,
-          b = (-(u - x) * sn + (v - y) * cs) / ry,
-          q = 1 - Math.hypot(a, b);
-        if (q > h) {
-          h = q;
-          best = [q < 0.24 ? DARK : a + b < -0.35 && a + b > -0.95 && rx > 0.16 ? WET : BODY, 240];
-        }
-      }
-      return best;
-    });
-  for (let i = 0; i < 2; i++) {
-    const L = [[0, 0, 0.44 + i * 0.08, 0.4, 0]];
-    for (let k = 0; k < 6 + i * 3; k++) {
-      const a = R() * 6.283,
-        d = 0.55 + R() * 0.36,
-        q = 0.07 + R() * 0.1;
-      L.push([Math.cos(a) * d, Math.sin(a) * d, q, q, 0]);
+  /* L: ellipses [x, y, rx, ry, cos, sin]; near ones flow together, edges wander with the noise */
+  const field = (L, rough, o) => (u, v) => {
+    const n = (vn(u * 6 + o, v * 6) - 0.5) * rough + (vn(u * 17, v * 17 + o) - 0.5) * rough * 0.4;
+    let s = 0,
+      far = 0;
+    for (const [x, y, rx, ry, c, q, solo] of L) {
+      const dx = u - x,
+        dy = v - y;
+      if (dx * dx + dy * dy > (rx + 0.12) ** 2 * 1.5) continue;
+      const k = 1 - Math.hypot((dx * c + dy * q) / rx, (-dx * q + dy * c) / ry) + (solo ? n * 0.4 : n);
+      if (solo) far = Math.max(far, k * rx * 3);
+      else if (k > 0) s += k * k * 1.6;
     }
-    dabs(SPR.drops0 + i, L);
-    const T = [[-0.5, 0, 0.4, 0.3, 0]];
-    for (let k = 0; k < 5; k++) T.push([-0.32 + k * 0.17, 0, 0.26, 0.25 - k * 0.045, 0]);
-    T.push([0.72, i ? 0.08 : -0.05, 0.13, 0.08, 0], [0.9, i ? -0.1 : 0.12, 0.07, 0.06, 0]);
-    if (i) T.push([-0.2, 0.42, 0.18, 0.09, 0.2], [0.2, -0.4, 0.14, 0.07, -0.15]);
-    dabs(SPR.tear0 + i, T);
-  }
-  each(SPR.smear, (u, v, x, y) => {
-    const w = 0.55 - 0.12 * Math.sin(u * 4) - 0.1 * u,
-      lane = Math.sin(v * 13 + 0.6 * Math.sin(u * 3)) * 0.5 + 0.5;
-    if (Math.abs(v) > w || Math.abs(u) > 0.98) return null;
-    const a = (0.95 - 0.5 * Math.abs(u)) * (0.35 + 0.75 * lane) * (1 - (Math.abs(v) / w) ** 3);
-    return a > dith(x, y) * 0.75 ? [a > 0.8 ? BODY : DARK + 20, 225] : null;
-  });
-  each(SPR.boot, (u, v) => {
-    const sole = u > -0.18 ? Math.hypot((u - 0.3) / 0.52, v / 0.36) < 1 : Math.hypot((u + 0.52) / 0.3, v / 0.29) < 1;
-    if (!sole || (u > -0.24 && u < -0.14)) return null;
-    const x = Math.floor((u + 1) * 16);
-    return x % 4 === 0 || (Math.abs(v) < 0.05 && x % 2) ? null : [BODY, 225];
-  });
-  each(SPR.drip, (u, v) => {
-    const t = (u + 1) / 2,
-      w = 0.17 + 0.05 * Math.sin(t * 9) + (t > 0.86 ? 0.14 * Math.sin(((t - 0.86) / 0.14) * 3.14) : 0) + (t < 0.12 ? 0.12 : 0);
-    return Math.abs(v + 0.05 * Math.sin(t * 6)) < w ? [v < -w * 0.3 ? BODY : DARK + 20, 255 - 225 * t] : null;
-  });
-  const big = (c, f) => {
-    for (let y = 0; y < 64; y++)
-      for (let x = 0; x < 64; x++) {
-        const q = f(((x + 0.5) / 64) * 2 - 1, ((y + 0.5) / 64) * 2 - 1, x, y);
-        if (!q) continue;
-        const i = ((192 + y) * W + (c - 64) * 64 + x) * 4;
-        d[i] = d[i + 1] = d[i + 2] = q[0];
-        d[i + 3] = q[1];
-      }
+    return Math.max(Math.sqrt(s) - 0.08, far);
   };
+  const stain = (C0, c, f, al = 246) => {
+    C0(
+      c,
+      (u, v) => {
+        const h = f(u, v),
+          e = Math.max(Math.abs(u), Math.abs(v));
+        return [wet(h) - 14 * vn(u * 9, v * 9), al * sm(0, 0.05 + AA, h) * (1 - sm(0.94, 0.985, e))];
+      },
+      175,
+    );
+  };
+  const rays = (num, r0, r1, z, o = 0, cx = 0) =>
+    Array.from({ length: num }, () => {
+      const a = o ? (R() + R() - 1) * o : R() * 6.283,
+        t = Math.pow(R(), 1.25),
+        l = r0 + t * (r1 - r0),
+        w = z * (1.15 - t * 0.85) * (0.35 + R() * R() * 1.5);
+      return [cx + Math.cos(a) * l, Math.sin(a) * l, w * (1.2 + t * 2.4), w, Math.cos(a), Math.sin(a), 1];
+    });
+  for (let i = 0; i < 4; i++) {
+    const L = blobs(6, 0.2, 0.16, 0.34).map(([x, y, q]) => [x, y, q, q * (0.7 + R() * 0.4), 1, 0]);
+    for (let k = 0; k < 9; k++) {
+      const a = R() * 6.283,
+        m = 0.26 + R() * 0.14;
+      L.push([Math.cos(a) * m, Math.sin(a) * m, 0.12 + R() * 0.1, 0.035 + R() * 0.03, Math.cos(a), Math.sin(a)]);
+    }
+    stain(each, SPR.splat0 + i, field([...L, ...rays(34, 0.42, 0.92, 0.055)], 0.4, i * 13));
+  }
   for (let i = 0; i < 2; i++) {
-    const b = blobs(9, 0.42, 0.34, 0.6).concat([[0, 0, 0.62]]);
+    stain(each, SPR.drops0 + i, field([[0, 0, 0.42 + i * 0.06, 0.4, 1, 0], ...rays(9 + i * 5, 0.52, 0.9, 0.06)], 0.22, 40 + i * 9));
+    const t = [[-0.5, 0, 0.36, 0.28, 1, 0]];
+    for (let k = 0; k < 6; k++) t.push([-0.34 + k * 0.16, (R() - 0.5) * 0.04, 0.24, 0.23 - k * 0.036, 1, 0]);
+    t.push([0.74, i ? 0.07 : -0.05, 0.13, 0.055, 1, 0, 1], [0.9, i ? -0.1 : 0.1, 0.06, 0.035, 1, 0, 1]);
+    stain(each, SPR.tear0 + i, field([...t, ...rays(8, 0.5, 1.3, 0.035, 0.5, -0.5)], 0.2, 70 + i * 9));
+  }
+  each(
+    SPR.smear,
+    (u, v) => {
+      const w = 0.6 - 0.1 * Math.sin(u * 3) - 0.08 * u,
+        lane = vn(u * 1.1 + 4, v * 11) * 0.7 + vn(u * 2.3, v * 26) * 0.4,
+        a = (1 - 0.45 * Math.abs(u)) * sm(0.22, 0.75, lane) * (1 - sm(0.55, 1, Math.abs(v) / w)) * (1 - sm(0.9, 0.99, Math.abs(u)));
+      return [165 + 40 * lane, 225 * a];
+    },
+    180,
+  );
+  each(
+    SPR.boot,
+    (u, v) => {
+      const f = u > -0.18 ? 1 - Math.hypot((u - 0.3) / 0.52, v / 0.34) : 1 - Math.hypot((u + 0.52) / 0.3, v / 0.27),
+        gap = sm(0.02, 0.05, Math.abs(u + 0.19)),
+        bar = sm(0.25, 0.45, Math.abs((((u + 1) * 7) % 1) - 0.5) + 0.05),
+        m = sm(0.03, 0.06, Math.abs(v + 0.08 * Math.sin(u * 20)));
+      return [185, 235 * sm(0, 0.06, f) * gap * bar * m * (0.35 + 0.8 * fbm(u * 6, v * 6))];
+    },
+    185,
+  );
+  each(
+    SPR.drip,
+    (u, v) => {
+      const t = (u + 1) / 2,
+        w = 0.13 + 0.035 * Math.sin(t * 9) + (t > 0.86 ? 0.13 * Math.sin(((t - 0.86) / 0.14) * 3.14) : 0) + (t < 0.12 ? 0.12 : 0),
+        e = Math.abs(v + 0.05 * Math.sin(t * 6)) / w;
+      return e < 1 ? [mix(205, 150, sm(0.6, 1, e)), (255 - 225 * t) * (1 - sm(0.8, 1, e) * 0.25)] : null;
+    },
+    160,
+  );
+  // alpha here is the order in which the pool spreads
+  for (let i = 0; i < 2; i++) {
+    const b = blobs(9, 0.4, 0.34, 0.6).concat([[0, 0, 0.62]]),
+      o = i * 21;
     big(SPR.pool0 + i, (u, v) => {
       let h = 0;
       for (const [x, y, q] of b) h = Math.max(h, 1 - Math.hypot(u - x, v - y) / q);
-      if (Math.max(Math.abs(u), Math.abs(v)) > 0.97 || h <= 0.03) return null;
-      const glint = Math.abs(u * 0.7 + v + 0.32 + 0.1 * Math.sin(u * 7)) < 0.045 && h > 0.25;
-      return [glint ? WET : BODY - 25, 25 + 230 * Math.min(1, h * 1.25)];
+      h += (fbm(u * 2.6 + o, v * 2.6) - 0.5) * 0.22 - 0.04;
+      if (Math.max(Math.abs(u), Math.abs(v)) > 0.96 || h <= 0.02) return null;
+      return [mix(170, 188, vn(u * 3 + o, v * 3)), 20 + 235 * Math.min(1, h * 1.3)];
     });
   }
-  const spots = (c, L) =>
-    big(c, (u, v) => {
-      let h = 0,
-        s = 0;
-      for (const [x, y, rx, ry, cs, sn] of L) {
-        const dx = u - x,
-          dy = v - y;
-        if (Math.abs(dx) > rx || Math.abs(dy) > rx) continue;
-        const q = 1 - Math.hypot((dx * cs + dy * sn) / rx, (-dx * sn + dy * cs) / ry);
-        if (q > h) {
-          h = q;
-          s = rx;
-        }
-      }
-      return h > 0.02 ? [h < 0.2 && s > 0.09 ? DARK : h > 0.45 && h < 0.62 && s > 0.14 && u + v < 0.1 ? WET : BODY, 240] : null;
-    });
-  const fan = [
-      [-0.62, 0, 0.26, 0.2, 1, 0],
-      [-0.45, 0.08, 0.24, 0.16, 1, 0],
-      [-0.4, -0.12, 0.22, 0.13, 1, 0],
+  const core = [
+      [-0.62, 0, 0.24, 0.17, 1, 0],
+      [-0.46, 0.07, 0.24, 0.13, 1, 0.1],
+      [-0.42, -0.1, 0.24, 0.11, 1, -0.12],
     ],
-    rad = [
-      [0, 0, 0.34, 0.3, 1, 0],
-      [0.12, 0.1, 0.26, 0.26, 1, 0],
-      [-0.13, 0.06, 0.24, 0.27, 1, 0],
+    mid = [
+      [0, 0, 0.27, 0.24, 1, 0],
+      [0.1, 0.08, 0.2, 0.2, 1, 0],
+      [-0.11, 0.05, 0.19, 0.21, 1, 0],
     ];
-  for (let k = 0; k < 64; k++) {
-    const t = Math.sqrt(R()),
-      a = (R() + R() - 1) * 0.62,
-      l = 0.12 + t * 1.5,
-      z = 0.022 + 0.085 * (1 - t) * R() + (R() < 0.12 ? 0.05 : 0);
-    fan.push([-0.72 + Math.cos(a) * l, Math.sin(a) * l, z * (1.7 + t * 1.6), z, Math.cos(a), Math.sin(a)]);
-    const b = R() * 6.283,
-      m = 0.3 + R() * 0.62,
-      y = 0.02 + 0.075 * (1 - m) + (R() < 0.12 ? 0.04 : 0);
-    rad.push([Math.cos(b) * m, Math.sin(b) * m, y * (1.5 + m), y, Math.cos(b), Math.sin(b)]);
-  }
   for (let k = 0; k < 9; k++) {
-    const b = (k / 9) * 6.283 + R() * 0.5,
-      m = 0.34 + R() * 0.16;
-    rad.push([Math.cos(b) * m, Math.sin(b) * m, 0.2, 0.045, Math.cos(b), Math.sin(b)]);
+    const a = R() * 6.283,
+      m = 0.22 + R() * 0.16;
+    mid.push([Math.cos(a) * m, Math.sin(a) * m, 0.12 + R() * 0.14, 0.018 + R() * 0.03, Math.cos(a), Math.sin(a)]);
+    const g = (R() - 0.5) * 0.9;
+    core.push([-0.72 + Math.cos(g) * 0.45, Math.sin(g) * 0.45, 0.2 + R() * 0.2, 0.024 + R() * 0.02, Math.cos(g), Math.sin(g)]);
   }
-  spots(SPR.fan, fan);
-  spots(SPR.burst, rad);
-  each(SPR.blob, (u, v) => {
-    const r = Math.hypot(u, v);
-    return r < 1 ? [255, 255 * (1 - r) ** 0.8] : null;
-  });
+  stain(big, SPR.fan, field([...core, ...rays(90, 0.3, 1.66, 0.05, 0.62, -0.72)], 0.3, 11));
+  stain(big, SPR.burst, field([...mid, ...rays(110, 0.36, 0.95, 0.042)], 0.32, 29));
+  each(SPR.blob, (u, v) => [255, 255 * Math.max(0, 1 - Math.hypot(u, v)) ** 0.8], 255);
   const t = new THREE.DataTexture(d, W, W, THREE.RGBAFormat);
   t.colorSpace = THREE.NoColorSpace;
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
 }

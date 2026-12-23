@@ -227,7 +227,7 @@ export function extra(c, dt) {
 /** after the gun has its hands: the free one works */
 export function hands(c) {
   const X = c.x;
-  if (!X || X.work < 0.05 || (c.state !== 'up' && c.state !== 'kneel')) return;
+  if (G.acts || !X || X.work < 0.05 || (c.state !== 'up' && c.state !== 'kneel')) return;
   const p = c.target,
     yaw = c.root.yaw,
     fx = Math.sin(yaw),

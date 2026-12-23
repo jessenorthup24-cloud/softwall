@@ -132,6 +132,7 @@ export const humans = {
     c.hold.post(H);
     c.out.copy(c.pose);
     op.rig.read(c.out);
+    G.hands?.give(op, op.spec, true);
     return c;
   },
   free(op) {
@@ -150,7 +151,8 @@ export const humans = {
   equip(op, spec, now = false) {
     const c = op.human;
     if (!c || !c.alive) return;
-    c.hold.equip(gunFor(op, spec), now);
+    if (G.hands) G.hands.give(op, spec, now);
+    else c.hold.equip(gunFor(op, spec), now);
   },
   // ---------------------------------------------------------------- bullets
   raycast(o, d, max = 100, opt = {}) {
@@ -438,6 +440,8 @@ function intent(op, c, dt, now, ticks = 1) {
   d.over = over;
   d.air = over || (op.grounded === false && (op.pos.y > f + 0.07 || op.pos.y < f - 0.3));
   d.y = op.pos.y;
+  d.limpR = op.limp > G.time ? 0.5 : 0;
+  if (G.tps) return void G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
     pit = P || !op.brain ? op.pitch || 0 : (op.aimP ?? 0),
     cp = Math.cos(pit),
@@ -587,7 +591,7 @@ export function gunDouble(id, parent) {
     return null;
   }
   const M = new D.arsenal.model.GunModel(data);
-  relight(M);
+  if (!M.sw) relight(M);
   parent.add(M.object);
   const m = { slide: 0, charge: 0, pump: 0, lever: 0, boltR: 0, crane: 0, eject: 0, barrels: 0, toplever: 0, cover: 0, hammer: 0, cyl: 0, cylT: 0 },
     fake = { m, gun: def, rl: null, cyc: -1, since: 9, L: null };
@@ -606,6 +610,7 @@ export function gunDouble(id, parent) {
   };
 }
 G_.kick = (op, k) => {
+  if (G.hands) return G.hands.shot(op);
   const h = op.human?.hold;
   if (!h?.gun) return;
   h.since = 0;
