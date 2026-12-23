@@ -14,7 +14,15 @@ let spots = new Map(), // room id -> [spot]
   gates = [], // doorways, windows and stair heads: everything a man can come through
   byRoom = new Map(),
   work = null;
-export const survey = { get ready() { return !work && spots.size > 0; }, spots, get gates() { return gates; } };
+export const survey = {
+  get ready() {
+    return !work && spots.size > 0;
+  },
+  spots,
+  get gates() {
+    return gates;
+  },
+};
 const key = r => (typeof r === 'string' ? r : r?.id);
 export const gatesOf = id => byRoom.get(id) || [];
 export const eyeAt = (g, out) => out.set(g.center.x, g.floor + (g.kind === 'window' ? Math.max(1.15, g.y + 0.45) : 1.25), g.center.z);
@@ -26,7 +34,20 @@ function buildGates() {
     for (const r of g.rooms) if (r) (byRoom.get(r) || byRoom.set(r, []).get(r)).push(g);
   };
   for (const o of nav.openings)
-    if (o.panel.kind === 'wall') put({ id: o.id, o, kind: o.kind, center: o.center, floor: o.panel.O[1], y: o.y, normal: o.normal, w: o.w, rooms: o.rooms, sides: o.sides, outside: o.outside });
+    if (o.panel.kind === 'wall')
+      put({
+        id: o.id,
+        o,
+        kind: o.kind,
+        center: o.center,
+        floor: o.panel.O[1],
+        y: o.y,
+        normal: o.normal,
+        w: o.w,
+        rooms: o.rooms,
+        sides: o.sides,
+        outside: o.outside,
+      });
   for (const s of G.world.layout.stairs || [])
     for (const top of [true, false]) {
       const e = top ? s.to : s.from,
@@ -107,7 +128,13 @@ export function pickPost(g, rooms, o = {}) {
     for (const s of spots.get(key(r)) || []) {
       const v = s.sees.get(g.id);
       if (!v || s.door || v.d < (o.min ?? 2.4) || v.d > (o.max ?? 9.5)) continue;
-      let sc = 2.4 * Math.sin(Math.min(1.45, v.off)) + Math.min(v.d, 6) * 0.22 + (s.edge ? 0.8 : 0) + (v.low ? 0.9 : 0) + rnd() * 1.5 - (s.used > G.time - 40 ? 1.2 : 0);
+      let sc =
+        2.4 * Math.sin(Math.min(1.45, v.off)) +
+        Math.min(v.d, 6) * 0.22 +
+        (s.edge ? 0.8 : 0) +
+        (v.low ? 0.9 : 0) +
+        rnd() * 1.5 -
+        (s.used > G.time - 40 ? 1.2 : 0);
       for (const id of s.sees.keys()) if (id !== g.id) sc -= id.startsWith('win_') ? 0.35 : 0.5; // every other way in is a way to be shot
       if (o.cross) {
         const w = Math.abs(wrapAngle(v.y - o.cross.y));
@@ -207,7 +234,9 @@ export function defence(P, bots, site) {
     else if (role === 'far' && g2) second = p = pickPost(g2, [roomOf(g2)], opt);
     else if (role === 'farcross' && g2) p = pickPost(g2, [roomOf(g2)], { ...opt, cross: second });
     else if ((role === 'stairs' || role === 'forward') && hub) {
-      const gs = gatesOf(role === 'stairs' ? hub : near[(rnd() * near.length) | 0]).filter(g => g.rooms.filter(r => S.has(r)).length === 0 && !used.has(g));
+      const gs = gatesOf(role === 'stairs' ? hub : near[(rnd() * near.length) | 0]).filter(
+        g => g.rooms.filter(r => S.has(r)).length === 0 && !used.has(g),
+      );
       gs.sort((x, y) => (y.kind === 'stairs') * 2 - (x.kind === 'stairs') * 2 + rnd() - 0.5);
       if (gs[0]) {
         used.add(gs[0]);
@@ -234,10 +263,18 @@ export function repost(P, o, site, why) {
   for (const [q, p] of P.posts || []) if (q !== o && p && standing(q)) taken.push(p.pos);
   const inSite = gates.filter(g => g.rooms.some(r => S.includes(r)) && !(g.kind === 'window' && g.floor > 1)),
     load = g => [...(P.posts?.values() || [])].filter(p => p && p.g === g).length,
-    L = inSite.map(g => ({ g, s: (g.kind === 'window' ? 0.3 : 1) - load(g) * 0.8 + (g === cur?.g ? 0.5 : 0) + rnd() * 0.7 })).sort((x, y) => y.s - x.s);
+    L = inSite
+      .map(g => ({ g, s: (g.kind === 'window' ? 0.3 : 1) - load(g) * 0.8 + (g === cur?.g ? 0.5 : 0) + rnd() * 0.7 }))
+      .sort((x, y) => y.s - x.s);
   for (const { g } of L.slice(0, 4)) {
     const rs = g.rooms.filter(r => S.includes(r)),
-      p = pickPost(g, rs, { taken, avoid: why === 'known' ? o.pos : null, from: o.pos, team: o.team, cross: [...(P.posts?.values() || [])].find(p => p && p.g === g) });
+      p = pickPost(g, rs, {
+        taken,
+        avoid: why === 'known' ? o.pos : null,
+        from: o.pos,
+        team: o.team,
+        cross: [...(P.posts?.values() || [])].find(p => p && p.g === g),
+      });
     if (p) {
       p.spot.used = G.time;
       const n = { ...p, role: 'anchor', until: 1e9 };
@@ -251,7 +288,17 @@ export function repost(P, o, site, why) {
 export function overlook(at, o = {}) {
   const e = new V(at.x, at.y + 0.5, at.z),
     r0 = nav.room(at)?.id,
-    rooms = r0 ? [r0, ...new Set(gatesOf(r0).filter(g => g.kind !== 'window').flatMap(g => g.rooms).filter(r => r && r !== r0 && !nav.roomById(r)?.outdoor))] : [];
+    rooms = r0
+      ? [
+          r0,
+          ...new Set(
+            gatesOf(r0)
+              .filter(g => g.kind !== 'window')
+              .flatMap(g => g.rooms)
+              .filter(r => r && r !== r0 && !nav.roomById(r)?.outdoor),
+          ),
+        ]
+      : [];
   let best = null,
     bs = -1e9;
   for (const r of rooms)

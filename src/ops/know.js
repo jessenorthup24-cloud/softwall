@@ -78,7 +78,9 @@ export function where(p) {
   return (/stairs|steps|drive/.test(n) || ON.test(n) ? 'on the ' : 'in the ') + n;
 }
 export function landmark(p, max = 1.9) {
-  marks ||= (G.world.layout.props || []).filter(q => MARK[q.type]).map(q => ({ t: MARK[q.type], p: new V(...q.pos), r: nav.room(new V(...q.pos))?.id }));
+  marks ||= (G.world.layout.props || [])
+    .filter(q => MARK[q.type])
+    .map(q => ({ t: MARK[q.type], p: new V(...q.pos), r: nav.room(new V(...q.pos))?.id }));
   let b = '',
     bd = max;
   const id = nav.room(p)?.id;
@@ -141,7 +143,8 @@ export function known(B, maxAge = 12) {
 }
 export function count(B, p, rad, maxAge = 6) {
   let n = 0;
-  for (const k of B.mem.values()) if (standing(k.op) && G.time - k.t < maxAge && Math.abs(k.pos.y - p.y) < 2 && k.pos.distanceTo(p) < rad + k.err * 0.5) n++;
+  for (const k of B.mem.values())
+    if (standing(k.op) && G.time - k.t < maxAge && Math.abs(k.pos.y - p.y) < 2 && k.pos.distanceTo(p) < rad + k.err * 0.5) n++;
   return n;
 }
 // ---------------------------------------------------------------- radio
@@ -200,7 +203,9 @@ export function tell(q, board, mates, from) {
   r.pos.copy(q.pos);
   r.vel.copy(q.vel);
   Object.assign(r, { t: q.t, seenT: q.seenT, conf: q.conf, src: q.src, by: from, err: q.err });
-  for (const m of mates) if (m.brain?.mem && m !== from && m.team === from.team && standing(m)) learn(m.brain, q.op, q.pos, { t: q.t, err: q.err + 0.6, conf: q.conf * 0.9, src: 'call', by: from });
+  for (const m of mates)
+    if (m.brain?.mem && m !== from && m.team === from.team && standing(m))
+      learn(m.brain, q.op, q.pos, { t: q.t, err: q.err + 0.6, conf: q.conf * 0.9, src: 'call', by: from });
 }
 // ---------------------------------------------------------------- changes in the house. A hole is a new line of sight for both sides; people only know it once they have seen or heard it made
 export const holes = []; // { pos, t, big }
