@@ -550,9 +550,11 @@ function mark(i, x0, y0, x1, y1) {
   }
 }
 // ------------------------------------------------------------------ the live match, put aside while a replay uses the house
-export function save() {
+// exact = called right after a full tick: the known state and the drawn one are the same bytes
+export function save(exact) {
   const s = { atlas: atlas.data.slice(), banks: {}, dyn: dyn.a.slice() };
   for (const b of banks) if (!b.special && b.live) s.banks[b.name] = b.live().slice();
+  s.known = exact ? null : shadow.slice();
   s.shadow = banks.map(b => b.S.slice());
   s.clean = banks.map(b => !!b.gate && b.gate() === b.ver);
   s.body = [bodyD.slice(), bodyS.slice()];
@@ -591,7 +593,7 @@ export function save() {
 }
 export function restore(s) {
   atlas.data.set(s.atlas);
-  shadow.set(s.atlas);
+  shadow.set(s.known || s.atlas);
   clearDirty();
   atlas.tex.needsUpdate = true;
   banks.forEach((b, i) => {
@@ -915,7 +917,12 @@ export function compare(s) {
   out.atlas = cnt(atlas.data, s.atlas);
   out.atlasSize = atlas.data.length;
   out.parts = cnt(parts.alive, s.alive);
-  out.dyn = cnt(dyn.a, s.dyn);
+  out.dyn = 0;
+  for (let q = 0; q < dyn.cap; q++) {
+    const a = dyn.a.subarray(q * QF, q * QF + QF),
+      b = s.dyn.subarray(q * QF, q * QF + QF);
+    if (a[1] !== -500 || b[1] !== -500) out.dyn += cnt(a, b); // rows not in use may hold leftovers
+  }
   out.particles = cnt(fx.rec.P, s.fx.P);
   let hp = 0,
     exact = 0,
@@ -935,7 +942,7 @@ export function compare(s) {
   });
   Object.assign(out, { timber: hp, timberExact: exact, panels: dmg, cells: blk, steel, decals: 0 });
   for (const b of banks) if (s.banks[b.name]) out[b.name] = cnt(b.live(), s.banks[b.name]);
-  out.shadow = cnt(shadow, s.atlas);
+  out.shadow = cnt(shadow, s.known || s.atlas);
   out.scars = Math.abs(R.scars.length - s.scars.length);
   out.glass = opens.reduce((n, o, k) => n + (o.barr?.on !== s.opens[k][0] ? 1 : 0) + (o.glass?.broken !== s.opens[k][1] ? 1 : 0), 0);
   return out;

@@ -41,7 +41,7 @@ export class Stage {
     this.first = -1;
     this.quiet = false;
     this.keep();
-    this.saved = W.save();
+    this.saved = W.save(live);
     this.view = new W.WorldView(rec.log, live);
     this.cast = new Cast(rec, side || G.match.side);
     this.ei = 0;
@@ -128,6 +128,8 @@ export class Stage {
       o.instanceMatrix.array.set(a);
       o.instanceMatrix.needsUpdate = true;
     }
+    fx.update(0); // particles as they were, not the ones from the replay
+    G.world.rec.draw(c.position); // index lists for the camera we came from, so the very next frame is right
     G.shadow.last = -9;
     G.shadow.dirty = true;
   }

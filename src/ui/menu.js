@@ -536,7 +536,7 @@ S.matchend = {
       const w = $('div', 'wrs', r);
       $('b', '', w).textContent = 'Watch replay';
       for (const q of rs) {
-        const b = btn(w, 'Round ' + q.round, () => G.replay.watch(q), 'sm ' + (q.result?.winner === 'us' ? 'won' : 'lost'), 'play');
+        const b = btn(w, 'Round ' + q.round, () => G.replay.watch(q), 'sm ' + (q.result?.winner === 'us' ? 'won' : 'lost'));
         b.setAttribute('aria-label', 'Watch replay of round ' + q.round);
       }
       if (G.replay.dropped) $('span', '', w).textContent = 'Earlier rounds were cleared to save memory';

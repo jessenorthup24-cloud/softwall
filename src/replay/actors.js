@@ -10,7 +10,8 @@ import { unpackQ } from './stream.js';
 const V = THREE.Vector3,
   Q = THREE.Quaternion,
   CH = 256;
-const ONE = new V(1, 1, 1),
+const SEE = [4, 2, 0, 7, 10, 13, 16], // head, chest, hips, hands, feet
+  ONE = new V(1, 1, 1),
   ID = new THREE.Matrix4(),
   QI = new Q(),
   M = new THREE.Matrix4(),
@@ -219,6 +220,9 @@ export class Cast {
       n2 = Math.min(r.n - 1, n + 1);
     M.multiplyMatrices(cam.projectionMatrix, M.copy(cam.matrixWorld).invert());
     fr.setFromProjectionMatrix(M);
+    this.fr = (this.fr || 0) + 1;
+    const jump = !this.eye || this.eye.distanceToSquared(cam.position) > 0.36;
+    if (jump) (this.eye ||= new V()).copy(cam.position);
     let bn = 0,
       tn = 0,
       mn = 0,
@@ -235,21 +239,30 @@ export class Cast {
         B = r.blocks[(g / CH) | 0] || zero;
       a.pose(A, (f % CH) * FS, B, (g % CH) * FS, k);
       sph.center.copy(a.P[0]);
-      const vis = i === first || fr.intersectsSphere(sph);
+      const vis = i === first || fr.intersectsSphere(sph),
+        mark = a.alive && i !== first && (this.rims === true || this.rims === i);
+      // who is fully in the open needs no shape, who is fully hidden needs nothing but the shape
+      if (vis && ((this.fr + i) % 5 === 0 || a.sight === undefined || jump)) {
+        let c = 0;
+        if (i === first || cam.position.distanceToSquared(a.P[0]) < 9) c = 1;
+        else for (const n of SEE) if (G.world.los(cam.position, a.P[n])) c++;
+        a.sight = c;
+      }
+      const near = vis && (a.sight > 0 || (!mark && a.sight === undefined));
       a.root.visible = true;
-      a.body.visible = vis;
-      a.ghost.visible = vis && a.alive && i !== first && (this.rims === true || this.rims === i);
-      a.edge.visible = a.ghost.visible && !this.plain;
+      a.body.visible = near;
+      a.ghost.visible = vis && mark && a.sight < SEE.length;
+      a.edge.visible = near && mark && !this.plain;
       a.ghost.material.uniforms.a.value = a.downed ? 0.6 : 1;
       if (vis) a.write(i === first);
       a.guns.forEach((o, j) => {
-        o.visible = vis && j === a.gi;
+        o.visible = near && j === a.gi;
         if (o.visible) {
           o.position.copy(a.gunP);
           o.quaternion.copy(a.gunQ);
         }
       });
-      if (!vis || !x) return;
+      if (!near || !x) return;
       if (bn < 12 && i !== first) {
         const rag = a.fl & FL.rag,
           c = rag ? a.P[0] : a.pos,

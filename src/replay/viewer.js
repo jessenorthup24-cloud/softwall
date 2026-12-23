@@ -317,8 +317,8 @@ export class Viewer {
     click();
     this.pick(order[k]);
   }
-  toggle(on = !this.playing) {
-    if (on && this.s.t >= this.s.end - 0.05) this.go(this.s.start + Math.max(0, (this.rec.actionT || 0) - 1));
+  toggle(on = !this.playing, here) {
+    if (on && !here && this.s.t >= this.s.end - 0.05) this.go(this.s.start + Math.max(0, (this.rec.actionT || 0) - 1));
     this.playing = on;
     setIcon(this.pp.firstChild, on ? 'pause' : 'play');
     this.pp.setAttribute('aria-label', on ? 'Pause' : 'Play');
@@ -339,7 +339,7 @@ export class Viewer {
       const e = this.rec.ev.find(q => q.t === to && (q.k === 'kill' || q.k === 'down'));
       if (e && this.mode !== 'free') this.pick(e.by >= 0 ? e.by : e.i);
       this.go(to - lead);
-      this.toggle(true);
+      this.toggle(true, true);
     } else if (d > 0) this.go(this.s.end);
     else this.go(this.s.start);
   }
