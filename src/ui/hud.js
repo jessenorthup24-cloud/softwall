@@ -430,7 +430,10 @@ function onPhase(e) {
   }
   coach.onPhase(e);
 }
+const HM = { hit: 0, arm: 1, head: 2, down: 3, kill: 4 };
 function hitmark(k, head, amount = 30) {
+  if (G.time - (E.hm._k ?? -9) < 0.06 && HM[k] < HM[E.hm._s]) return; // one shot can report twice: the stronger answer stays
+  E.hm._s = k;
   E.hm._k = G.time;
   const e = E.hm,
     kill = k === 'kill',
@@ -444,9 +447,9 @@ function hitmark(k, head, amount = 30) {
       { opacity: 1, transform: `scale(${s.toFixed(2)})`, offset: 0.62 },
       { opacity: 0, transform: `scale(${(s * (kill ? 1.25 : 1.04)).toFixed(2)})` },
     ],
-    { duration: kill ? 420 : 200, easing: 'cubic-bezier(.1,.9,.2,1)' },
+    { duration: { hit: 230, arm: 260, head: 320, down: 440, kill: 460 }[k] }, // snaps in, holds, then goes
   );
-  if (kill || head) {
+  if (kill || head || k === 'down') {
     E.hmr.className = 'hmr ' + k;
     anim(
       E.hmr,
@@ -608,6 +611,7 @@ function ping(sx, sy) {
 export const hud = {
   track,
   banner,
+  hitmark,
   ping,
   found,
   toast(t, kind = 'info') {

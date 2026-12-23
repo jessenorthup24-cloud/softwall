@@ -13,3 +13,19 @@
 .gyp.fail .gyt>span{color:var(--paper)}
 .gya{display:flex;gap:.6rem;flex:none}
 .gya:empty{display:none}
+/* being hit */
+.bsc{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.bsc .edge{position:absolute;inset:0;opacity:0}
+.bsc i{position:absolute;opacity:0;background-size:100% 100%;image-rendering:pixelated;will-change:transform,opacity}
+.ov.hurt{background:radial-gradient(ellipse at center,transparent 58%,rgba(150,16,8,.5) 120%)}
+.dron .bsc,.end .bsc{display:none}
+/* hit marker: thin and white, notched and blue on plate, orange with a ring on the head, yellow with a chevron for down, red for a kill */
+.hm{filter:drop-shadow(0 0 1px rgba(16,12,8,.95)) drop-shadow(0 0 1px rgba(16,12,8,.6))}
+.hm i{width:1.05rem;height:3px;margin-top:-1.5px;box-shadow:none;clip-path:polygon(0 50%,22% 0,100% 0,100% 100%,22% 100%)}
+.hm.arm{display:block;visibility:visible} /* .arm is also the plate read-out, which hides itself */
+.hm.arm i{background:linear-gradient(90deg,#9ad8ff 0 42%,transparent 42% 60%,#9ad8ff 60%);height:4px;margin-top:-2px;width:1.2rem;clip-path:none}
+.hm.head i{height:4px;margin-top:-2px;width:1.3rem}
+.hm.down i{background:#ffcf3d;height:4px;margin-top:-2px;width:1.3rem}
+.hm.down::after{content:'';position:absolute;left:-.8rem;top:2.1rem;width:1.6rem;height:1.1rem;background:#ffcf3d;clip-path:polygon(0 0,50% 62%,100% 0,100% 38%,50% 100%,0 38%)}
+.hm.kill i{height:5px;margin-top:-2.5px;width:1.55rem}
+.hmr.down{border-color:#ffcf3d}

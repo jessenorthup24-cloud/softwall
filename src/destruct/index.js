@@ -2048,7 +2048,7 @@ export const world = {
                     : 0.8;
       KDIR.copy(dir);
       leakFrom(k, h.point.x, h.point.y, h.point.z, h.normal.x, h.normal.y, h.normal.z);
-      if (!hurtPart(k, dmg * (0.6 + E * 0.4), KDIR, 2.2)) fx.decal(sf === 'metal' ? 'metal' : 'wood', h.point, h.normal, 0.026 * (0.7 + cal * 0.3));
+      if (!hurtPart(k, dmg * (0.6 + E * 0.4), KDIR, 2.2)) fx.decal(sf === 'metal' || sf === 'glass' ? sf : 'wood', h.point, h.normal, (sf === 'glass' ? 0.1 : 0.026) * (0.7 + cal * 0.3));
       const loss = Math.min(0.9, 0.03 + th * dens);
       return ret(E - loss < 0.06, loss, th + 0.012);
     }

@@ -1,6 +1,7 @@
 import { G, clamp } from '../core/ctx.js';
 import { settings, saveSettings, M, px, py, el, buzz } from './settings.js';
 import { icon, setIcon } from './icons.js';
+import '../fx/screen.js';
 import { gyro, startGyro, stopGyro, takeGyro, gateGyro, resumeGyro } from './gyro.js';
 /* Two-thumb touch, mouse + keyboard and gamepad, all feeding G.input. One layer receives every touch and routes it by pointer id:
    nearest button wins, then the left 42% is the floating stick, the rest is look. Right-hand buttons can be dragged to look while held. */

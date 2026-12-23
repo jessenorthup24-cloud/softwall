@@ -763,6 +763,16 @@ S.settings = {
           'Now running ' + ({ low: 'low', med: 'medium', high: 'high' }[G.q?.tier] || ''),
           setQuality,
         );
+        choice(
+          'Blood',
+          'blood',
+          [
+            ['full', 'Full'],
+            ['reduced', 'Reduced'],
+            ['off', 'Off'],
+          ],
+          'Off shows dust and sparks where shots land',
+        );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
         sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed');

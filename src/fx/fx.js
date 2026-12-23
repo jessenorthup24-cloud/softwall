@@ -532,35 +532,59 @@ const glow = (p, spr, s0, s1, life, col, a = 1, rot = rnd() * 6.28) => {
   g_.rot = rot;
   add(p.x, p.y, p.z, 0, 0, 0, life, s0, s1, spr, col[0], col[1], col[2], a, g_);
 };
+// the kick of the strike: a tight, fast jet off the surface that is over in a blink, before the slow dust
+function jetOff(p, m, col, s, a = 0.8) {
+  d_.drag = 9;
+  for (let i = cnt(2.2); i > 0; i--) {
+    const v = cone(m, 0.16, 5.5 * (0.5 + rnd() * 0.7)),
+      k = 0.95 + rnd() * 0.15;
+    d_.rot = rnd() * 6.28;
+    d_.vr = 0;
+    add(p.x, p.y, p.z, v.x, v.y, v.z, 0.16 + rnd() * 0.12, 0.025 * s, (0.07 + rnd() * 0.06) * s, S.puff0 + ((rnd() * 4) | 0), col[0] * k, col[1] * k, col[2] * k, a, d_);
+  }
+  d_.drag = 3.4;
+}
 const KINDS = {
   drywall(p, m, s) {
+    jetOff(p, m, [0.97, 0.94, 0.88], s);
     dust(p, m, 3.4, [0.93, 0.9, 0.84], 0.26 * s, 2.2, 0.62);
     bits(p, m, 3, S.paper, [0.95, 0.92, 0.86], 0.014 * s, 2.4, 4, 1.4);
     bits(p, m, 3, S.chip2, [0.86, 0.84, 0.8], 0.011 * s, 3);
   },
   wood(p, m, s) {
-    dust(p, m, 1.8, [0.66, 0.5, 0.33], 0.17 * s, 1.5, 0.4, 0.7);
-    bits(p, m, 6, S.splinter, [0.86, 0.62, 0.36], 0.032 * s, 3.4, 9, 1.4, 0.6);
+    jetOff(p, m, [0.8, 0.6, 0.38], s * 0.9);
+    dust(p, m, 2.2, [0.7, 0.53, 0.35], 0.19 * s, 1.5, 0.45, 0.7);
+    bits(p, m, 7, S.splinter, [0.9, 0.66, 0.38], 0.036 * s, 3.8, 9, 1.5, 0.55);
+    bits(p, m, 4, S.chip2, [0.72, 0.5, 0.28], 0.01 * s, 3);
   },
   brick(p, m, s) {
-    dust(p, m, 3.4, [0.74, 0.4, 0.26], 0.26 * s, 1.9, 0.6, 1.0);
-    bits(p, m, 5, S.chip, [0.72, 0.34, 0.2], 0.017 * s, 3.6);
+    jetOff(p, m, [0.86, 0.48, 0.32], s);
+    dust(p, m, 3.6, [0.76, 0.42, 0.28], 0.28 * s, 1.9, 0.62, 1.0);
+    bits(p, m, 7, S.chip, [0.72, 0.34, 0.2], 0.017 * s, 3.6);
     bits(p, m, 2, S.chip2, [0.8, 0.72, 0.62], 0.012 * s, 3);
     if (rnd() < 0.5) sparks(p, m, 1.5, 4, [4, 2.4, 1], 0.2);
   },
   concrete(p, m, s) {
+    jetOff(p, m, [0.74, 0.71, 0.66], s);
     dust(p, m, 3, [0.66, 0.63, 0.58], 0.24 * s, 1.8, 0.55);
-    bits(p, m, 4, S.chip, [0.62, 0.6, 0.56], 0.014 * s, 3.4);
+    bits(p, m, 6, S.chip, [0.62, 0.6, 0.56], 0.014 * s, 3.4);
     if (rnd() < 0.6) sparks(p, m, 2, 5, [4, 2.6, 1.2], 0.2);
   },
   tile(p, m, s) {
-    dust(p, m, 2.4, [0.8, 0.76, 0.7], 0.2 * s, 1.8, 0.5);
-    bits(p, m, 6, S.shard, [0.86, 0.84, 0.8], 0.018 * s, 3.6);
+    jetOff(p, m, [0.95, 0.93, 0.88], s);
+    dust(p, m, 3, [0.88, 0.85, 0.8], 0.22 * s, 1.8, 0.6);
+    bits(p, m, 9, S.shard, [0.98, 0.96, 0.92], 0.023 * s, 3.8, 9, 1.8, 0.8);
+    bits(p, m, 4, S.chip2, [0.8, 0.77, 0.72], 0.011 * s, 3);
   },
   metal(p, m, s) {
     glow(p, S.star, 0.13 * s, 0.05, 0.06, [6, 4.2, 2.4]);
-    sparks(p, m, 9 * s, 7);
-    dust(p, m, 0.8, [0.5, 0.5, 0.5], 0.12, 1, 0.3, 0.5);
+    sparks(p, m, 11 * s, 7);
+    sparks(p, m, 3 * s, 3, [4, 1.7, 0.5], 0.9, 0.7); // slow embers that bounce
+    casts.copy(p).addScaledVector(m, 0.008);
+    glow(casts, S.mote, 0.026 * s, 0.014, 0.55, [5, 1.7, 0.35]); // the hole stays hot for a moment
+    d_.grav = -0.35;
+    dust(p, m, 1.4, [0.46, 0.46, 0.48], 0.15, 0.7, 0.35, 1);
+    d_.grav = 0.25;
     G.lights.flash(p, [2.4, 1.5, 0.7], 1.6, 0.05, 0.4);
   },
   spark(p, m, s) {
@@ -593,16 +617,19 @@ const KINDS = {
     q_.curl = 0;
   },
   dirt(p, m, s) {
+    jetOff(p, m, [0.38, 0.28, 0.18], s * 1.5, 0.9);
     dust(p, m, 3, [0.4, 0.3, 0.2], 0.24 * s, 2, 0.6);
-    bits(p, m, 6, S.chip2, [0.32, 0.24, 0.16], 0.016 * s, 3.6);
+    bits(p, m, 8, S.chip2, [0.32, 0.24, 0.16], 0.016 * s, 3.6);
   },
   grass(p, m, s) {
+    jetOff(p, m, [0.34, 0.26, 0.16], s * 1.4, 0.9);
     dust(p, m, 1.6, [0.4, 0.32, 0.2], 0.2 * s, 1.7, 0.5);
     bits(p, m, 3, S.chip2, [0.3, 0.23, 0.15], 0.015 * s, 3.4);
     bits(p, m, 4, S.leaf, [0.35, 0.46, 0.18], 0.02 * s, 2.8, 5);
   },
   plastic(p, m, s) {
-    bits(p, m, 6, S.chip, [0.75, 0.75, 0.75], 0.016 * s, 3.4);
+    jetOff(p, m, [0.8, 0.8, 0.8], s * 0.7, 0.6);
+    bits(p, m, 7, S.chip, [0.75, 0.75, 0.75], 0.018 * s, 3.4);
     dust(p, m, 1, [0.7, 0.7, 0.7], 0.14 * s, 1.2, 0.35, 0.6);
   },
   paper(p, m, s) {
