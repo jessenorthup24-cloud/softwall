@@ -281,7 +281,7 @@ def _(r):
     d, i, u, v = rows(ny, nx, lambda k: 0.5 * (k % 2) + 0.03 * np.sin(k * 7.3), 0.010, round_=0.003)
     d = d + wob * 0.0008
     a = r.normal(0, 1, (nx * ny, 4)).astype(np.float32)
-    P = [hexc(c) for c in ('#8f4f3a', '#9c5a41', '#7d4233', '#a5664b', '#6c3a30')]
+    P = [hexc(c) for c in ('#85513f', '#906049', '#744538', '#996b54', '#643d34')]
     pick = np.stack(P)[r.choice(5, nx * ny, p=[0.32, 0.28, 0.2, 0.12, 0.08])]
     face = noise(r, 20, 460, 0.75)
     pits = smooth(1.5, 2.6, noise(r, 60, 420, 0.4))

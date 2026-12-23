@@ -499,7 +499,7 @@ export function makePartMesh(vb, texArray) {
     vertBody:
       'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }',
     fragHead: 'varying vec2 vPm;',
-    fragAlbedo: `if(vLayer>${(LAYERS.spray - 0.5).toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } emis+=vPm.x; ao*=vPm.y;`,
+    fragAlbedo: `if(vLayer>${(LAYERS.spray - 0.5).toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
   });
   const m = (partMesh.mesh = new THREE.Mesh(g, partMesh.mat));
   m.frustumCulled = false;

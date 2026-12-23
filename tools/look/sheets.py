@@ -383,13 +383,14 @@ def rim(p, cx, cy, R, spokes, tyre='#1b1c1d'):
 P['wheel'] = (lambda p: rim(p, 16, 16, 15.7, 5), '#1b1c1d')
 
 
-@pic('bikewheel', bg='#3f4346')
+@pic('bikewheel', bg='#000000')
 def _(p):
     d = np.hypot(p.x - 14, p.y - 14)
     A = np.arctan2(p.y - 14, p.x - 14)
     p.put(13.6 - d, '#1b1c1d', 6)
     p.put(12.3 - d, '#8d9194', 3)
-    p.put(11.5 - d, '#3f4346', -4)
+    p.c = np.where((d < 11.5)[..., None], 0, p.c)
+    p.c = np.where((d > 13.7)[..., None], 0, p.c)
     s = np.abs(((A / (2 * np.pi) * 24) % 1) - 0.5) * 2 * np.pi * d / 24
     p.put(np.minimum(11.6 - d, 0.10 - (np.pi * d / 24 - s)), '#a9adaf', ao=0.1)
     p.put(1.4 - d, '#8d9194', 5)
