@@ -14,6 +14,6 @@
 .hc.big b{font-size:1.4rem;left:.9rem;bottom:.7rem}
 .hc.big u{height:.45rem}
 .hc.big::before{width:.45rem}
-/* the squad's radio lines sit under the pictures */
-.hcon .radio{top:calc(var(--hcb) + .6rem)}
+/* the squad's radio lines sit under the pictures, right of the Drone button */
+.hcon .radio{top:calc(var(--hcb) + .6rem);margin-left:7.4rem}
 .end .hcams,.dron .hcams{display:none}

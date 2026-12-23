@@ -92,7 +92,7 @@ const wanted = () =>
   !G.paused &&
   !G.menu?.blocking;
 const colorOf = (o, i) => {
-  const c = o?.orders?.color;
+  const c = G.plan?.colorOf?.(o) || o?.orders?.color; // his marker colour on the whiteboard
   return typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c || COLORS[i];
 };
 function build() {
