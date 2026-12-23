@@ -1833,7 +1833,20 @@ export class Brain {
       // through the site: the corners first that nobody can see from the door
       const rooms = siteRooms(),
         S = this.squad,
-        done = (S.cleared ||= new Set());
+        done = (S.cleared ||= new Set()),
+        bud = live().filter(m => m !== o && m.team === o.team && standing(m) && m.brain && Math.abs(m.pos.y - o.pos.y) < 1.5).sort((x, y) => x.pos.distanceTo(o.pos) - y.pos.distanceTo(o.pos))[0];
+      // in pairs: nobody goes round a corner with his partner two rooms away
+      if (bud && M.time > 40 && hyp(bud.pos, o.pos) > 4.5 && hyp(bud.pos, o.pos) < 14 && (s.alone = (s.alone || 0) + dt) < 7) {
+        if (o.id > bud.id) {
+          this.move(bud.pos, W, { danger: 0.6, loose: 1.2 });
+          this.careful = true;
+        } else {
+          this.stop();
+          this.wantC = 1;
+          this.sweep();
+        }
+        return;
+      }
       if (!s.p || this.arrived || (s.p && hyp(o.pos, s.p) < 3 && G.world.los(o.eye, a.copy(s.p).setY(s.p.y + 0.9)) && (s.see = (s.see || 0) + dt) > 0.35)) {
         if (s.p && s.wait === undefined) {
           s.wait = this.arrived ? R(0.5, 1.4) : 0.1;
@@ -1852,7 +1865,7 @@ export class Brain {
         for (const id of rooms)
           for (const q of survey.spots.get(id) || []) {
             if (done.has(q) || !q.edge) continue;
-            const v = q.pos.distanceTo(o.pos) + (id === here ? 0 : 3) + (live().some(m => m !== o && m.brain?.goal?.s?.q === q) ? 9 : 0) - (G.world.los(o.eye, a.copy(q.pos).setY(q.pos.y + 0.9)) ? 0 : 1.5);
+            const v = q.pos.distanceTo(o.pos) + (id === here ? 0 : 3) + (live().some(m => m !== o && m.brain?.goal?.s?.q === q) ? 9 : 0) + (bud ? Math.max(0, q.pos.distanceTo(bud.pos) - 3) * 0.8 : 0) - (G.world.los(o.eye, a.copy(q.pos).setY(q.pos.y + 0.9)) ? 0 : 1.5);
             if (v < bs && v > 1.2) {
               bs = v;
               s.q = q;
