@@ -1,0 +1,540 @@
+// Every operator is a Deadweight human: this is the bridge. It owns the physics clock, tells each body what its operator wants, decides how much
+// simulation a man gets, and hands back what happened to him. G.humans.
+import * as THREE from 'three';
+import { G, clamp, damp, wrapAngle } from '../core/ctx.js';
+import { litMaterial } from '../core/materials.js';
+import { LAYER_CAST_DYN } from '../core/shadow.js';
+import { G as D, on, emit } from '../dw/core/ctx.js';
+import { TIERS } from '../dw/core/quality.js';
+import { initSim } from '../dw/core/setup.js';
+import { Character } from '../dw/core/character.js';
+import { S } from '../dw/core/pose.js';
+import { attachAnim } from '../dw/motion/index.js';
+import { attachBody } from '../dw/physics/ragdoll.js';
+import { attachHold } from '../dw/weapons/index.js';
+import { loadBody, makeView } from '../dw/body/index.js';
+import * as house from './house.js';
+import { litSkin } from './skin.js';
+import { HumanRig, G_ } from './rig.js';
+import { castPose, ZONE } from './hits.js';
+import { dress } from './dress.js';
+import { fallcam } from './fallcam.js';
+const V = THREE.Vector3,
+  PI = Math.PI,
+  H = 1 / 60,
+  headless = typeof document === 'undefined';
+const GUNS = {
+  ar: ['m4', 'ar'],
+  ak: ['ak', 'akm'],
+  br: ['br'],
+  bullpup: ['bull'],
+  smg: ['smg'],
+  pdw: ['pdw'],
+  lmg: ['lmg'],
+  pump: ['pump', 'field'],
+  breakaction: ['sxs', 'coach'],
+  lever: ['lever'],
+  sniper: ['bolt'],
+  amr: ['amr'],
+  pistol: ['duty', 'tac'],
+  revolver: ['rev', 'snub'],
+};
+const a = new V(),
+  b = new V(),
+  hitOut = { t: 0, s: null, n: [0, 0, 0], surface: '' },
+  R = { op: null, zone: '', joint: '', region: '', side: null, surface: '', dist: 0, point: new V(), normal: new V() };
+let acc = 0,
+  ready = false,
+  blood = null;
+const tier = () => (G.q?.tier === 'low' ? 'low' : G.q?.tier === 'high' ? 'high' : 'mid');
+// how many besides the player may have full muscles just for being close
+const NEAR = { low: 0, mid: 2, high: 4 },
+  DIST = { low: 0, mid: 5, high: 8 };
+
+export const humans = {
+  D,
+  list: D.chars,
+  timing: { sim: 0, step: 0, view: 0, n: 0, full: 0 },
+  get ready() {
+    return ready;
+  },
+  async init() {
+    D.q = { ...TIERS[tier()] };
+    D.q.lod = 0;
+    D.scene = G.scene;
+    D.camera = G.camera;
+    D.renderer = G.renderer;
+    D.skin = litSkin;
+    D.floor = (x, z, y, ref) => {
+      const f = G.world.floorAt(x, z, y);
+      return Number.isFinite(f) && f > ref - 3.4 ? f : ref;
+    };
+    await initSim();
+    if (!headless) await loadBody();
+    house.init();
+    for (const n of ['shot', 'hit', 'impact', 'mech', 'reload', 'thud', 'foot', 'state', 'dead', 'drop', 'casing', 'eject', 'empty', 'pickup'])
+      on(n, e => G.emit('dw:' + n, Object.assign({}, e, { op: (e?.char || e)?.op })));
+    G.on('quality', () => {
+      if (!D.world) return;
+      const t = TIERS[tier()];
+      Object.assign(D.q, { name: t.name, substeps: t.substeps });
+      D.world.substeps = t.substeps === 1 ? 1 : 2;
+    });
+    ready = true;
+  },
+  // ---------------------------------------------------------------- coming and going
+  spawn(op) {
+    const yaw = op.yaw + PI,
+      c = new Character({ player: op.isPlayer, x: op.pos.x, y: op.pos.y, z: op.pos.z, yaw, seed: op.id * 7 + 3 });
+    c.op = op;
+    c.dress = dress(op);
+    c.parent = op.root;
+    c.target.p[0] += op.pos.x;
+    c.drive = {
+      x: op.pos.x,
+      z: op.pos.z,
+      dx: 0,
+      dz: 0,
+      vx: 0,
+      vz: 0,
+      px: op.pos.x,
+      pz: op.pos.z,
+      kx: 0,
+      kz: 0,
+      limpL: 0,
+      limpR: 0,
+      push(x, z) {
+        this.kx += x;
+        this.kz += z;
+      },
+    };
+    c.hot = 0;
+    c.acts = null;
+    attachAnim(c);
+    attachBody(c);
+    attachHold(c, gunFor(op, op.spec));
+    c.body.immortal = true;
+    c.body.setLight(true);
+    D.chars.push(c);
+    op.human = c;
+    if (!headless) {
+      makeView(c);
+      op.body = c.view.object;
+      op.body.layers.enable(LAYER_CAST_DYN);
+      op.body.visible = false;
+    }
+    intent(op, c, H, true);
+    c.anim.update(H);
+    c.hold.pre(H);
+    c.pose.copy(c.target);
+    c.prev.copy(c.target);
+    c.hold.post(H);
+    c.out.copy(c.pose);
+    op.rig.read(c.out);
+    return c;
+  },
+  free(op) {
+    const c = op.human;
+    if (!c) return;
+    op.human = null;
+    const i = D.chars.indexOf(c);
+    if (i >= 0) D.chars.splice(i, 1);
+    c.dispose();
+  },
+  clear() {
+    for (const o of G.ops.list) this.free(o);
+    for (const d of [...(D.arsenal?.dropped || [])]) d.remove();
+    acc = 0;
+  },
+  equip(op, spec, now = false) {
+    const c = op.human;
+    if (!c || !c.alive) return;
+    c.hold.equip(gunFor(op, spec), now);
+  },
+  // ---------------------------------------------------------------- bullets
+  raycast(o, d, max = 100, opt = {}) {
+    let best = max,
+      hit = null;
+    for (const c of D.chars) {
+      const op = c.op;
+      if (op === opt.ignore || (!op.alive && !opt.dead)) continue;
+      const p = c.pose.wp,
+        x = (p[0] + p[S.J.chest * 3]) / 2 - o.x,
+        y = (p[1] + p[S.J.chest * 3 + 1]) / 2 - 0.15 - o.y,
+        z = (p[2] + p[S.J.chest * 3 + 2]) / 2 - o.z,
+        t = x * d.x + y * d.y + z * d.z;
+      if (x * x + y * y + z * z - t * t > 1.56 || t < -1.25 || t - 1.25 > best) continue;
+      if (!castPose(c.pose, o.x, o.y, o.z, d.x, d.y, d.z, best, hitOut)) continue;
+      best = hitOut.t;
+      hit = op;
+      const s = hitOut.s;
+      R.joint = s.joint;
+      R.region = s.region;
+      R.side = s.side;
+      R.zone = ZONE[s.region];
+      R.surface = hitOut.surface;
+      R.normal.set(hitOut.n[0], hitOut.n[1], hitOut.n[2]);
+    }
+    if (!hit) return null;
+    R.op = hit;
+    R.dist = best;
+    R.point.copy(o).addScaledVector(d, best);
+    return R;
+  },
+  // ---------------------------------------------------------------- what a hit does to the body. h: the damage record, amt: what it took
+  hit(op, h, amt) {
+    const c = op.human;
+    if (!c || !c.body) return;
+    this.wake(c, 3.5);
+    if (h.blast) return blast(c, h, amt);
+    const st = h.stats || {},
+      dir = h.dir && h.dir.lengthSq() > 1e-6 ? [h.dir.x, h.dir.y, h.dir.z] : [0, 0, 0],
+      region = h.region || { head: 'head', torso: 'torso', arm: 'arm', leg: 'leg' }[h.zone] || 'torso';
+    if (h.fall) return void c.body.buckle(null, 1.4, { pitch: 0.4 });
+    c.body.hit({
+      point: h.point ? [h.point.x, h.point.y, h.point.z] : null,
+      dir,
+      impulse: h.impulse ?? clamp(1.4 + (st.damage || amt) * 0.11, 2, 8),
+      damage: clamp(amt / 100, 0.02, 0.6),
+      joint: h.joint,
+      region: region === 'head' ? 'torso' : region, // life and death are Softwall's business
+      head: h.zone === 'head',
+      side: h.side || (region === 'arm' || region === 'leg' ? (Math.random() < 0.5 ? 'L' : 'R') : null),
+      surface: h.surface || 'flesh',
+    });
+  },
+  kill(op, h) {
+    const c = op.human;
+    if (!c) return;
+    this.wake(c, 99);
+    c.body.immortal = false;
+    c.body.vitals.hp = 0;
+    if (h.blast) blast(c, h, 90);
+    else if (h.dir && h.dir.lengthSq() > 1e-6 && !h.bled) {
+      const k = clamp((h.stats?.damage || 34) * (h.stats?.pellets > 1 ? 4 : 1) * 0.35, 10, 34);
+      c.body.push([h.dir.x, h.dir.y, h.dir.z], k);
+    }
+    c.body.kill(null, h.zone === 'head' && !h.blast ? 'head' : h.bled ? 'bleed' : 'torso');
+  },
+  /** a body at rest: something under or beside it is gone */
+  rouse(op) {
+    const c = op.human;
+    if (!c || c.body.light) return;
+    if (c.asleep) c.asleep = false;
+    around(c);
+    c.body.wake();
+  },
+  toss(op, dir, k) {
+    this.rouse(op);
+    const c = op.human;
+    if (!c) return;
+    const g = k * 14;
+    for (const [i, w] of [
+      [0, 0.35],
+      [2, 0.45],
+      [3, 0.05],
+      [13, 0.15],
+    ])
+      c.body.h.impulseAt(i, dir.x * g * w, dir.y * g * w, dir.z * g * w, ...c.body.h.x.subarray(i * 3, i * 3 + 3));
+  },
+  shove(op, dir, J) {
+    const c = op.human;
+    if (!c) return;
+    this.wake(c, 3);
+    c.body.shove([dir.x, dir.y, dir.z], J);
+  },
+  /** full muscles for a while */
+  wake(c, sec = 2.5) {
+    c.hot = Math.max(c.hot, D.time + sec);
+    if (c.body.light) {
+      c.body.setLight(false);
+      first(c);
+    }
+  },
+  // ---------------------------------------------------------------- the frame
+  update(dt) {
+    if (!ready || !G.ops.list.length) return;
+    fallcam();
+    const t0 = performance.now();
+    acc += dt;
+    let n = Math.floor(acc / H + 1e-6);
+    if (n > 5) {
+      acc -= (n - 5) * H;
+      n = 5;
+    }
+    acc -= n * H;
+    if (acc < 0) acc = 0;
+    for (const c of D.chars) intent(c.op, c, dt, false, n);
+    levels();
+    let any = false,
+      full = 0;
+    for (const c of D.chars)
+      if (!c.body.light && !c.asleep) {
+        any = true;
+        full++;
+      }
+    for (let i = 0; i < n; i++) {
+      D.time += H;
+      D.tick++;
+      for (const c of D.chars) {
+        if (c.asleep) continue;
+        if (c.body.light) {
+          c.prev.copy(c.pose);
+          if (c.skip && (D.tick + c.id) % c.skip) continue; // far or unseen: fewer, longer ticks
+          const h = H * (c.skip || 1);
+          c.anim.update(h);
+          c.body.shape(h);
+          c.hold.pre(h);
+          c.body.lightPre(h);
+        } else {
+          if ((D.tick + c.id) % 6 === 0) around(c);
+          c.pre(H);
+        }
+      }
+      const s0 = performance.now();
+      if (any || loose()) D.world.step(H);
+      this.timing.step += performance.now() - s0;
+      for (const c of D.chars) {
+        if (c.asleep) continue;
+        if (c.body.light) {
+          if (c.skip && (D.tick + c.id) % c.skip) continue;
+          c.body.lightPost(H);
+          c.hold.post(H);
+        } else {
+          c.post(H);
+          settle(c);
+        }
+      }
+      D.arsenal.tick(H);
+      house.tick(H);
+      D.world.dyn.length;
+    }
+    const t1 = performance.now();
+    this.draw(acc / H, dt);
+    const T = this.timing,
+      t2 = performance.now();
+    T.sim += t1 - t0;
+    T.view += t2 - t1;
+    T.full += full;
+    T.n++;
+  },
+  /** bring one body up to date outside the usual round (helmet cams, replays). nohead: seen from his own brow */
+  show(op, nohead = false) {
+    const c = op.human;
+    if (!c?.view) return;
+    c.view.update(c.out, 0);
+    if (nohead)
+      for (const n of ['head', 'neck']) {
+        const m = c.view.bones[S.J[n]].matrixWorld;
+        m.makeScale(0.001, 0.001, 0.001).setPosition(op.rig.P[3].x, op.rig.P[3].y - 0.08, op.rig.P[3].z);
+      }
+  },
+  draw(al, dt) {
+    for (const c of D.chars) {
+      const op = c.op;
+      if (c.asleep && c.drawn) continue;
+      const vis = op.isPlayer ? G.player.view !== 'drone' || true : op.visible;
+      if (op.body) op.body.visible = vis;
+      const o = c.out;
+      if (vis || !c.body.light || D.tick % 4 === c.id % 4) {
+        o.copy(c.prev);
+        o.blend(c.pose, al);
+        o.fk();
+        c.hold.render(al, dt, o);
+        if (vis) c.view?.update(o, dt);
+        op.rig.read(o);
+        if (c.asleep) c.drawn = true;
+      }
+      const m = c.hold.model;
+      if (m) {
+        if (!m.sw) relight(m);
+        op.gun = m.object;
+        m.object.visible = vis;
+      } else op.gun = null;
+      if (c.hold.gun) {
+        const z = c.hold.gun.m.muzzle;
+        op.gunW
+          .set(z[0] * -1, z[1], -z[2])
+          .applyQuaternion(op.rig.gunQ)
+          .add(op.rig.gunPos);
+      }
+    }
+    for (const d of D.arsenal.dropped) if (d.model && !d.model.sw) relight(d.model);
+    D.world.render(al);
+  },
+};
+// ---------------------------------------------------------------- what the operator wants, in the body's words
+function intent(op, c, dt, now, ticks = 1) {
+  const I = c.intent,
+    d = c.drive,
+    r = c.root,
+    P = op.isPlayer ? G.player : null;
+  if (!op.alive) return;
+  let mx = op.pos.x - d.px,
+    mz = op.pos.z - d.pz;
+  if (mx * mx + mz * mz > 1.6 || now) {
+    // put somewhere else
+    r.x = d.x = op.pos.x;
+    r.z = d.z = op.pos.z;
+    r.y = op.pos.y;
+    r.yaw = I.yaw = op.yaw + PI;
+    c.anim.warp();
+    c.warped = true;
+    mx = mz = 0;
+    d.vx = d.vz = 0;
+    if (!c.body.light) c.body.fresh = true;
+  }
+  d.px = d.x = op.pos.x;
+  d.pz = d.z = op.pos.z;
+  const n = Math.max(1, ticks);
+  d.dx = ticks ? mx / n + (d.rx || 0) / n : 0;
+  d.dz = ticks ? mz / n + (d.rz || 0) / n : 0;
+  d.rx = ticks ? 0 : (d.rx || 0) + mx; // frames without a tick hand their way on
+  d.rz = ticks ? 0 : (d.rz || 0) + mz;
+  if (dt > 0) {
+    d.vx = damp(d.vx, mx / dt, 22, dt);
+    d.vz = damp(d.vz, mz / dt, 22, dt);
+  }
+  const v = Math.hypot(d.vx, d.vz);
+  I.mx = v > 0.12 ? d.vx : 0;
+  I.mz = v > 0.12 ? d.vz : 0;
+  I.yaw = wrapAngle(op.yaw + PI);
+  I.crouch = op.crouch > 0.5;
+  const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
+    pit = P || !op.brain ? op.pitch || 0 : (op.aimP ?? 0),
+    cp = Math.cos(pit),
+    e = op.eye;
+  I.aim[0] = e.x - Math.sin(yaw) * cp * 12;
+  I.aim[1] = e.y + Math.sin(pit) * 12;
+  I.aim[2] = e.z - Math.cos(yaw) * cp * 12;
+  if (P) {
+    I.sprint = !!P.sprint;
+    I.ready = !P.sprint && !P.safe && !P.busy;
+    I.aiming = P.ads > 0.4;
+  } else {
+    I.sprint = !!op.sprint && v > 2.6;
+    I.ready = op.aimUp > 0.5 && !I.sprint && !op.job;
+    I.aiming = I.ready && op.ads > 0.5;
+    const ly = op.lookY || 0;
+    if (Math.abs(ly) > 0.05 || op.lookP) {
+      const L = (I.look ||= [0, 0, 0]),
+        w = op.yaw + ly;
+      L[0] = e.x - Math.sin(w) * 5;
+      L[1] = e.y + Math.sin(op.lookP || 0) * 5;
+      L[2] = e.z - Math.cos(w) * 5;
+    } else I.look = null;
+  }
+  d.limpR = op.limp > G.time ? 0.5 : 0;
+}
+// where the feet stand and what is around: the house has to exist before the body leans on it
+function around(c) {
+  const h = c.body.h;
+  house.need(h.o[0], h.o[1], h.o[2], c.state === 'up' ? 0.75 : 1.35);
+  if (c.state === 'dead' && c.op.fallen !== true) c.op.fallen = true;
+}
+function first(c) {
+  const p = c.pose.wp;
+  house.need(p[0], p[1], p[2], 1.35);
+}
+const loose = () => {
+  for (const g of D.arsenal.dropped) {
+    const b = g.handle?.body;
+    if (b && b.IsActive()) {
+      if (D.tick % 8 === 0) house.need(g.pos[0], g.pos[1], g.pos[2], 0.6);
+      return true;
+    }
+  }
+  return false;
+};
+// a dead man who has come to rest is furniture
+function settle(c) {
+  if (c.state !== 'dead' || c.body.dying) return;
+  if (c.body.h.R[0].body.IsActive()) return;
+  c.asleep = true;
+  c.drawn = false;
+  c.prev.copy(c.pose);
+}
+function levels() {
+  const T = tier(),
+    cam = G.camera?.position;
+  let left = NEAR[T];
+  const L = D.chars;
+  for (const c of L) {
+    const op = c.op;
+    c.dist = cam ? cam.distanceTo(op.pos) : 99;
+    c.want = op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive;
+  }
+  if (left) {
+    const near = L.filter(c => !c.want && c.op.visible && c.dist < DIST[T]).sort((p, q) => p.dist - q.dist);
+    for (const c of near.slice(0, left)) c.want = true;
+  }
+  for (const c of L) {
+    if (c.want && c.body.light) {
+      c.body.setLight(false);
+      first(c);
+      c.back = D.time + 0.8;
+    } else if (!c.want && !c.body.light && D.time > (c.back || 0) && c.state === 'up' && calm(c)) c.body.setLight(true);
+    c.skip = c.body.light ? (c.op.visible ? (c.dist > 22 || (T === 'low' && c.dist > 12) ? 2 : 0) : 3) : 0;
+  }
+}
+const calm = c => {
+  const t = c.target.wp,
+    o = c.body.h.o;
+  return Math.hypot(t[0] - o[0], t[1] - o[1], t[2] - o[2]) < 0.05 && !c.body.knee && !c.body.dips.length && !c.body.flinch.length;
+};
+function blast(c, h, amt) {
+  const p = h.point || h.from,
+    o = c.body.h.o,
+    d = h.dir && h.dir.lengthSq() > 1e-6 ? a.copy(h.dir) : p ? a.set(o[0] - p.x, o[1] - p.y + 0.4, o[2] - p.z) : a.set(0, 1, 0);
+  d.y = Math.max(d.y, 0.25);
+  d.normalize();
+  c.body.shove([d.x, d.y, d.z], clamp(amt * 3.6, 60, 420));
+}
+// ---------------------------------------------------------------- guns in hand
+function gunFor(op, spec) {
+  const L = GUNS[spec?.family] || ['ar'];
+  return L[(op.id || 0) % L.length];
+}
+const GV = `attribute vec3 aux; uniform mat4 parts[7]; varying vec2 vAux;`,
+  GB = `mat4 pm = parts[int(aux.z + .5)]; vAux = aux.xy; transformed = (pm * vec4(position, 1.)).xyz; objNormal = mat3(pm) * normal;`,
+  GF = `varying vec2 vAux;`;
+// the weapon models come with a standard material; the house has no lamps for that. GUNPLAY may bring its own and set `sw`
+function relight(M) {
+  M.sw = true;
+  const f = (m, glass) => {
+    if (!m) return;
+    m.material.dispose();
+    m.material = litMaterial({
+      map: M.data.tex,
+      gloss: 0.3,
+      transparent: glass,
+      depthWrite: !glass,
+      side: glass ? THREE.DoubleSide : THREE.FrontSide,
+      uniforms: { parts: M.U },
+      vertHead: GV,
+      vertBody: GB,
+      fragHead: GF,
+      fragAlbedo: 'gloss = clamp(.85 - vAux.x*.7, 0., 1.); emis += vAux.y*1.6;',
+    });
+    m.userData.shadowMat = null;
+    m.frustumCulled = false;
+  };
+  f(M.mesh, false);
+  f(M.glass, true);
+  M.mat = M.mesh.material;
+}
+G_.kick = (op, k) => {
+  const h = op.human?.hold;
+  if (!h?.gun) return;
+  h.since = 0;
+  h.punch();
+  void k;
+};
+export async function initHumans() {
+  G.humans = humans;
+  await humans.init();
+}
+export { HumanRig };
+void b;
+void blood;
+void emit;

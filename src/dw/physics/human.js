@@ -326,6 +326,7 @@ export class Human {
     // bounded guides to the world (solved implicitly by Jolt, so they never jitter): how balance is applied
     this.guides = ['hips', 'chest', 'footL', 'footR'].map(n => this._guide(this.recs[n]));
     for (const r of this.R) r.body.SetAllowSleeping(false);
+    this.on = true;
   }
   _guide(rec) {
     const W = this.W,
@@ -422,6 +423,15 @@ export class Human {
       H[M + 17] += ay * m;
       H[M + 18] += az * m;
     }
+  }
+  /** in or out of the simulation. Out: nothing collides, nothing is solved, nothing costs */
+  active(on) {
+    if (this.on === on) return;
+    this.on = on;
+    const { bi, Jolt: J } = this.W;
+    for (const r of this.R) on ? bi.AddBody(r.body.GetID(), J.EActivation_Activate) : bi.RemoveBody(r.body.GetID());
+    for (const j of this.jt) j?.c.SetEnabled(on);
+    for (const g of this.guides) g.c.SetEnabled(on);
   }
   /** snap everything onto a pose (spawn only) */
   place(pose, vx = 0, vz = 0) {
@@ -710,6 +720,7 @@ export class Human {
   }
   dispose() {
     const W = this.W;
+    this.active(true);
     W.dropAll(this.c);
     for (const g of this.guides) {
       W.sys.RemoveConstraint(g.c);
