@@ -92,6 +92,7 @@ export const player = {
     this.stepOff = 0;
     vaulting = null;
     deadT = 0;
+    this.skipFall = false;
     spect = null;
     kick.p = kick.y = kick.tp = kick.ty = 0;
     height = STAND;
@@ -304,7 +305,7 @@ export const player = {
     deadT += dt;
     const I = G.input;
     const floor = G.world.floorAt?.(this.pos.x, this.pos.z, this.pos.y + 0.5) ?? 0;
-    if (deadT < 2.2) {
+    if (deadT < 2.2 && !this.skipFall) {
       const k = Math.min(1, deadT / 0.5),
         y = lerp(this.deathEye.y, (isFinite(floor) ? floor : 0) + 0.28, k * k);
       tmp.copy(this.deathEye);

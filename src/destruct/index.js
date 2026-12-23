@@ -3412,6 +3412,29 @@ export const world = {
   dropPart,
   breakPart,
 };
+// what the replay (src/replay) needs to show another moment of the round: the drawn state, not the simulation
+world.rec = {
+  get dyn() {
+    return dyn;
+  },
+  get frame() {
+    return frame;
+  },
+  steels,
+  scars,
+  slots,
+  steelSlots,
+  dirty(walls, timber, props) {
+    if (walls) idxDirty = castDirty = true;
+    if (walls || timber) frameDirty = true;
+    if (props) partMesh.dirty = partMesh.sdirty = true;
+  },
+  draw(cam) {
+    updatePanelIndex(cam);
+    updatePartMesh(cam);
+    updateFrame();
+  },
+};
 export async function initDestruct(house) {
   const h = house || {};
   if (!h.layout) throw new Error('initDestruct: no layout');

@@ -1,0 +1,105 @@
+// The last seconds through the eyes of whoever fired. The match waits underneath and carries on where it stopped.
+import * as THREE from 'three';
+import { G, clamp } from '../core/ctx.js';
+import { el } from '../ui/settings.js';
+import { icon } from '../ui/icons.js';
+import { Stage } from './stage.js';
+const V = THREE.Vector3,
+  BEFORE = 5,
+  AFTER = 0.55;
+export class KillCam {
+  constructor(root, rec, k, final) {
+    this.k = k;
+    this.rec = rec;
+    this.s = new Stage(rec);
+    this.from = Math.max(this.s.start, k.t - BEFORE);
+    this.to = Math.min(this.s.end, k.t + AFTER);
+    this.s.sound = true;
+    const foe = rec.ops[k.by],
+      vic = rec.ops[k.i];
+    this.boom = k.blast || k.gadget ? rec.ev.findLast(e => e.k === 'boom' && Math.abs(e.t - k.t) < 0.25) : null;
+    this.s.cast.rims = k.i;
+    this.s.cast.plain = true; // he only saw a shape at most: no outline, just where you were behind cover
+    if (this.boom || k.by < 0 || k.by === k.i) this.spot(this.boom?.pos || k.pos);
+    // thrown things: first the throw, then the blast
+    const thrown = /frag|impact|gl|c4/.test(k.gadget || '');
+    this.cut = this.cam ? (thrown && k.by >= 0 && k.by !== k.i ? k.t - 1.5 : -1) : 1e9;
+    this.s.seek(this.from);
+    this.t0 = performance.now();
+    // ---- overlay
+    root.className = 'kc';
+    root.innerHTML = '';
+    el('i', 'bar t', root);
+    el('i', 'bar b', root);
+    const b = el('div', 'kb', root),
+      own = k.by === k.i,
+      mate = foe && !own && foe.team === vic.team;
+    el('em', '', b).textContent = final ? 'Final kill' : foe && !own ? 'Killed by' : 'You died';
+    el('h1', '', b).textContent = final && !vic.me ? `${foe && !own ? foe.name : 'Explosion'}` : foe && !own ? foe.name : k.gun || 'Explosion';
+    const l = el('div', 'kl', b);
+    const tag = (t, ic) => {
+      const s = el('span', '', l);
+      if (ic) s.append(icon(ic, 14));
+      s.append(t);
+    };
+    if (final && !vic.me) tag((foe?.me ? 'You took out ' : 'Took out ') + vic.name, 'skull');
+    if (foe && !own && k.gun) tag(k.gun);
+    if (foe && !own && k.dist >= 1) tag(Math.round(k.dist) + ' m');
+    if (k.zone === 'head' && !k.blast) tag('Headshot', 'skull');
+    if (k.wall) tag('Through the wall', 'wall');
+    if (own) tag('Your own explosive');
+    if (mate) tag('On your team');
+    el('p', 'skip', root).textContent = G.input?.touch ? 'Tap to skip' : 'Click to skip';
+    this.dot = el('i', 'dot', root);
+    this.prog = el('i', 'pg', root);
+    this.root = root;
+    this.frame(0);
+  }
+  // a free spot near the blast that can see both it and the victim
+  spot(at) {
+    const s = this.s,
+      k = this.k;
+    s.seek(k.t - 0.05, false);
+    const v = new V(),
+      c = new V(),
+      o = new V(at.x, at.y + 0.35, at.z),
+      vic = new V(k.pos.x, k.pos.y + 1, k.pos.z);
+    let best = -1;
+    this.at = o.clone().lerp(vic, 0.5);
+    for (let e = 0; e < 3; e++)
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2,
+          y = [0.25, 0.5, 0.05][e];
+        v.set(Math.cos(a), y, Math.sin(a)).normalize();
+        const h = G.world.raycast(this.at, v, 4.6, {}),
+          d = Math.min(4.3, h ? h.dist - 0.25 : 4.3);
+        if (d < 0.6) continue;
+        c.copy(this.at).addScaledVector(v, d);
+        const sc = Math.min(d, 3.4) + (G.world.los(c, vic) ? 2 : 0) + (G.world.los(c, o) ? 1.2 : 0);
+        if (sc > best) {
+          best = sc;
+          this.cam = c.clone();
+        }
+      }
+    this.cam ||= this.at.clone().add(v.set(1, 1.5, 1));
+  }
+  frame(real) {
+    const s = this.s,
+      k = this.k,
+      d = s.t - k.t;
+    s.speed = d > -0.35 && d < 0.22 ? 0.3 : d > -0.7 && d <= -0.35 ? 0.3 + 0.7 * ((-0.35 - d) / 0.35) : 1;
+    s.advance(real);
+    if (s.t < this.cut) {
+      if (!s.eyes(k.by, G.player.baseFov)) s.orbit(k.i, 0, -0.4, 3);
+    } else s.look(this.cam, this.at, 70);
+    this.dot.style.display = s.first >= 0 ? '' : 'none';
+    s.draw(real);
+    this.prog.style.transform = `scaleX(${clamp((s.t - this.from) / (this.to - this.from), 0, 1).toFixed(3)})`;
+    return s.t < this.to - 0.001;
+  }
+  close() {
+    this.s.close();
+    this.root.innerHTML = '';
+    this.root.className = '';
+  }
+}

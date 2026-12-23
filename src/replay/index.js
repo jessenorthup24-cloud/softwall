@@ -1,11 +1,191 @@
 // Round recorder, replay viewer and kill cam. While G.replay.active, engine.js calls frame(dt) and does not call G.step.
 import { G } from '../core/ctx.js';
+import { el, settings } from '../ui/settings.js';
+import * as W from './world.js';
+import * as rec from './recorder.js';
+import { KillCam } from './killcam.js';
+import { Viewer } from './viewer.js';
+let root,
+  show = null, // the running kill cam or viewer
+  since = 0,
+  wait = null, // a kill cam about to start
+  after = null;
 export const replay = {
   active: false,
-  frame() {},
-  update() {},
-  reset() {},
+  mode: null,
+  recorder: rec.recorder,
+  get stage() {
+    return show?.s || null;
+  },
+  // other systems: record this Object3D (its transform) while it is in the scene
+  track: rec.track,
+  untrack: rec.untrack,
+  // rounds of this match that can be watched, oldest first
+  get rounds() {
+    return rec.recorder.rounds.filter(r => r.n > 30);
+  },
+  get dropped() {
+    return rec.recorder.dropped;
+  },
+  frame(dt) {
+    if (!show) return void (this.active = false);
+    try {
+      if (!show.frame(dt)) this.close();
+    } catch (e) {
+      console.error('[replay]', e);
+      this.close();
+    }
+  },
+  update(dt) {
+    rec.update(dt);
+    if (wait && G.time >= wait.at) {
+      if (G.menu?.blocking || G.paused) return;
+      const w = wait;
+      wait = null;
+      start(w);
+    }
+  },
+  reset() {
+    wait = null;
+  },
+  // r = one of rounds, or a round number
+  watch(r) {
+    if (this.active) this.close();
+    const x = typeof r === 'number' ? this.rounds.find(q => q.round === r) : r || this.rounds[this.rounds.length - 1];
+    if (!x) return false;
+    wait = null;
+    return run(() => new Viewer(root, x, () => this.close()), 'viewer');
+  },
+  close() {
+    if (!this.active) return;
+    const s = show;
+    show = null;
+    try {
+      s?.close();
+    } catch (e) {
+      console.error('[replay] close', e);
+    }
+    this.active = false;
+    const m = this.mode;
+    this.mode = null;
+    root.parentNode.classList.remove('replaying');
+    keys(false);
+    G.menu?.shift?.(performance.now() - since); // countdowns waited for us
+    G.input?.releaseAll?.();
+    if (m === 'killcam') {
+      if (!G.player.alive) G.player.skipFall = true; // straight on to spectating
+      const f = after;
+      after = null;
+      f?.();
+    }
+  },
+  skip() {
+    if (this.mode === 'killcam') this.close();
+  },
+  // the round is over: play the deciding kill first, then call done. Returns false when there is nothing to show
+  finale(e, done) {
+    const c = rec.recorder.cur;
+    if (settings.killCam === false || !c || c.done || e?.reason !== 'eliminated') return false;
+    const k = c.ev.findLast(q => q.k === 'kill' || q.k === 'down');
+    if (!k || G.time - c.g0 - k.t > 0.3 || (k.by < 0 && !k.blast)) return false;
+    wait = { k, final: true, at: G.time + 0.36 };
+    after = done;
+    return true;
+  },
 };
+function run(make, mode) {
+  replay.active = true;
+  replay.mode = mode;
+  since = performance.now();
+  G.input?.releaseAll?.();
+  root.parentNode.classList.add('replaying');
+  if (mode === 'viewer' && document.pointerLockElement) document.exitPointerLock();
+  keys(true);
+  try {
+    show = make();
+    return true;
+  } catch (e) {
+    console.error('[replay] open', e);
+    replay.close();
+    return false;
+  }
+}
+function start({ k, final }) {
+  const c = rec.recorder.cur;
+  if (!c || c.done || settings.killCam === false || !['action', 'end'].includes(G.match.phase)) {
+    const f = after;
+    after = null;
+    return void f?.();
+  }
+  run(() => new KillCam(root, c, k, final), 'killcam');
+}
+// ---- keys and stray clicks belong to the replay while it is up
+const kd = e => {
+    if (e.metaKey) return;
+    e.stopImmediatePropagation();
+    if (replay.mode === 'killcam') {
+      if (!e.repeat) replay.skip();
+      e.preventDefault();
+      return;
+    }
+    if (/^(Space|Tab|Arrow|Escape)/.test(e.code)) e.preventDefault();
+    show?.key?.(e, true);
+  },
+  ku = e => {
+    e.stopImmediatePropagation();
+    show?.key?.(e, false);
+  },
+  pd = e => {
+    if (replay.mode !== 'killcam') return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (performance.now() - since > 350) replay.skip(); // not by the shot that was being fired
+  };
+function keys(on) {
+  const f = on ? addEventListener : removeEventListener;
+  f('keydown', kd, true);
+  f('keyup', ku, true);
+  f('pointerdown', pd, true);
+}
 export function init() {
   G.replay = replay;
+  const href = new URL('./replay.css', import.meta.url).href,
+    l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = href;
+  document.head.append(l);
+  root = el('div', '', document.getElementById('ui'));
+  root.id = 'replay';
+  // nothing that happens on the replay may reach the game's own controls underneath
+  for (const t of ['pointerdown', 'mousedown', 'mouseup', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'click', 'contextmenu'])
+    root.addEventListener(t, e => e.stopPropagation(), { passive: true });
+  W.init();
+  rec.install();
+  G.on('opKilled', e => {
+    if (!e.op?.isPlayer || settings.killCam === false || replay.active) return;
+    const c = rec.recorder.cur,
+      k = c?.last;
+    if (!k || c.done || k.t < G.time - c.g0 - 0.05) return;
+    if (k.by < 0 && !k.blast) return; // a fall: nobody to look through
+    if (!wait?.final) wait = { k, final: false, at: G.time + 0.85 };
+  });
+  G.on('phase', e => {
+    if (e.phase !== 'end') {
+      wait = null;
+      after = null;
+    }
+  });
+  // leaving the match from inside a replay: the match has to be back in place first
+  const M = G.match;
+  for (const f of ['quit', 'start', 'startRound']) {
+    const g = M[f];
+    M[f] = function (...a) {
+      if (replay.active) {
+        after = null;
+        replay.close();
+      }
+      wait = null;
+      return g.apply(this, a);
+    };
+  }
 }
