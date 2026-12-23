@@ -95,7 +95,8 @@ async function load(data, N, tier) {
       k = Math.round(bmp.width / J.size),
       w = size * k,
       h = size * rows,
-      c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }),
+      c =
+        typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }),
       g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingQuality = 'high';
     g.drawImage(bmp, 0, 0, w, h);
