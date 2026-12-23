@@ -187,13 +187,17 @@ wall('z', 1, 0.5, -6.5, -1.5, { ops: [door('door_bath_dressing', -3.5, 1)] });
 wall('z', 1, -2.5, 0, 6.5, { ops: [door('door_master', 1.25)] });
 wall('z', 1, 3, -6.5, 0, { ops: [door('door_dressing_study', -5.25), door('door_landing_study', -1.25, 1)] });
 // ───────────────────────── BASEMENT
-const well = { x0: -8.5, x1: -3, z0: -8, z1: -6.5 };
-wall('x', -1, -6.5, -9, 3, { type: con, out: 'concrete', ops: [door('door_cellar', -8.25)] });
+const well = { x0: -8.5, x1: -3, z0: -8, z1: -6.5 },
+  well2 = { x0: -0.25, x1: 5.25, z0: -8, z1: -6.5 }; // garden steps, straight down to the workshop
+wall('x', -1, -6.5, -9, 3, { type: con, out: 'concrete', ops: [door('door_cellar', -8.25), door('door_garden', 0)] });
 wall('x', -1, 6.5, -9, 3, { type: con, out: 'concrete' });
 wall('z', -1, -9, -6.5, 6.5, { type: con, out: 'concrete' });
 wall('z', -1, 3, -6.5, 6.5, { type: con, out: 'concrete' });
 wall('x', -1, -8, well.x0, well.x1, { id: 'well_n', type: con, out: 'concrete' });
 wall('z', -1, well.x0, -8, -6.5, { id: 'well_w', type: con, out: 'concrete' });
+wall('x', -1, -8, well2.x0, well2.x1, { id: 'well2_n', type: con, out: 'concrete' });
+wall('z', -1, well2.x0, -8, -6.5, { id: 'well2_w', type: con, out: 'concrete' });
+wall('x', -1, -6.5, 3, well2.x1, { id: 'well2_s', type: con, out: 'concrete' });
 wall('z', -1, -4, -6.5, 0, { ops: [door('door_boiler_workshop', -5)] });
 wall('x', -1, 0, -9, 3, { ops: [door('door_boiler_rec', -6.5), door('door_workshop_hall', -1.75)] });
 wall('z', -1, -2.5, 0, 6.5, { ops: [door('door_rec_hall', 3)] });
@@ -281,6 +285,7 @@ function floors(level, y, type, x0, z0, x1, z1, hole, o = {}) {
 }
 floors(-1, -3, 'ground', -9, -6.5, 3, 6.5, null, { noHatch: true });
 floors(-1.5, -3, 'ground', well.x0, well.z0, well.x1, well.z1, null, { B: 'concrete_floor', A: 'concrete', noHatch: true });
+floors(-1.5, -3, 'ground', well2.x0, well2.z0, well2.x1, well2.z1, null, { B: 'concrete_floor', A: 'concrete', noHatch: true });
 floors(0, 0, 'floor', -9, -6.5, 3, 6.5, stairHole);
 floors(0, 0, 'ground', 3, -6.5, 9, 6.5, null, { noHatch: true });
 floors(1, 3, 'floor', -9, -6.5, 3, 6.5, voidHole);
@@ -352,6 +357,7 @@ const stairs = [
   { id: 'main', from: [2.25, 0, 5], to: [2.25, 3, 1], w: 1.5, dir: [0, -1], mat: 'wood_dark' },
   { id: 'basement', from: [2.25, -3, 5], to: [2.25, 0, 1], w: 1.5, dir: [0, -1], mat: 'wood_light' },
   { id: 'cellar', from: [-7, -3, -7.25], to: [-3, 0, -7.25], w: 1.5, dir: [1, 0], mat: 'concrete' },
+  { id: 'garden', from: [1.25, -3, -7.25], to: [5.25, 0, -7.25], w: 1.5, dir: [1, 0], mat: 'concrete' },
   { id: 'terrace', from: [10, 0, -3.5], to: [10, 3, 0.5], w: 1.5, dir: [0, 1], mat: 'deck' },
 ];
 // ───────────────────────── YARD collision boxes. {id,min,max,surface}
@@ -457,7 +463,8 @@ export const layout = {
   groundHoles: [
     { min: [-9, -6.5], max: [3, 6.5] },
     { min: [well.x0, well.z0], max: [well.x1, well.z1] },
-  ], // no earth at y=0 here: basement and cellar well
+    { min: [well2.x0, well2.z0], max: [well2.x1, well2.z1] },
+  ], // no earth at y=0 here: basement and the two wells
   levels: [
     { id: -1, y: -3, h: 2.75 },
     { id: 0, y: 0, h: 2.75 },

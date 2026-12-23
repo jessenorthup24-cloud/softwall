@@ -13,6 +13,7 @@ const DOOR = {
   door_patio: 'the patio door',
   door_mud_e: 'the mud room door',
   door_cellar: 'the cellar door',
+  door_garden: 'the workshop door',
   door_terrace: 'the terrace door',
 };
 export const nameOf = o => DOOR[o.id] || 'the ' + (roomName(o) || 'back') + (o.kind === 'window' ? ' window' : ' door');
@@ -210,7 +211,7 @@ const WAYS = {
       'Bathroom and kids room share a soft wall. A charge makes that a door.',
     ],
     cellar: [
-      'Two stairs down: the cellar door outside at the back, and the steps in the hall.',
+      'Three ways down: two sets of steps outside at the back, and the stairs in the hall.',
       'The dining room hatch drops into the workshop, the living room hatch into the rec room.',
       'The outside walls down there are concrete. The inside ones are not.',
       'The cellar door leads to the boiler room, and that opens to both rooms.',
@@ -233,7 +234,7 @@ const WAYS = {
       'They can come by the hall stairs or over the terrace. Hold the landing and you see both.',
     ],
     cellar: [
-      'Only two stairs down, the cellar door and the hall. The rest comes through the ceiling.',
+      'Three ways down: the cellar door, the workshop door and the hall stairs. The rest comes through the ceiling.',
       'Three hatches above you: kitchen, dining room, living room. Steel goes on hatches too.',
       'The boiler room is the back way in. It opens to both your rooms.',
       'Concrete outside, soft walls inside. Steel the ones by the boiler room.',
