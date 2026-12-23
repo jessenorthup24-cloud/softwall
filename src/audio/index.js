@@ -626,7 +626,7 @@ const OLD = {
   gunDrop: 'magdrop',
 };
 const rnd = (a, b) => a + Math.random() * (b - a);
-const known = n => pack.has(n) || S.isSound(n);
+const known = n => pack.has(n) || S.isSound(OLD[n] || n);
 function pick(n) {
   const f = pack.take(n);
   if (f) return f;
