@@ -4,7 +4,7 @@ import * as R from './rules.js';
 import { buildGun, geometryBudget } from './build.js';
 import { FINISHES, SLOTS, PRIMARY, SECONDARY } from './data.js';
 import { loadFamily } from './assets.js';
-import { gun } from './gun.js';
+import '../tps/index.js'; // installs G.gun, the gun in the player's hands
 import { preview } from './preview.js';
 export async function initArsenal() {
   await loadManifest();
@@ -28,7 +28,5 @@ export async function initArsenal() {
     load: f => (Array.isArray(f) ? Promise.all(f.map(loadFamily)) : loadFamily(f)),
     geometryBudget,
   };
-  await gun.init();
-  G.gun = gun;
   return G.arsenal;
 }

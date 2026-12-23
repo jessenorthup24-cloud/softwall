@@ -3,7 +3,7 @@
 // The gun itself is a rigid body in the physics world fixed in the right hand; the left hand is on a soft joint. render: the visible gun hangs on the rendered right hand, the left hand is re-solved onto it, so nothing ever slides.
 import { G, emit, rnd } from '../core/ctx.js';
 import { S, clamp, wrap, qmul } from '../core/pose.js';
-import { v3, q4, qm, qmc, qcm, qv, qvi, set3, cp, ax, nl, lp3, nq, n3, rvec, integ, look } from './vq.js';
+import { v3, q4, qm, qmc, qcm, qv, qvi, set3, cp, ax, nl, lp3, nq, n3, rvec, integ, look, basis } from './vq.js';
 import { HAND, setFingers, RELAX } from './hand.js';
 import { ARM, armIK, clavicle, fkr } from './arms.js';
 import { targets, reloadPose, cycle, magInHand, kindOf, EV, mk, place, CUP, pulse } from './anim.js';
@@ -107,6 +107,9 @@ export class Hold {
     this.rw = 1;
     this.shots = 0;
     this.poseY = null;
+    this.over = null; // what the hands do instead of holding the gun (src/tps/acts.js)
+    this.sl = 0;
+    this.slung = false; // gun on the back
   }
   // ── inventory ──
   equip(id, now = false, ammo = null) {
@@ -235,6 +238,8 @@ export class Hold {
     return d;
   }
   dispose() {
+    this.over?.dispose();
+    this.over = null;
     this.free();
     this.gun = null;
   }
@@ -320,13 +325,14 @@ export class Hold {
       this.idle(dt);
       return;
     }
-    if (!this.body && this.op[1] && !B?.light) this.embody();
+    if (!this.body && this.op[1] && !B?.light && !this.slung) this.embody();
     const st = c.state,
       down = DOWN[st],
       gripR = B?.grip ? B.grip.R : 1,
       gripL = B?.grip ? B.grip.L : 1,
-      busyR = B?.handsBusy ? B.handsBusy.R : 0,
-      busyL = B?.handsBusy ? B.handsBusy.L : 0;
+      O = this.job(dt, down && st !== 'crawl'),
+      busyR = this.slung ? 1 : B?.handsBusy ? B.handsBusy.R : 0,
+      busyL = this.slung ? 1 : Math.max(O ? O.wl : 0, B?.handsBusy ? B.handsBusy.L : 0);
     if (gripR < 0.25 || st === 'dead') {
       this.drop();
       return;
@@ -345,7 +351,7 @@ export class Hold {
       }
       if (s.t >= s.dur) this.sw = null;
     }
-    const stow = this.sw ? pulse(this.sw.t / this.sw.dur, 0, 0.45, 0.45, 1) : 0;
+    const stow = Math.max(this.sw ? pulse(this.sw.t / this.sw.dur, 0, 0.45, 0.45, 1) : 0, this.sl * this.sl * (3 - 2 * this.sl));
     g.busy = !!(this.sw || this.rl || this.cyc >= 0);
     this.tickReload(dt);
     if (!this.ext && (I.reload || (g.ammo <= 0 && this.since > 0.35 && g.reserve > 0 && !down))) this.reload();
@@ -654,7 +660,30 @@ export class Hold {
       armIK(tg, 'L', t0, q0, pole, lw);
     }
     this.fingers(tg.q, dt, lw, wr);
+    O?.apply(this, tg, q3, Cp);
     if (this.body) this.muscle(dt, wr);
+  }
+  /** other work for the hands. Two-handed work slings the gun on the back first and takes it off again after */
+  job(dt, cancel) {
+    let O = this.over;
+    if (O && (O.tick(this, dt) || cancel)) {
+      O.dispose();
+      O = this.over = null;
+    }
+    const want = !!O && O.free && !O.end;
+    if (want) {
+      this.sl = Math.min(1, this.sl + dt / (O.A.fast ? 0.12 : 0.2));
+      if (this.sl >= 1 && !this.slung) {
+        this.slung = true;
+        this.freeBody();
+      }
+    } else if (this.slung) {
+      if (!O || O.w <= 0.3) {
+        this.slung = false;
+        this.glOk = false;
+      }
+    } else this.sl = Math.max(0, this.sl - dt / 0.24);
+    return O;
   }
   /** unarmed: only relax the fingers */
   idle(dt) {
@@ -667,7 +696,12 @@ export class Hold {
     setFingers(this.c.target.q, 'R', this.fr);
     fkr(this.c.target, S.J.thumb1L, S.J.pinky3L);
     fkr(this.c.target, S.J.thumb1R, S.J.pinky3R);
-    if (this.sw || !this.want) return;
+    const O = this.job(dt, DOWN[this.c.state] && this.c.state !== 'crawl');
+    if (O) {
+      const tg = this.c.target,
+        k = S.J.chest;
+      O.apply(this, tg, tg.wq.subarray(k * 4, k * 4 + 4), tg.wp.subarray(k * 3, k * 3 + 3));
+    }
   }
   fingers(Q, dt, lw, wr) {
     const T = this.T,
@@ -1015,6 +1049,7 @@ export class Hold {
   render(a, dt, o) {
     const g = this.gun,
       A = G.arsenal;
+    this.over?.draw(o, this.c.view?.object ? this.c.view.object.visible : true);
     if (!g) return;
     if ((A.model && !this.model) || (A.model && this.model.data.id !== g.id)) {
       this.model?.dispose();
@@ -1035,7 +1070,8 @@ export class Hold {
     qcm(rq, q0, T.grip.q);
     qv(t0, rq, T.grip.p);
     for (let i = 0; i < 3; i++) rp[i] = o.wp[h * 3 + i] - t0[i];
-    this.steady(a, dt, o, rp, rq);
+    if (this.slung) this.back(o, rp, rq);
+    else this.steady(a, dt, o, rp, rq);
     if (this.lw > 0.01) {
       const L = this.L;
       qv(t0, rq, L.p);
@@ -1060,6 +1096,19 @@ export class Hold {
     const vis = this.c.view?.object ? this.c.view.object.visible : true;
     M.object.visible = vis;
     this.parts(M);
+  }
+  /** across the back, muzzle down */
+  back(o, rp, rq) {
+    const j = S.J.chest,
+      c = C0(),
+      m = this.gun.m,
+      mid = (m.muzzle[2] + m.bbox[0][2]) / 2;
+    basis(q1, [0, 0.12, -0.99], set3(t1, 0.93, 0.36, 0.05), set3(t2, 0.36, -0.93, -0.11));
+    qm(rq, o.wq.subarray(j * 4, j * 4 + 4), q1);
+    set3(t1, (this.long ? 0.02 : -0.2) - c[0], (this.long ? 1.26 : 0.95) - c[1], (this.long ? -0.225 : 0.02) - c[2]);
+    qv(t0, o.wq.subarray(j * 4, j * 4 + 4), t1);
+    qv(t1, rq, set3(t2, 0, 0, mid));
+    for (let i = 0; i < 3; i++) rp[i] = o.wp[j * 3 + i] + t0[i] - t1[i];
   }
   /** last inch of steadiness: muscles hold the gun to within a degree or so, eyes notice a tenth. While he controls it, draw it on the exact line he is holding and let both hands follow */
   steady(a, dt, o, rp, rq) {

@@ -217,6 +217,7 @@ let casingGeo = null;
 export class HeldGun {
   constructor(data) {
     this.data = data;
+    this.sw = true; // already lit by the house
     data.used = (data.used || 0) + 1;
     const root = (this.root = data.make()),
       U = (this.U = root.userData),

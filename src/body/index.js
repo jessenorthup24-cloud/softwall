@@ -131,6 +131,7 @@ export const humans = {
     c.hold.post(H);
     c.out.copy(c.pose);
     op.rig.read(c.out);
+    G.hands?.give(op, op.spec, true);
     return c;
   },
   free(op) {
@@ -149,7 +150,8 @@ export const humans = {
   equip(op, spec, now = false) {
     const c = op.human;
     if (!c || !c.alive) return;
-    c.hold.equip(gunFor(op, spec), now);
+    if (G.hands) G.hands.give(op, spec, now);
+    else c.hold.equip(gunFor(op, spec), now);
   },
   // ---------------------------------------------------------------- bullets
   raycast(o, d, max = 100, opt = {}) {
@@ -400,6 +402,8 @@ function intent(op, c, dt, now, ticks = 1) {
   I.mz = v > 0.12 ? d.vz : 0;
   I.yaw = wrapAngle(op.yaw + PI);
   I.crouch = op.crouch > 0.5;
+  d.limpR = op.limp > G.time ? 0.5 : 0;
+  if (G.tps) return void G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
     pit = P || !op.brain ? op.pitch || 0 : (op.aimP ?? 0),
     cp = Math.cos(pit),
@@ -524,6 +528,7 @@ function relight(M) {
   M.mat = M.mesh.material;
 }
 G_.kick = (op, k) => {
+  if (G.hands) return G.hands.shot(op);
   const h = op.human?.hold;
   if (!h?.gun) return;
   h.since = 0;
