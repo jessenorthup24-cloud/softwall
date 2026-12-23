@@ -269,6 +269,32 @@ def _(r):
     return seq(0.1, (0, lp(strike('hull', r, 0.0012), 1800), 0.8), (0, thump(r, 190, 0.01, 0.003), 0.4))
 
 
+# one touch each, for cases and magazines that really fall and bounce in the game
+@snd('tink_hard', 5)
+def _(r):
+    return strike('brass', r, 0.00009, pitch=r.j(0.06))
+
+
+@snd('tink_wood', 4)
+def _(r):
+    return seq(0.16, (0, strike('brass', r, 0.00022, pitch=r.j(0.06)), 1.0), (0, strike('wood', r, 0.0005), 0.25))
+
+
+@snd('tink_soft', 2)
+def _(r):
+    return lp(strike('brass', r, 0.0008, 0.05), 4200)
+
+
+@snd('tink_hull', 3)
+def _(r):
+    return seq(0.12, (0, strike('hull', r, 0.0003), 1.0), (0, strike('brass', r, 0.0002), 0.10))
+
+
+@snd('magtap', 3)
+def _(r):
+    return seq(0.16, (0, strike('polymer', r, 0.0004, pitch=r.u(0.75, 1.15)), 1.0), (0, strike('sheet', r, 0.0003, 0.12, 3.2, 0.12), 0.35), (0, thump(r, 150, 0.012), 0.3))
+
+
 # ================================================================ boots, cloth, bodies
 def boot(r, kind, heel, grit, dull, roll=0.055):
     """heel, then the ball of the foot; under both the give of the floor and whatever lies on it"""

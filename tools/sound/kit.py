@@ -207,6 +207,8 @@ def squash(x, thr, ratio, att=0.0004, rel=0.06, sr=SR):
 
 def finish(x, peak=0.97, fade=0.02, low=28):
     x = hp(x, low)
+    a = np.abs(x)
+    x = x[: min(len(x), int(np.where(a > a.max() * 0.0022)[0][-1]) + int(0.012 * SR))].copy()  # nothing to hear after that
     n = min(len(x), int(fade * SR))
     x[-n:] *= np.cos(np.linspace(0, np.pi / 2, n)) ** 2
     return x / (np.max(np.abs(x)) + 1e-9) * peak
