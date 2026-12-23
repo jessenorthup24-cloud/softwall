@@ -1,16 +1,16 @@
 // The destructible house as solid ground for the physics: floors, walls with their holes, stairs, furniture, boards and steel.
-// Pieces exist only near bodies that need them. When something is shot away, the piece is built again from what is left.
+// The whole house is built a little per frame while nobody fights yet, and stays. When something is shot away, that piece is built again from
+// what is left, as soon as a body comes near it.
 import { G as D } from '../dw/core/ctx.js';
 import { LAYER } from '../dw/physics/world.js';
 import { W, floorInfo } from '../destruct/query.js';
 import { parts as S } from '../destruct/parts.js';
 import { sample, CELL } from '../destruct/mask.js';
 import { G } from '../core/ctx.js';
-const live = new Map(), // key -> { rec, t, box }
-  KEEP = 2.5; // seconds a piece outlives the last body near it
+const live = new Map(), // key -> { rec, box }
+  dirty = new Set(); // pieces that are not as they were when the round began
 let stamp = null,
   sid = 0,
-  now = 0,
   J = null;
 export const stats = { n: 0, built: 0 };
 // ---------------------------------------------------------------- shapes
@@ -209,6 +209,7 @@ export function init() {
     const a = e.min,
       b = e.max,
       m = 0.15;
+    changed = performance.now();
     for (const [k, q] of live) {
       const x = q.box;
       if (!x || x[0] > b[0] + m || x[3] < a[0] - m || x[1] > b[1] + m || x[4] < a[1] - m || x[2] > b[2] + m || x[5] < a[2] - m) continue;
@@ -222,13 +223,67 @@ function drop(k, q) {
     D.world.freeBody(r);
   }
   live.delete(k);
+  dirty.add(k);
+  next = Math.min(next, k); // so that the quiet frames build it again
 }
 export function reset() {
-  for (const [k, q] of live) drop(k, q);
   if (!W.g || !D.world) return;
-  if (earth) D.world.freeBody(earth);
+  next = 0;
+  if (earth) {
+    // a new round in the same house: only what was changed has to go
+    for (const k of dirty) if (live.has(k)) drop(k, live.get(k));
+    dirty.clear();
+    return;
+  }
   earth = ground();
-  for (const s of W.stairs) live.set(s, { rec: stairs(s), t: Infinity, box: null });
+  for (const s of W.stairs) live.set(s, { rec: stairs(s), box: null });
+}
+let next = 0,
+  changed = 0,
+  sorted = false;
+function piece(m) {
+  let rec, box;
+  if (m < W.NP) {
+    const p = W.P[m];
+    rec = panel(p);
+    box = [...p.min, ...p.max];
+  } else if (m < W.NB) {
+    const s = W.solids[m - W.NP];
+    rec = solid(s);
+    box = [...s.min, ...s.max];
+  } else {
+    const t = m - W.NB,
+      fl = S.flags[t];
+    if (!S.alive[t] || !(fl & 1) || fl & 4) return;
+    const l = t * 3,
+      R = S.h[l] + S.h[l + 1] + S.h[l + 2];
+    rec = part(t);
+    box = [S.c[l] - R, S.c[l + 1] - R, S.c[l + 2] - R, S.c[l] + R, S.c[l + 1] + R, S.c[l + 2] + R];
+  }
+  live.set(m, { rec, box });
+}
+/** build ahead for so many milliseconds. True while there is more to do */
+export function warm(ms) {
+  const N = W.NB + S.n;
+  if (!W.g || next >= N) return false;
+  const t = performance.now();
+  if (sorted && t - changed < 400) return true; // still coming down
+  while (next < N) {
+    if (!live.has(next)) {
+      piece(next);
+      if (performance.now() - t > ms) {
+        next++;
+        break;
+      }
+    }
+    next++;
+  }
+  if (next >= N && !sorted) {
+    sorted = true;
+    D.world.sys.OptimizeBroadPhase?.();
+  }
+  stats.n = live.size;
+  return next < N;
 }
 /** make sure everything solid within r of the point exists. Cheap when it does */
 export function need(x, y, z, r, up = 1.2, dn = 1.3) {
@@ -250,30 +305,7 @@ export function need(x, y, z, r, up = 1.2, dn = 1.3) {
           const m = g.data[q];
           if (stamp[m] === id) continue;
           stamp[m] = id;
-          const h = live.get(m);
-          if (h) {
-            h.t = now + KEEP;
-            continue;
-          }
-          let rec, box;
-          if (m < W.NP) {
-            const p = W.P[m];
-            rec = panel(p);
-            box = [...p.min, ...p.max];
-          } else if (m < W.NB) {
-            const s = W.solids[m - W.NP];
-            rec = solid(s);
-            box = [...s.min, ...s.max];
-          } else {
-            const t = m - W.NB,
-              fl = S.flags[t];
-            if (!S.alive[t] || !(fl & 1) || fl & 4) continue;
-            const l = t * 3,
-              R = S.h[l] + S.h[l + 1] + S.h[l + 2];
-            rec = part(t);
-            box = [S.c[l] - R, S.c[l + 1] - R, S.c[l + 2] - R, S.c[l] + R, S.c[l + 1] + R, S.c[l + 2] + R];
-          }
-          live.set(m, { rec, t: now + KEEP, box });
+          if (!live.has(m)) piece(m);
         }
       }
 }
@@ -294,10 +326,26 @@ export function floor(x, z, y, ref) {
     }
   return f;
 }
-let turn = 0;
-export function tick(dt) {
-  now += dt;
-  if (++turn % 20) return;
-  for (const [k, q] of live) if (q.t < now) drop(k, q);
-  stats.n = live.size;
+/** for tests: pieces that no longer match the house */
+export function audit() {
+  const out = { pieces: live.size, ghosts: 0, missing: 0, panels: [] };
+  for (let t = 0; t < S.n; t++) {
+    const on = S.alive[t] && S.flags[t] & 1 && !(S.flags[t] & 4),
+      q = live.get(W.NB + t);
+    if (q && !on) out.ghosts++;
+    if (!q && on) out.missing++;
+  }
+  const mk = D.world.makeBody;
+  for (let m = 0; m < W.NP; m++) {
+    const q = live.get(m);
+    if (!q?.rec) continue;
+    let s = null;
+    D.world.makeBody = ss => ((s = ss.Create().Get()), null);
+    panel(W.P[m]);
+    D.world.makeBody = mk;
+    const a = s?.GetVolume() ?? 0,
+      b = q.rec.body.GetShape().GetVolume();
+    if (Math.abs(a - b) > 1e-3) out.panels.push([m, +a.toFixed(3), +b.toFixed(3)]);
+  }
+  return out;
 }

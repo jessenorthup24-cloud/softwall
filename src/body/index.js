@@ -299,6 +299,7 @@ export const humans = {
   update(dt) {
     if (!ready || !G.ops.list.length) return;
     const t0 = performance.now();
+    house.warm(G.match.phase === 'prep' ? 4 : 0.7);
     acc += dt;
     let n = Math.floor(acc / H + 1e-6);
     if (n > 5) {
@@ -354,7 +355,6 @@ export const humans = {
         }
       }
       D.arsenal.tick(H);
-      house.tick(H);
       D.world.dyn.length;
     }
     for (const c of D.chars) {
