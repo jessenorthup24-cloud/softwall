@@ -1,93 +1,454 @@
-import * as THREE from 'three'; import { G, clamp, damp, lerp, spring } from '../core/ctx.js';
-const V = THREE.Vector3, f = new V(), r = new V(), want = new V(), tmp = new V(), dirv = new V(), up = new V(0, 1, 0), camQ = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
-export const STAND = 1.74, CROUCH = 1.12, EYE_S = 1.62, EYE_C = 1.0, RADIUS = 0.3;
+import * as THREE from 'three';
+import { G, clamp, damp, lerp, spring } from '../core/ctx.js';
+const V = THREE.Vector3,
+  f = new V(),
+  r = new V(),
+  want = new V(),
+  tmp = new V(),
+  dirv = new V(),
+  up = new V(0, 1, 0),
+  camQ = new THREE.Quaternion(),
+  eul = new THREE.Euler(0, 0, 0, 'YXZ');
+export const STAND = 1.74,
+  CROUCH = 1.12,
+  EYE_S = 1.62,
+  EYE_C = 1.0,
+  RADIUS = 0.3;
 const SPEED = { walk: 3.5, sprint: 5.7, crouch: 1.75, ads: 2.1 };
-const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9 }, land = { x: 0, v: 0 }, roll = { x: 0, v: 0 }, trauma = { t: 0 };
-let stride = 0, vaulting = null, airT = 0, fallV = 0, spect = null, spectI = 0, deadT = 0, sprintLock = 0, height = STAND, bobT = 0, lastTouchAim = 0;
+const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9 },
+  land = { x: 0, v: 0 },
+  roll = { x: 0, v: 0 },
+  trauma = { t: 0 };
+let stride = 0,
+  vaulting = null,
+  airT = 0,
+  fallV = 0,
+  spect = null,
+  spectI = 0,
+  deadT = 0,
+  sprintLock = 0,
+  height = STAND,
+  bobT = 0,
+  lastTouchAim = 0;
 
 export const player = {
-  pos: new V(0, 0, 8), eye: new V(0, 1.62, 8), vel: new V(), yaw: 0, pitch: 0, ads: 0, speed: 0, crouch: 0, sprint: false, grounded: true, lean: 0, alive: true, op: null, busy: null,
-  spreadMul: 1, fovMul: 1, baseFov: 74, control: true, stunned: 0, flashed: 0, slowMul: 1, plate: 0, safe: false, home: null, stepOff: 0, bob: 0, bobY: 0, view: 'player',
-  recoil(dp, dy) { kick.tp += dp; kick.ty += dy; kick.last = G.time; },
-  shake(a) { trauma.t = Math.min(1, trauma.t + a); },
-  forward(out = new V()) { const cp = Math.cos(this.viewPitch), sp = Math.sin(this.viewPitch); return out.set(-Math.sin(this.viewYaw) * cp, sp, -Math.cos(this.viewYaw) * cp); },
-  viewYaw: 0, viewPitch: 0,
-  place(p, yaw) { this.pos.set(p[0] ?? p.x, p[1] ?? p.y, p[2] ?? p.z); this.vel.set(0, 0, 0); this.yaw = yaw || 0; this.pitch = 0; this.crouch = 0; this.lean = 0; this.alive = true; this.busy = null; this.stunned = 0; this.flashed = 0; this.slowMul = 1; this.plate = 0; this.home = this.pos.clone(); this.stepOff = 0; vaulting = null; deadT = 0; spect = null; kick.p = kick.y = kick.tp = kick.ty = 0; height = STAND; trauma.t = 0; const I = G.input; if (I.toggles) { I.toggles.crouch = false; I.toggles.ads = false; } I.leanDir = 0; },
+  pos: new V(0, 0, 8),
+  eye: new V(0, 1.62, 8),
+  vel: new V(),
+  yaw: 0,
+  pitch: 0,
+  ads: 0,
+  speed: 0,
+  crouch: 0,
+  sprint: false,
+  grounded: true,
+  lean: 0,
+  alive: true,
+  op: null,
+  busy: null,
+  spreadMul: 1,
+  fovMul: 1,
+  baseFov: 74,
+  control: true,
+  stunned: 0,
+  flashed: 0,
+  slowMul: 1,
+  plate: 0,
+  safe: false,
+  home: null,
+  stepOff: 0,
+  bob: 0,
+  bobY: 0,
+  view: 'player',
+  recoil(dp, dy) {
+    kick.tp += dp;
+    kick.ty += dy;
+    kick.last = G.time;
+  },
+  shake(a) {
+    trauma.t = Math.min(1, trauma.t + a);
+  },
+  forward(out = new V()) {
+    const cp = Math.cos(this.viewPitch),
+      sp = Math.sin(this.viewPitch);
+    return out.set(-Math.sin(this.viewYaw) * cp, sp, -Math.cos(this.viewYaw) * cp);
+  },
+  viewYaw: 0,
+  viewPitch: 0,
+  place(p, yaw) {
+    this.pos.set(p[0] ?? p.x, p[1] ?? p.y, p[2] ?? p.z);
+    this.vel.set(0, 0, 0);
+    this.yaw = yaw || 0;
+    this.pitch = 0;
+    this.crouch = 0;
+    this.lean = 0;
+    this.alive = true;
+    this.busy = null;
+    this.stunned = 0;
+    this.flashed = 0;
+    this.slowMul = 1;
+    this.plate = 0;
+    this.home = this.pos.clone();
+    this.stepOff = 0;
+    vaulting = null;
+    deadT = 0;
+    spect = null;
+    kick.p = kick.y = kick.tp = kick.ty = 0;
+    height = STAND;
+    trauma.t = 0;
+    const I = G.input;
+    if (I.toggles) {
+      I.toggles.crouch = false;
+      I.toggles.ads = false;
+    }
+    I.leanDir = 0;
+  },
   // take view input. Also used by the drone.
-  readLook(mult = 1) { const I = G.input; const a = I.look.x * mult, b = I.look.y * mult; I.look.x = I.look.y = 0; return [a, b]; },
+  readLook(mult = 1) {
+    const I = G.input;
+    const a = I.look.x * mult,
+      b = I.look.y * mult;
+    I.look.x = I.look.y = 0;
+    return [a, b];
+  },
   update(dt) {
-    const I = G.input, T = I.toggles || {}, P = this;
-    P.flashed = Math.max(0, P.flashed - dt); P.stunned = Math.max(0, P.stunned - dt);
+    const I = G.input,
+      T = I.toggles || {},
+      P = this;
+    P.flashed = Math.max(0, P.flashed - dt);
+    P.stunned = Math.max(0, P.stunned - dt);
     if (!P.alive) return this.spectate(dt);
-    if (P.view === 'drone') { P.speed = 0; P.sprint = false; if (P.op) copyOp(P); return; }
-    if (P.safe) { if (I.held) I.held.fire = false; T.ads = false; for (const k of ['fire', 'melee', 'swap', 'reload']) I.pressed(k); } // weapons safe before the breach
+    if (P.view === 'drone') {
+      P.speed = 0;
+      P.sprint = false;
+      if (P.op) copyOp(P);
+      return;
+    }
+    if (P.safe) {
+      if (I.held) I.held.fire = false;
+      T.ads = false;
+      for (const k of ['fire', 'melee', 'swap', 'reload']) I.pressed(k);
+    } // weapons safe before the breach
     // ---- look, with recoil bookkeeping: pulling down against the kick consumes it instead of fighting the recovery
-    const zoom = lerp(1, 1 / Math.max(1, (G.gun.zoom || 1.25)), P.ads); let [lx, ly] = P.readLook(zoom * (P.stunned > 0 ? 0.45 : 1) * aimAssist(dt, I));
-    P.yaw += lx; if (ly < 0 && kick.tp > 0) { const eat = Math.min(kick.tp, -ly); kick.tp -= eat; kick.p -= Math.min(kick.p, eat); ly += eat; }
+    const zoom = lerp(1, 1 / Math.max(1, G.gun.zoom || 1.25), P.ads);
+    let [lx, ly] = P.readLook(zoom * (P.stunned > 0 ? 0.45 : 1) * aimAssist(dt, I));
+    P.yaw += lx;
+    if (ly < 0 && kick.tp > 0) {
+      const eat = Math.min(kick.tp, -ly);
+      kick.tp -= eat;
+      kick.p -= Math.min(kick.p, eat);
+      ly += eat;
+    }
     P.pitch = clamp(P.pitch + ly, -1.48, 1.48);
-    const idle = G.time - kick.last; if (idle > 0.09) { const k = Math.exp(-dt * 7.5); kick.tp *= k; kick.ty *= k; } kick.p = damp(kick.p, kick.tp, 38, dt); kick.y = damp(kick.y, kick.ty, 38, dt);
-    P.viewYaw = P.yaw + kick.y; P.viewPitch = clamp(P.pitch + kick.p, -1.5, 1.5);
+    const idle = G.time - kick.last;
+    if (idle > 0.09) {
+      const k = Math.exp(-dt * 7.5);
+      kick.tp *= k;
+      kick.ty *= k;
+    }
+    kick.p = damp(kick.p, kick.tp, 38, dt);
+    kick.y = damp(kick.y, kick.ty, 38, dt);
+    P.viewYaw = P.yaw + kick.y;
+    P.viewPitch = clamp(P.pitch + kick.p, -1.5, 1.5);
     // ---- stance
-    const canStand = !blockedAbove(P); const wantC = (T.crouch || (P.crouch > 0.5 && !canStand)) ? 1 : 0; P.crouch = damp(P.crouch, wantC, 13, dt); if (P.crouch < 0.004) P.crouch = 0; height = lerp(STAND, CROUCH, P.crouch);
-    const mv = P.control && !P.busy ? I.move : { x: 0, y: 0 }, mag = Math.min(1, Math.hypot(mv.x, mv.y));
-    P.sprint = !!(I.held?.sprint && mv.y > 0.55 && P.crouch < 0.3 && P.grounded && !I.held.fire && G.time > sprintLock && P.stunned <= 0) || (P.sprint && !P.grounded);
-    if (P.sprint && T.ads) T.ads = false; if (I.held?.fire) sprintLock = G.time + 0.25; if (P.sprint) I.leanDir = 0;
-    const stats = G.gun.stats || {}, mm = (stats.moveMul ?? 1); let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch); sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * P.slowMul * (P.stunned > 0 ? 0.6 : 1); if (mv.y < -0.2) sp *= 0.85;
-    f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); r.set(-f.z, 0, f.x); want.copy(f).multiplyScalar(mv.y).addScaledVector(r, mv.x); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(sp);
-    const acc = P.grounded ? (mag > 0.05 ? 13 : 17) : 2.2; P.vel.x = damp(P.vel.x, want.x, acc, dt); P.vel.z = damp(P.vel.z, want.z, acc, dt);
+    const canStand = !blockedAbove(P);
+    const wantC = T.crouch || (P.crouch > 0.5 && !canStand) ? 1 : 0;
+    P.crouch = damp(P.crouch, wantC, 13, dt);
+    if (P.crouch < 0.004) P.crouch = 0;
+    height = lerp(STAND, CROUCH, P.crouch);
+    const mv = P.control && !P.busy ? I.move : { x: 0, y: 0 },
+      mag = Math.min(1, Math.hypot(mv.x, mv.y));
+    P.sprint =
+      !!(I.held?.sprint && mv.y > 0.55 && P.crouch < 0.3 && P.grounded && !I.held.fire && G.time > sprintLock && P.stunned <= 0) ||
+      (P.sprint && !P.grounded);
+    if (P.sprint && T.ads) T.ads = false;
+    if (I.held?.fire) sprintLock = G.time + 0.25;
+    if (P.sprint) I.leanDir = 0;
+    const stats = G.gun.stats || {},
+      mm = stats.moveMul ?? 1;
+    let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch);
+    sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
+    if (mv.y < -0.2) sp *= 0.85;
+    f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
+    r.set(-f.z, 0, f.x);
+    want.copy(f).multiplyScalar(mv.y).addScaledVector(r, mv.x);
+    if (want.lengthSq() > 1) want.normalize();
+    want.multiplyScalar(sp);
+    const acc = P.grounded ? (mag > 0.05 ? 13 : 17) : 2.2;
+    P.vel.x = damp(P.vel.x, want.x, acc, dt);
+    P.vel.z = damp(P.vel.z, want.z, acc, dt);
     // ---- vault / jump
-    if (vaulting) { doVault(P, dt); } else {
-      const v = P.grounded && mv.y > 0.2 && !P.busy ? G.world.vault?.(P.pos, P.yaw, height) : null; P.canVault = v;
-      if (P.control && !P.busy && (I.pressed('jump') || I.queueJump)) { I.queueJump = false; if (v) { startVault(P, v); } else if (T.crouch) { T.crouch = false; } else if (P.grounded) { P.vel.y = 4.1; P.grounded = false; G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 0.7 }); } }
-      if (!P.grounded) P.vel.y -= 13.5 * dt; else if (P.vel.y <= 0) P.vel.y = -0.5; fallV = Math.min(fallV, P.vel.y);
-      const y0 = P.pos.y; const res = G.world.moveCapsule(P.pos, RADIUS, height, P.vel, dt, { step: 0.38 }); { const dy = P.pos.y - y0; if (P.grounded && res.grounded && Math.abs(dy) > 0.012 && Math.abs(dy) < 0.45) P.stepOff = clamp(P.stepOff - dy, -0.45, 0.45); P.stepOff = damp(P.stepOff, 0, 13, dt); }
-      if (P.safe && P.home) { const dx = P.pos.x - P.home.x, dz = P.pos.z - P.home.z, d = Math.hypot(dx, dz); if (d > 4) { P.pos.x = P.home.x + dx / d * 4; P.pos.z = P.home.z + dz / d * 4; if (!(P.stageT > G.time)) { P.stageT = G.time + 4; G.hud.toast('Hold here until the breach', 'warn'); } } } const was = P.grounded; P.grounded = !!res.grounded; if (res.surface) P.surface = res.surface;
-      if (P.grounded) { if (!was && airT > 0.12) { land.v -= clamp(-fallV * 0.055, 0.04, 0.5); G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 1, land: true }); if (fallV < -9.5) G.ops.damage(P.op, { amount: (-fallV - 9) * 9, zone: 'leg', dir: up, shooter: null }); } airT = 0; fallV = 0; } else airT += dt;
-      if (P.pos.y < -12) { P.pos.y = 0.2; P.vel.set(0, 0, 0); }
+    if (vaulting) {
+      doVault(P, dt);
+    } else {
+      const v = P.grounded && mv.y > 0.2 && !P.busy ? G.world.vault?.(P.pos, P.yaw, height) : null;
+      P.canVault = v;
+      if (P.control && !P.busy && (I.pressed('jump') || I.queueJump)) {
+        I.queueJump = false;
+        if (v) {
+          startVault(P, v);
+        } else if (T.crouch) {
+          T.crouch = false;
+        } else if (P.grounded) {
+          P.vel.y = 4.1;
+          P.grounded = false;
+          G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 0.7 });
+        }
+      }
+      if (!P.grounded) P.vel.y -= 13.5 * dt;
+      else if (P.vel.y <= 0) P.vel.y = -0.5;
+      fallV = Math.min(fallV, P.vel.y);
+      const y0 = P.pos.y;
+      const res = G.world.moveCapsule(P.pos, RADIUS, height, P.vel, dt, { step: 0.38 });
+      {
+        const dy = P.pos.y - y0;
+        if (P.grounded && res.grounded && Math.abs(dy) > 0.012 && Math.abs(dy) < 0.45) P.stepOff = clamp(P.stepOff - dy, -0.45, 0.45);
+        P.stepOff = damp(P.stepOff, 0, 13, dt);
+      }
+      if (P.safe && P.home) {
+        const dx = P.pos.x - P.home.x,
+          dz = P.pos.z - P.home.z,
+          d = Math.hypot(dx, dz);
+        if (d > 4) {
+          P.pos.x = P.home.x + (dx / d) * 4;
+          P.pos.z = P.home.z + (dz / d) * 4;
+          if (!(P.stageT > G.time)) {
+            P.stageT = G.time + 4;
+            G.hud.toast('Hold here until the breach', 'warn');
+          }
+        }
+      }
+      const was = P.grounded;
+      P.grounded = !!res.grounded;
+      if (res.surface) P.surface = res.surface;
+      if (P.grounded) {
+        if (!was && airT > 0.12) {
+          land.v -= clamp(-fallV * 0.055, 0.04, 0.5);
+          G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 1, land: true });
+          if (fallV < -9.5) G.ops.damage(P.op, { amount: (-fallV - 9) * 9, zone: 'leg', dir: up, shooter: null });
+        }
+        airT = 0;
+        fallV = 0;
+      } else airT += dt;
+      if (P.pos.y < -12) {
+        P.pos.y = 0.2;
+        P.vel.set(0, 0, 0);
+      }
     }
     P.speed = Math.hypot(P.vel.x, P.vel.z);
     // ---- lean, eased and stopped by walls
-    let ln = P.sprint ? 0 : clamp(I.leanDir || 0, -1, 1); if (ln && P.crouch < 2) { tmp.copy(P.pos); tmp.y += lerp(EYE_S, EYE_C, P.crouch); dirv.copy(r).multiplyScalar(Math.sign(ln)); const h = G.world.raycast(tmp, dirv, 0.62, {}); if (h) ln *= clamp((h.dist - 0.16) / 0.42, 0, 1); } P.lean = damp(P.lean, ln, 11, dt);
+    let ln = P.sprint ? 0 : clamp(I.leanDir || 0, -1, 1);
+    if (ln && P.crouch < 2) {
+      tmp.copy(P.pos);
+      tmp.y += lerp(EYE_S, EYE_C, P.crouch);
+      dirv.copy(r).multiplyScalar(Math.sign(ln));
+      const h = G.world.raycast(tmp, dirv, 0.62, {});
+      if (h) ln *= clamp((h.dist - 0.16) / 0.42, 0, 1);
+    }
+    P.lean = damp(P.lean, ln, 11, dt);
     // ---- footsteps and bob
-    if (P.grounded && P.speed > 0.6) { stride += P.speed * dt; const len = P.sprint ? 1.35 : P.crouch > 0.5 ? 0.85 : 1.0; bobT += P.speed * dt / len * Math.PI; if (stride > len) { stride = 0; G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: P.sprint ? 1 : P.crouch > 0.5 ? 0.18 : P.ads > 0.5 ? 0.3 : 0.55 }); } }
-    const ba = clamp(P.speed / 5.5, 0, 1) * (1 - P.ads * 0.85) * (P.grounded ? 1 : 0); P.bob = damp(P.bob, ba, 9, dt); P.bobT = bobT;
-    spring(land, 0, 130, 15, dt); spring(roll, clamp(-(P.vel.x * r.x + P.vel.z * r.z) * 0.0035, -0.02, 0.02), 90, 16, dt);
+    if (P.grounded && P.speed > 0.6) {
+      stride += P.speed * dt;
+      const len = P.sprint ? 1.35 : P.crouch > 0.5 ? 0.85 : 1.0;
+      bobT += ((P.speed * dt) / len) * Math.PI;
+      if (stride > len) {
+        stride = 0;
+        G.emit('footstep', {
+          op: P.op,
+          own: true,
+          pos: P.pos,
+          surface: P.surface || 'wood',
+          loud: P.sprint ? 1 : P.crouch > 0.5 ? 0.18 : P.ads > 0.5 ? 0.3 : 0.55,
+        });
+      }
+    }
+    const ba = clamp(P.speed / 5.5, 0, 1) * (1 - P.ads * 0.85) * (P.grounded ? 1 : 0);
+    P.bob = damp(P.bob, ba, 9, dt);
+    P.bobT = bobT;
+    spring(land, 0, 130, 15, dt);
+    spring(roll, clamp(-(P.vel.x * r.x + P.vel.z * r.z) * 0.0035, -0.02, 0.02), 90, 16, dt);
     // ---- eye
-    P.eye.copy(P.pos); P.eye.y += lerp(EYE_S, EYE_C, P.crouch) + land.x + P.stepOff + Math.abs(Math.sin(bobT)) * -0.028 * P.bob; P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.012 * P.bob); P.eye.y -= Math.abs(P.lean) * 0.07;
-    if (P.op) copyOp(P); this.applyCamera(dt, P.eye, P.viewYaw, P.viewPitch, -P.lean * 0.2 + roll.x);
+    P.eye.copy(P.pos);
+    P.eye.y += lerp(EYE_S, EYE_C, P.crouch) + land.x + P.stepOff + Math.abs(Math.sin(bobT)) * -0.028 * P.bob;
+    P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.012 * P.bob);
+    P.eye.y -= Math.abs(P.lean) * 0.07;
+    if (P.op) copyOp(P);
+    this.applyCamera(dt, P.eye, P.viewYaw, P.viewPitch, -P.lean * 0.2 + roll.x);
   },
   applyCamera(dt, eye, yaw, pitch, rl) {
-    trauma.t = Math.max(0, trauma.t - dt * 1.5); const s = trauma.t * trauma.t, t = G.time * 31, n = (a, b) => Math.sin(t * a + b) * 0.6 + Math.sin(t * a * 1.93 + b * 2.7) * 0.4;
-    G.camera.position.copy(eye); if (s > 0) { G.camera.position.x += n(1.1, 1) * 0.03 * s; G.camera.position.y += n(1.3, 4) * 0.03 * s; }
+    trauma.t = Math.max(0, trauma.t - dt * 1.5);
+    const s = trauma.t * trauma.t,
+      t = G.time * 31,
+      n = (a, b) => Math.sin(t * a + b) * 0.6 + Math.sin(t * a * 1.93 + b * 2.7) * 0.4;
+    G.camera.position.copy(eye);
+    if (s > 0) {
+      G.camera.position.x += n(1.1, 1) * 0.03 * s;
+      G.camera.position.y += n(1.3, 4) * 0.03 * s;
+    }
     G.camera.rotation.set(pitch + n(1, 0) * 0.045 * s, yaw + n(1.17, 2) * 0.045 * s, rl + n(0.9, 5) * 0.06 * s, 'YXZ');
-    const fov = this.baseFov * (this.fovMul || 1) * (this.sprint ? 1.05 : 1); G.camera.fov = Math.abs(G.camera.fov - fov) < 0.01 ? G.camera.fov : damp(G.camera.fov, fov, 22, dt); G.camera.updateProjectionMatrix(); G.camera.updateMatrixWorld();
+    const fov = this.baseFov * (this.fovMul || 1) * (this.sprint ? 1.05 : 1);
+    G.camera.fov = Math.abs(G.camera.fov - fov) < 0.01 ? G.camera.fov : damp(G.camera.fov, fov, 22, dt);
+    G.camera.updateProjectionMatrix();
+    G.camera.updateMatrixWorld();
   },
-  die(e) { this.alive = false; deadT = 0; this.view = 'player'; this.deadDir = e?.dir ? Math.atan2(-e.dir.x, -e.dir.z) : this.yaw; this.killer = e?.shooter || null; this.deathEye = this.eye.clone(); G.gun.hide?.(true); },
+  die(e) {
+    this.alive = false;
+    deadT = 0;
+    this.view = 'player';
+    this.deadDir = e?.dir ? Math.atan2(-e.dir.x, -e.dir.z) : this.yaw;
+    this.killer = e?.shooter || null;
+    this.deathEye = this.eye.clone();
+    G.gun.hide?.(true);
+  },
   spectate(dt) {
-    deadT += dt; const I = G.input; const floor = G.world.floorAt?.(this.pos.x, this.pos.z, this.pos.y + 0.5) ?? 0;
-    if (deadT < 2.2) { const k = Math.min(1, deadT / 0.5), y = lerp(this.deathEye.y, (isFinite(floor) ? floor : 0) + 0.28, k * k); tmp.copy(this.deathEye); tmp.y = y; this.applyCamera(dt, tmp, this.viewYaw, lerp(this.viewPitch, 0.12, k), k * 1.1); I.look.x = I.look.y = 0; return; }
-    const mates = G.ops.list.filter(o => o.team === this.op?.team && o.alive && !o.isPlayer); if (!mates.length) { this.applyCamera(dt, G.camera.position.clone(), this.viewYaw, 0.1, 0); return; }
-    if (I.pressed('fire') || I.pressed('swap') || !spect || !spect.alive) { if (spect && spect.alive) spectI++; spect = mates[spectI % mates.length]; }
-    this.spectating = spect; const [lx, ly] = this.readLook(); this.viewYaw += lx; this.viewPitch = clamp(this.viewPitch + ly, -1.2, 1.0);
+    deadT += dt;
+    const I = G.input;
+    const floor = G.world.floorAt?.(this.pos.x, this.pos.z, this.pos.y + 0.5) ?? 0;
+    if (deadT < 2.2) {
+      const k = Math.min(1, deadT / 0.5),
+        y = lerp(this.deathEye.y, (isFinite(floor) ? floor : 0) + 0.28, k * k);
+      tmp.copy(this.deathEye);
+      tmp.y = y;
+      this.applyCamera(dt, tmp, this.viewYaw, lerp(this.viewPitch, 0.12, k), k * 1.1);
+      I.look.x = I.look.y = 0;
+      return;
+    }
+    const mates = G.ops.list.filter(o => o.team === this.op?.team && o.alive && !o.isPlayer);
+    if (!mates.length) {
+      this.applyCamera(dt, G.camera.position.clone(), this.viewYaw, 0.1, 0);
+      return;
+    }
+    if (I.pressed('fire') || I.pressed('swap') || !spect || !spect.alive) {
+      if (spect && spect.alive) spectI++;
+      spect = mates[spectI % mates.length];
+    }
+    this.spectating = spect;
+    const [lx, ly] = this.readLook();
+    this.viewYaw += lx;
+    this.viewPitch = clamp(this.viewPitch + ly, -1.2, 1.0);
     // over-the-shoulder follow that pulls in at walls
-    dirv.set(Math.sin(this.viewYaw) * Math.cos(this.viewPitch), -Math.sin(this.viewPitch), Math.cos(this.viewYaw) * Math.cos(this.viewPitch)); tmp.copy(spect.pos); tmp.y += 1.65; const h = G.world.raycast(tmp, dirv, 2.6, {}); tmp.addScaledVector(dirv, h ? Math.max(0.3, h.dist - 0.2) : 2.4); this.applyCamera(dt, tmp, this.viewYaw, this.viewPitch, 0);
+    dirv.set(Math.sin(this.viewYaw) * Math.cos(this.viewPitch), -Math.sin(this.viewPitch), Math.cos(this.viewYaw) * Math.cos(this.viewPitch));
+    tmp.copy(spect.pos);
+    tmp.y += 1.65;
+    const h = G.world.raycast(tmp, dirv, 2.6, {});
+    tmp.addScaledVector(dirv, h ? Math.max(0.3, h.dist - 0.2) : 2.4);
+    this.applyCamera(dt, tmp, this.viewYaw, this.viewPitch, 0);
   },
 };
-function copyOp(P) { const o = P.op; o.pos.copy(P.pos); o.eye.copy(P.eye); o.yaw = P.viewYaw; o.pitch = P.viewPitch; o.crouch = P.crouch; o.vel?.copy?.(P.vel); o.lean = P.lean; }
-function blockedAbove(P) { if (P.crouch < 0.2) return false; tmp.copy(P.pos); tmp.y += 0.9; const h = G.world.raycast(tmp, up, STAND - 0.88, {}); return !!h; }
-function startVault(P, v) { vaulting = { from: P.pos.clone(), to: v.to.clone(), top: v.top, t: 0, dur: v.kind === 'vault' ? 0.5 : 0.62, kind: v.kind }; P.vel.set(0, 0, 0); G.gun.vault?.(vaulting.dur); G.emit('vault', { op: P.op, own: true, pos: P.pos }); }
-function doVault(P, dt) { const v = vaulting; v.t += dt / v.dur; const t = Math.min(1, v.t), h = t < 0.5 ? Math.sin(t * Math.PI) : 1 - (1 - Math.sin(t * Math.PI)); const base = lerp(v.from.y, v.to.y, t), peak = Math.max(v.top - 0.15, base); P.pos.lerpVectors(v.from, v.to, t * t * (3 - 2 * t)); P.pos.y = base + (peak - base) * h; land.v += dt * -0.2; roll.v += Math.sin(t * Math.PI) * dt * 1.5; if (t >= 1) { P.pos.copy(v.to); const F = f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); P.vel.copy(F).multiplyScalar(2.2); P.grounded = false; vaulting = null; land.v -= 0.15; } }
+function copyOp(P) {
+  const o = P.op;
+  o.pos.copy(P.pos);
+  o.eye.copy(P.eye);
+  o.yaw = P.viewYaw;
+  o.pitch = P.viewPitch;
+  o.crouch = P.crouch;
+  o.vel?.copy?.(P.vel);
+  o.lean = P.lean;
+}
+function blockedAbove(P) {
+  if (P.crouch < 0.2) return false;
+  tmp.copy(P.pos);
+  tmp.y += 0.9;
+  const h = G.world.raycast(tmp, up, STAND - 0.88, {});
+  return !!h;
+}
+function startVault(P, v) {
+  vaulting = { from: P.pos.clone(), to: v.to.clone(), top: v.top, t: 0, dur: v.kind === 'vault' ? 0.5 : 0.62, kind: v.kind };
+  P.vel.set(0, 0, 0);
+  G.gun.vault?.(vaulting.dur);
+  G.emit('vault', { op: P.op, own: true, pos: P.pos });
+}
+function doVault(P, dt) {
+  const v = vaulting;
+  v.t += dt / v.dur;
+  const t = Math.min(1, v.t),
+    h = t < 0.5 ? Math.sin(t * Math.PI) : 1 - (1 - Math.sin(t * Math.PI));
+  const base = lerp(v.from.y, v.to.y, t),
+    peak = Math.max(v.top - 0.15, base);
+  P.pos.lerpVectors(v.from, v.to, t * t * (3 - 2 * t));
+  P.pos.y = base + (peak - base) * h;
+  land.v += dt * -0.2;
+  roll.v += Math.sin(t * Math.PI) * dt * 1.5;
+  if (t >= 1) {
+    P.pos.copy(v.to);
+    const F = f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
+    P.vel.copy(F).multiplyScalar(2.2);
+    P.grounded = false;
+    vaulting = null;
+    land.v -= 0.15;
+  }
+}
 // ---- touch aim assist: slows the look near a visible enemy, with a light rotational pull while moving or firing
-const aim = new V(), toT = new V(), head = new V(); let aaVis = false, aaT = 0, aaOp = null;
+const aim = new V(),
+  toT = new V(),
+  head = new V();
+let aaVis = false,
+  aaT = 0,
+  aaOp = null;
 function aimAssist(dt, I) {
-  const set = I.settings || {}; if (!I.touch || set.aimAssist === false || !G.ops.list) return 1; const P = player; P.forward(aim); let best = null, bs = 0.13; // ~7.5 degrees
-  for (const o of G.ops.list) { if (!o.alive || o.team === P.op?.team || o === P.op) continue; toT.copy(o.pos); toT.y += (o.crouch > 0.5 ? 0.75 : 1.2); toT.sub(P.eye); const d = toT.length(); if (d > 28) continue; toT.divideScalar(d); const ang = Math.acos(clamp(toT.dot(aim), -1, 1)) - 0.22 / d; if (ang < bs) { bs = ang; best = o; } }
-  aaT -= dt; if (best !== aaOp || aaT <= 0) { aaOp = best; aaT = 0.12; if (best) { head.copy(best.pos); head.y += 1.35; aaVis = G.world.los(P.eye, head) && !G.gadgets.smokeBlocks(P.eye, head); } } if (!best || !aaVis) return 1;
-  const k = 1 - bs / 0.13, active = Math.hypot(I.move.x, I.move.y) > 0.1 || Math.abs(I.look.x) > 0 || I.held.fire; if (active) { toT.copy(best.pos); toT.y += 1.18; toT.sub(P.eye); const ty = Math.atan2(-toT.x, -toT.z), tp = Math.atan2(toT.y, Math.hypot(toT.x, toT.z)); let dy = ty - P.viewYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const pull = (P.ads > 0.5 ? 2.6 : 1.4) * k * dt; P.yaw += dy * pull; P.pitch += (tp - P.viewPitch) * pull * 0.6; }
+  const set = I.settings || {};
+  if (!I.touch || set.aimAssist === false || !G.ops.list) return 1;
+  const P = player;
+  P.forward(aim);
+  let best = null,
+    bs = 0.13; // ~7.5 degrees
+  for (const o of G.ops.list) {
+    if (!o.alive || o.team === P.op?.team || o === P.op) continue;
+    toT.copy(o.pos);
+    toT.y += o.crouch > 0.5 ? 0.75 : 1.2;
+    toT.sub(P.eye);
+    const d = toT.length();
+    if (d > 28) continue;
+    toT.divideScalar(d);
+    const ang = Math.acos(clamp(toT.dot(aim), -1, 1)) - 0.22 / d;
+    if (ang < bs) {
+      bs = ang;
+      best = o;
+    }
+  }
+  aaT -= dt;
+  if (best !== aaOp || aaT <= 0) {
+    aaOp = best;
+    aaT = 0.12;
+    if (best) {
+      head.copy(best.pos);
+      head.y += 1.35;
+      aaVis = G.world.los(P.eye, head) && !G.gadgets.smokeBlocks(P.eye, head);
+    }
+  }
+  if (!best || !aaVis) return 1;
+  const k = 1 - bs / 0.13,
+    active = Math.hypot(I.move.x, I.move.y) > 0.1 || Math.abs(I.look.x) > 0 || I.held.fire;
+  if (active) {
+    toT.copy(best.pos);
+    toT.y += 1.18;
+    toT.sub(P.eye);
+    const ty = Math.atan2(-toT.x, -toT.z),
+      tp = Math.atan2(toT.y, Math.hypot(toT.x, toT.z));
+    let dy = ty - P.viewYaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const pull = (P.ads > 0.5 ? 2.6 : 1.4) * k * dt;
+    P.yaw += dy * pull;
+    P.pitch += (tp - P.viewPitch) * pull * 0.6;
+  }
   return 1 - 0.42 * k;
 }
 G.on('shake', e => player.shake(e.amount));
-G.on('explosion', e => { const d = G.camera.position.distanceTo(e.pos), k = clamp(1 - d / ((e.radius || 3) * 5), 0, 1); player.shake(k * 0.9 * (e.power ?? 1)); });
-G.on('playerHurt', e => { player.shake(clamp((e.amount || 10) / 90, 0.12, 0.4)); if (e.dir) { P_kick(e); } });
-function P_kick() { kick.p += (Math.random() - 0.3) * 0.012; kick.y += (Math.random() - 0.5) * 0.012; }
-G.on('opKilled', e => { if (e.op?.isPlayer) player.die(e); });
+G.on('explosion', e => {
+  const d = G.camera.position.distanceTo(e.pos),
+    k = clamp(1 - d / ((e.radius || 3) * 5), 0, 1);
+  player.shake(k * 0.9 * (e.power ?? 1));
+});
+G.on('playerHurt', e => {
+  player.shake(clamp((e.amount || 10) / 90, 0.12, 0.4));
+  if (e.dir) {
+    P_kick(e);
+  }
+});
+function P_kick() {
+  kick.p += (Math.random() - 0.3) * 0.012;
+  kick.y += (Math.random() - 0.5) * 0.012;
+}
+G.on('opKilled', e => {
+  if (e.op?.isPlayer) player.die(e);
+});

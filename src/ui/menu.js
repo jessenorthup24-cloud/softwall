@@ -1,112 +1,1194 @@
-import { G, clamp } from '../core/ctx.js'; import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js'; import { icon, setIcon } from './icons.js'; import { input, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js'; import { hud, drawBoard } from './hud.js'; import { drawLogo } from './logo.js'; import { lo, loadLoadouts, saveLoadouts, cfgOf, famName, famCls, gstats } from './loadouts.js'; import { gunsmith, gunPic } from './gunsmith.js'; import { career } from './career.js'; import { coach } from './coach.js'; import { setStage, stand } from './stage.js'; import { art } from './art.js'; import { TOUCH_K, accelCurve } from './input.js'; import { drawPlan, planHit } from './plan.js'; import { setTier, detectTier } from '../core/quality.js';
-let root, cur = null, stack = [], S = {}, roundT = 0, rePick = null; const cfg = { startSide: 'attack', difficulty: 'veteran', site: null, spawn: 0, ...store.get('setup', {}) };
-const click = n => G.audio.play?.(n || 'click'), $ = (t, c, p, h) => el(t, c, p, h);
-export function btn(p, label, fn, c = '', ic) { const b = $('button', 'btn ' + c, p); if (ic) b.append(icon(ic, 16, /hot/.test(c) ? '#15130f' : undefined, { mono: /hot/.test(c) })); $('span', '', b).textContent = label; b.addEventListener('click', e => { click(); fn(e); }); return b; }
-function head(p, title, back, sub) { const h = $('header', 'mh', p), b = $('button', 'bk', h); b.append(icon('back', 18)); b.setAttribute('aria-label', 'Back'); b.onclick = () => { click('back'); back ? back() : menu.back(); }; $('h2', '', h).textContent = title; if (sub) $('span', 'sub', h).textContent = sub; return h; }
-export function seg(p, opts, val, fn) { const s = $('div', 'seg', p); const set = v => { for (const b of s.children) b.classList.toggle('on', b._v === v); }; for (const [v, t] of opts) { const b = $('button', '', s); b.textContent = t; b._v = v; b.onclick = () => { click(); set(v); fn(v); }; } set(val); s.set = set; return s; }
-const L = () => G.world.layout || {}, sites = () => L().sites || [], spawns = () => L().spawns?.attack || [], sideName = s => s === 'attack' ? 'Attack' : 'Defend';
+import { G, clamp } from '../core/ctx.js';
+import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
+import { icon, setIcon } from './icons.js';
+import { input, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js';
+import { hud, drawBoard } from './hud.js';
+import { drawLogo } from './logo.js';
+import { lo, loadLoadouts, saveLoadouts, cfgOf, famName, famCls, gstats } from './loadouts.js';
+import { gunsmith, gunPic } from './gunsmith.js';
+import { career } from './career.js';
+import { coach } from './coach.js';
+import { setStage, stand } from './stage.js';
+import { art } from './art.js';
+import { TOUCH_K, accelCurve } from './input.js';
+import { drawPlan, planHit } from './plan.js';
+import { setTier, detectTier } from '../core/quality.js';
+let root,
+  cur = null,
+  stack = [],
+  S = {},
+  roundT = 0,
+  rePick = null;
+const cfg = { startSide: 'attack', difficulty: 'veteran', site: null, spawn: 0, ...store.get('setup', {}) };
+const click = n => G.audio.play?.(n || 'click'),
+  $ = (t, c, p, h) => el(t, c, p, h);
+export function btn(p, label, fn, c = '', ic) {
+  const b = $('button', 'btn ' + c, p);
+  if (ic) b.append(icon(ic, 16, /hot/.test(c) ? '#15130f' : undefined, { mono: /hot/.test(c) }));
+  $('span', '', b).textContent = label;
+  b.addEventListener('click', e => {
+    click();
+    fn(e);
+  });
+  return b;
+}
+function head(p, title, back, sub) {
+  const h = $('header', 'mh', p),
+    b = $('button', 'bk', h);
+  b.append(icon('back', 18));
+  b.setAttribute('aria-label', 'Back');
+  b.onclick = () => {
+    click('back');
+    back ? back() : menu.back();
+  };
+  $('h2', '', h).textContent = title;
+  if (sub) $('span', 'sub', h).textContent = sub;
+  return h;
+}
+export function seg(p, opts, val, fn) {
+  const s = $('div', 'seg', p);
+  const set = v => {
+    for (const b of s.children) b.classList.toggle('on', b._v === v);
+  };
+  for (const [v, t] of opts) {
+    const b = $('button', '', s);
+    b.textContent = t;
+    b._v = v;
+    b.onclick = () => {
+      click();
+      set(v);
+      fn(v);
+    };
+  }
+  set(val);
+  s.set = set;
+  return s;
+}
+const L = () => G.world.layout || {},
+  sites = () => L().sites || [],
+  spawns = () => L().spawns?.attack || [],
+  sideName = s => (s === 'attack' ? 'Attack' : 'Defend');
 
 export const menu = {
-  blocking: false, screen: null, cfg,
-  show(name, o) { if (!root) return; if (name !== cur && cur && !o?.back) stack.push(cur); if (name === 'title') stack = []; S[cur]?.hide?.(); cur = this.screen = name; root.innerHTML = ''; root.className = 'on s-' + name; const p = $('section', 'scr ' + name, root); this.blocking = name !== 'roundend'; root.parentNode.classList.toggle('menuing', this.blocking); if (G.match.phase === 'menu') G.vmVisible = false; if (this.blocking) { input.releaseAll?.(); if (document.pointerLockElement) document.exitPointerLock(); } if (settings.hudScale !== 1) this.relayout(); S[name].build(p, o); G.emit('menu', name); },
-  hide() { S[cur]?.hide?.(); cur = this.screen = null; stack = []; this.blocking = false; if (root) { root.className = ''; root.innerHTML = ''; root.parentNode.classList.remove('menuing'); } if (settings.hudScale !== 1) this.relayout(); G.emit('menu', null); input.requestLock?.(); },
-  back() { const p = stack.pop(); if (p) this.show(p, { back: true }); else if (G.match.phase === 'menu') this.show('title'); else this.resume(); },
-  pause() { if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking) return; G.paused = true; this.show('pause'); G.audio.duck?.(true); }, resume() { G.paused = false; G.audio.duck?.(false); this.hide(); },
-  escape() { if (cur === 'pause') this.resume(); else if (cur === 'title') return; else if (cur === 'deploy' || cur === 'matchend') return; else if (this.blocking) { click('back'); this.back(); } else this.pause(); },
-  layout() { S[cur]?.layout?.(); },
-  update() { S[cur]?.update?.(); if (roundT && performance.now() > roundT) { roundT = 0; if (G.match.phase === 'end' && nextSide()) this.show('redeploy', { back: true }); } },
-  relayout() {}, onPhase(e) { if (e.phase === 'prep' || e.phase === 'action') { roundT = 0; if (this.blocking && cur !== 'pause' && !(cur === 'settings' || cur === 'how')) this.hide(); else if (cur === 'roundend') this.hide(); } if (e.phase === 'menu' && cur && !['title', 'setup', 'deploy', 'loadout', 'gunsmith', 'settings', 'how', 'operators', 'career'].includes(cur)) this.show('title'); },
+  blocking: false,
+  screen: null,
+  cfg,
+  show(name, o) {
+    if (!root) return;
+    if (name !== cur && cur && !o?.back) stack.push(cur);
+    if (name === 'title') stack = [];
+    S[cur]?.hide?.();
+    cur = this.screen = name;
+    root.innerHTML = '';
+    root.className = 'on s-' + name;
+    const p = $('section', 'scr ' + name, root);
+    this.blocking = name !== 'roundend';
+    root.parentNode.classList.toggle('menuing', this.blocking);
+    if (G.match.phase === 'menu') G.vmVisible = false;
+    if (this.blocking) {
+      input.releaseAll?.();
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+    if (settings.hudScale !== 1) this.relayout();
+    S[name].build(p, o);
+    G.emit('menu', name);
+  },
+  hide() {
+    S[cur]?.hide?.();
+    cur = this.screen = null;
+    stack = [];
+    this.blocking = false;
+    if (root) {
+      root.className = '';
+      root.innerHTML = '';
+      root.parentNode.classList.remove('menuing');
+    }
+    if (settings.hudScale !== 1) this.relayout();
+    G.emit('menu', null);
+    input.requestLock?.();
+  },
+  back() {
+    const p = stack.pop();
+    if (p) this.show(p, { back: true });
+    else if (G.match.phase === 'menu') this.show('title');
+    else this.resume();
+  },
+  pause() {
+    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking) return;
+    G.paused = true;
+    this.show('pause');
+    G.audio.duck?.(true);
+  },
+  resume() {
+    G.paused = false;
+    G.audio.duck?.(false);
+    this.hide();
+  },
+  escape() {
+    if (cur === 'pause') this.resume();
+    else if (cur === 'title') return;
+    else if (cur === 'deploy' || cur === 'matchend') return;
+    else if (this.blocking) {
+      click('back');
+      this.back();
+    } else this.pause();
+  },
+  layout() {
+    S[cur]?.layout?.();
+  },
+  update() {
+    S[cur]?.update?.();
+    if (roundT && performance.now() > roundT) {
+      roundT = 0;
+      if (G.match.phase === 'end' && nextSide()) this.show('redeploy', { back: true });
+    }
+  },
+  relayout() {},
+  onPhase(e) {
+    if (e.phase === 'prep' || e.phase === 'action') {
+      roundT = 0;
+      if (this.blocking && cur !== 'pause' && !(cur === 'settings' || cur === 'how')) this.hide();
+      else if (cur === 'roundend') this.hide();
+    }
+    if (e.phase === 'menu' && cur && !['title', 'setup', 'deploy', 'loadout', 'gunsmith', 'settings', 'how', 'operators', 'career'].includes(cur))
+      this.show('title');
+  },
 };
-const nextSide = () => { const m = G.match, s = m.score || [0, 0]; if (Math.max(...s) >= (m.winsNeeded || 3) || m.round >= (m.maxRounds || 5)) return null; return m.side === 'attack' ? 'defend' : 'attack'; };
-export function buildMenu(r) { root = $('div', '', r); root.id = 'menu'; loadLoadouts(); G.on('roundEnd', e => { menu.show('roundend', { back: true, e }); roundT = performance.now() + 2600; }); G.on('matchEnd', e => { roundT = 0; menu.show('matchend', { back: true, e }); }); document.addEventListener('pointerdown', () => G.audio.unlock?.(), true); document.addEventListener('keydown', () => G.audio.unlock?.(), true); }
+const nextSide = () => {
+  const m = G.match,
+    s = m.score || [0, 0];
+  if (Math.max(...s) >= (m.winsNeeded || 3) || m.round >= (m.maxRounds || 5)) return null;
+  return m.side === 'attack' ? 'defend' : 'attack';
+};
+export function buildMenu(r) {
+  root = $('div', '', r);
+  root.id = 'menu';
+  loadLoadouts();
+  G.on('roundEnd', e => {
+    menu.show('roundend', { back: true, e });
+    roundT = performance.now() + 2600;
+  });
+  G.on('matchEnd', e => {
+    roundT = 0;
+    menu.show('matchend', { back: true, e });
+  });
+  document.addEventListener('pointerdown', () => G.audio.unlock?.(), true);
+  document.addEventListener('keydown', () => G.audio.unlock?.(), true);
+}
 
 // ------------------------------------------------------------------ title
-S.title = { build(p) { const l = $('div', 'tl', p), c = $('canvas', 'logo', l); const d = () => drawLogo(c); d(); document.fonts?.load("20px SWDisplay").then(d, () => {}); document.fonts?.ready.then(d, () => {}); let tries = 0; const wait = () => { if ([...(document.fonts || [])].some(f => /SWDisplay/.test(f.family) && f.status === 'loaded')) return d(); document.fonts?.load('20px SWDisplay').catch(() => {}); if (++tries < 40) setTimeout(wait, 150); }; wait(); $('p', 'tag', l).textContent = 'Any wall can be a door.'; const n = $('nav', '', l); btn(n, 'Play', () => menu.show('setup'), 'hot big', 'play'); btn(n, 'Loadout', () => menu.show('loadout'), '', 'bullet'); btn(n, 'Gunsmith', () => menu.show('gunsmith', { li: lo.attack, slot: 'primary' }), '', 'hammer'); btn(n, 'Operators', () => menu.show('operators'), '', 'op'); btn(n, 'Career', () => menu.show('career'), '', 'stats'); const f = $('div', 'tf', p); btn(f, 'Settings', () => menu.show('settings'), 'sm', 'gear'); btn(f, 'How to play', () => menu.show('how'), 'sm', 'hand'); const w = $('div', 'ts', p); $('b', '', w).textContent = L().name || 'Marlowe Lane'; $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege, best of five`; } };
+S.title = {
+  build(p) {
+    const l = $('div', 'tl', p),
+      c = $('canvas', 'logo', l);
+    const d = () => drawLogo(c);
+    d();
+    document.fonts?.load('20px SWDisplay').then(d, () => {});
+    document.fonts?.ready.then(d, () => {});
+    let tries = 0;
+    const wait = () => {
+      if ([...(document.fonts || [])].some(f => /SWDisplay/.test(f.family) && f.status === 'loaded')) return d();
+      document.fonts?.load('20px SWDisplay').catch(() => {});
+      if (++tries < 40) setTimeout(wait, 150);
+    };
+    wait();
+    $('p', 'tag', l).textContent = 'Any wall can be a door.';
+    const n = $('nav', '', l);
+    btn(n, 'Play', () => menu.show('setup'), 'hot big', 'play');
+    btn(n, 'Loadout', () => menu.show('loadout'), '', 'bullet');
+    btn(n, 'Gunsmith', () => menu.show('gunsmith', { li: lo.attack, slot: 'primary' }), '', 'hammer');
+    btn(n, 'Operators', () => menu.show('operators'), '', 'op');
+    btn(n, 'Career', () => menu.show('career'), '', 'stats');
+    const f = $('div', 'tf', p);
+    btn(f, 'Settings', () => menu.show('settings'), 'sm', 'gear');
+    btn(f, 'How to play', () => menu.show('how'), 'sm', 'hand');
+    const w = $('div', 'ts', p);
+    $('b', '', w).textContent = L().name || 'Marlowe Lane';
+    $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege, best of five`;
+  },
+};
 // ------------------------------------------------------------------ setup
-const DIFF = [['recruit', 'Recruit', 'Slow to react, sprays wide'], ['veteran', 'Veteran', 'Holds angles, pushes noise'], ['elite', 'Elite', 'Shoots through what you hide behind']];
-S.setup = { build(p) {
-  head(p, 'Match setup'); const g = $('div', 'cols', p), a = $('div', 'col', g), b = $('div', 'col', g); $('h3', '', a).textContent = 'Start as'; const sc = $('div', 'sides', a);
-  for (const [s, t, ic] of [['attack', 'Breach the house, plant the charge or clear every defender.', 'breach'], ['defend', 'Fortify two rooms and keep them out until time runs dry.', 'reinforce']]) { const c = $('button', 'side ' + s + (cfg.startSide === s ? ' on' : ''), sc); c.append(icon(ic, 40)); $('b', '', c).textContent = sideName(s); $('span', '', c).textContent = t; c.onclick = () => { click(); cfg.startSide = s; for (const q of sc.children) q.classList.toggle('on', q === c); }; }
-  $('p', 'note', a).textContent = 'You swap sides every round. First to three wins.'; $('h3', '', b).textContent = 'Opposition'; const dl = $('div', 'list', b); for (const [id, n, t] of DIFF) { const c = $('button', 'row' + (cfg.difficulty === id ? ' on' : ''), dl); $('b', '', c).textContent = n; $('span', '', c).textContent = t; c.onclick = () => { click(); cfg.difficulty = id; for (const q of dl.children) q.classList.toggle('on', q === c); }; }
-  $('h3', '', b).textContent = 'Graphics'; seg(b, [['auto', 'Auto'], ['low', 'Low'], ['med', 'Medium'], ['high', 'High']], settings.tier, setQuality); const f = $('footer', 'mf', p); $('span', 'grow', f); btn(f, 'Choose deployment', () => { store.set('setup', cfg); menu.show('deploy'); }, 'hot big', 'play');
-} };
-function setQuality(t) { setSetting('tier', t); try { setTier(t === 'auto' ? detectTier() : t); } catch (e) { console.error(e); } }
-// ------------------------------------------------------------------ deploy (round 1) and redeploy (between rounds)
-function options(side) { return side === 'attack' ? spawns().map((s, i) => [i, s.name]) : [[null, 'Any site'], ...sites().map(s => [s.id, s.name])]; }
-function deployBody(p, side, compact) {
-  const L0 = () => lo.list[lo[side]], wrap = $('div', 'dep', p), pl = $('div', 'plan', wrap), cv = $('canvas', '', pl), lg = $('div', 'lv', pl), r = $('div', 'dr', wrap); let level = 0; const cur = () => side === 'attack' ? cfg.spawn : cfg.site;
-  const draw = () => { const s = side === 'defend' && sites().find(q => q.id === cfg.site); if (s) level = s.level ?? 0; drawPlan(cv, { side, level, spawn: cfg.spawn, site: side === 'defend' ? cfg.site : undefined }); for (const b of lg.children) b.classList.toggle('on', b._l === level); }; const pick = v => { side === 'attack' ? cfg.spawn = v : cfg.site = v; store.set('setup', cfg); if (rePick) rePick(); for (const b of ol.children) b.classList.toggle('on', b._v === v); draw(); };
-  for (const l of (L().levels || []).slice().sort((a, b) => b.y - a.y)) { const b = $('button', '', lg); b._l = l.id; b.textContent = l.y < -1 ? 'Cellar' : l.y > 5 ? 'Attic' : l.y > 1 ? 'Upstairs' : 'Ground'; b.onclick = () => { click(); if (side === 'defend' && cfg.site && sites().find(q => q.id === cfg.site)?.level !== l.id) pick(null); level = l.id; draw(); }; }
-  $('h3', '', r).textContent = side === 'attack' ? 'Enter from' : 'Defend'; const ol = $('div', 'opts', r); for (const [v, t] of options(side)) { const b = $('button', 'opt' + (v === cur() ? ' on' : ''), ol); b._v = v; b.textContent = t; b.onclick = () => { click(); pick(v); }; }
-  cv.addEventListener('pointerdown', e => { const h = planHit(cv, e, side); if (h !== undefined) { click(); pick(h); } });
-  $('h3', '', r).textContent = 'Kit'; const ks = $('div', 'kits scroll', r); const drawKits = () => { ks.innerHTML = ''; lo.list.forEach((l, i) => { const c = $('button', 'kit' + (i === lo[side] ? ' on' : ''), ks); $('b', '', c).textContent = l.name; const w = $('div', '', c); w.append(gunPic(l.primary, 64, 22) || icon(famCls(l.primary), 14)); for (const g of l[side]) w.append(icon(gadgetIcon(g), 17)); c.onclick = () => { click(); lo[side] = i; saveLoadouts(); drawKits(); if (rePick) rePick(); }; if (i === lo[side]) requestAnimationFrame(() => { ks.scrollLeft = c.offsetLeft - ks.clientWidth / 2 + c.offsetWidth / 2; }); }); }; drawKits();
-  const gg = $('div', 'gads', r), defs = G.gadgets.defs || {}; const drawG = () => { gg.innerHTML = ''; for (const id of L0()[side]) { const d = defs[id] || { name: id, desc: '' }, c = $('div', 'gd', gg); c.append(icon(gadgetIcon(id), 24)); const t = $('div', '', c); $('b', '', t).textContent = d.name + (d.count && d.count < 10 ? ' ×' + d.count : ''); $('span', '', t).textContent = d.desc || ''; } }; drawG(); ks.addEventListener('click', drawG); S[compact ? 'redeploy' : 'deploy'].layout = draw; requestAnimationFrame(draw); return draw;
+const DIFF = [
+  ['recruit', 'Recruit', 'Slow to react, sprays wide'],
+  ['veteran', 'Veteran', 'Holds angles, pushes noise'],
+  ['elite', 'Elite', 'Shoots through what you hide behind'],
+];
+S.setup = {
+  build(p) {
+    head(p, 'Match setup');
+    const g = $('div', 'cols', p),
+      a = $('div', 'col', g),
+      b = $('div', 'col', g);
+    $('h3', '', a).textContent = 'Start as';
+    const sc = $('div', 'sides', a);
+    for (const [s, t, ic] of [
+      ['attack', 'Breach the house, plant the charge or clear every defender.', 'breach'],
+      ['defend', 'Fortify two rooms and keep them out until time runs dry.', 'reinforce'],
+    ]) {
+      const c = $('button', 'side ' + s + (cfg.startSide === s ? ' on' : ''), sc);
+      c.append(icon(ic, 40));
+      $('b', '', c).textContent = sideName(s);
+      $('span', '', c).textContent = t;
+      c.onclick = () => {
+        click();
+        cfg.startSide = s;
+        for (const q of sc.children) q.classList.toggle('on', q === c);
+      };
+    }
+    $('p', 'note', a).textContent = 'You swap sides every round. First to three wins.';
+    $('h3', '', b).textContent = 'Opposition';
+    const dl = $('div', 'list', b);
+    for (const [id, n, t] of DIFF) {
+      const c = $('button', 'row' + (cfg.difficulty === id ? ' on' : ''), dl);
+      $('b', '', c).textContent = n;
+      $('span', '', c).textContent = t;
+      c.onclick = () => {
+        click();
+        cfg.difficulty = id;
+        for (const q of dl.children) q.classList.toggle('on', q === c);
+      };
+    }
+    $('h3', '', b).textContent = 'Graphics';
+    seg(
+      b,
+      [
+        ['auto', 'Auto'],
+        ['low', 'Low'],
+        ['med', 'Medium'],
+        ['high', 'High'],
+      ],
+      settings.tier,
+      setQuality,
+    );
+    const f = $('footer', 'mf', p);
+    $('span', 'grow', f);
+    btn(
+      f,
+      'Choose deployment',
+      () => {
+        store.set('setup', cfg);
+        menu.show('deploy');
+      },
+      'hot big',
+      'play',
+    );
+  },
+};
+function setQuality(t) {
+  setSetting('tier', t);
+  try {
+    setTier(t === 'auto' ? detectTier() : t);
+  } catch (e) {
+    console.error(e);
+  }
 }
-S.deploy = { build(p) { const side = cfg.startSide; head(p, side === 'attack' ? 'Attack' : 'Defend', null, 'Round 1'); deployBody(p, side); const f = $('footer', 'mf', p); btn(f, 'Edit kit', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet'); btn(f, lookOf(side)?.name ? cap(lookOf(side).name) : 'Operator', () => menu.show('operators', { side }), 'sm', 'op'); $('span', 'grow', f); const b = btn(f, 'Deploy', async () => { b.disabled = true; b.querySelector('span').textContent = 'Loading guns'; input.toggles.ads = input.toggles.crouch = false; store.set('setup', cfg); const o = other(side); if (o === 'attack') cfg.spawn ||= 0; try { await G.match.start({ difficulty: cfg.difficulty, startSide: side, site: side === 'defend' ? cfg.site : null, spawn: cfg.spawn, attack: cfgOf('attack'), defend: cfgOf('defend') }); } catch (e) { console.error(e); } if (cur === 'deploy') menu.hide(); }, 'hot big', 'play'); } };
-const cap = s => s.charAt(0) + s.slice(1).toLowerCase(), lookOf = side => { const L = G.ops.LOOKS?.[side] || []; return L.find(l => l.id === lo.looks[side]) || L[0]; };
-const other = s => s === 'attack' ? 'defend' : 'attack';
-S.redeploy = { build(p) { const side = nextSide() || 'attack'; const h = $('header', 'mh', p); $('h2', '', h).textContent = 'Next: ' + (side === 'attack' ? 'Attack' : 'Defend'); $('span', 'sub', h).textContent = 'Round ' + (G.match.round + 1); this.c = $('span', 'cd', h); this.t = performance.now() + 3400; const apply = () => { const c = G.match.cfg; if (!c) return; c.site = side === 'defend' ? cfg.site : null; c.spawn = cfg.spawn; c[side] = cfgOf(side); }; rePick = apply; apply(); deployBody(p, side, true); }, update() { const s = Math.max(0, Math.ceil((this.t - performance.now()) / 1000)); if (this.c && this.c._s !== s) { this.c._s = s; this.c.textContent = s ? 'Starts in ' + s : 'Moving out'; } }, hide() { rePick = null; } };
+// ------------------------------------------------------------------ deploy (round 1) and redeploy (between rounds)
+function options(side) {
+  return side === 'attack' ? spawns().map((s, i) => [i, s.name]) : [[null, 'Any site'], ...sites().map(s => [s.id, s.name])];
+}
+function deployBody(p, side, compact) {
+  const L0 = () => lo.list[lo[side]],
+    wrap = $('div', 'dep', p),
+    pl = $('div', 'plan', wrap),
+    cv = $('canvas', '', pl),
+    lg = $('div', 'lv', pl),
+    r = $('div', 'dr', wrap);
+  let level = 0;
+  const cur = () => (side === 'attack' ? cfg.spawn : cfg.site);
+  const draw = () => {
+    const s = side === 'defend' && sites().find(q => q.id === cfg.site);
+    if (s) level = s.level ?? 0;
+    drawPlan(cv, { side, level, spawn: cfg.spawn, site: side === 'defend' ? cfg.site : undefined });
+    for (const b of lg.children) b.classList.toggle('on', b._l === level);
+  };
+  const pick = v => {
+    side === 'attack' ? (cfg.spawn = v) : (cfg.site = v);
+    store.set('setup', cfg);
+    if (rePick) rePick();
+    for (const b of ol.children) b.classList.toggle('on', b._v === v);
+    draw();
+  };
+  for (const l of (L().levels || []).slice().sort((a, b) => b.y - a.y)) {
+    const b = $('button', '', lg);
+    b._l = l.id;
+    b.textContent = l.y < -1 ? 'Cellar' : l.y > 5 ? 'Attic' : l.y > 1 ? 'Upstairs' : 'Ground';
+    b.onclick = () => {
+      click();
+      if (side === 'defend' && cfg.site && sites().find(q => q.id === cfg.site)?.level !== l.id) pick(null);
+      level = l.id;
+      draw();
+    };
+  }
+  $('h3', '', r).textContent = side === 'attack' ? 'Enter from' : 'Defend';
+  const ol = $('div', 'opts', r);
+  for (const [v, t] of options(side)) {
+    const b = $('button', 'opt' + (v === cur() ? ' on' : ''), ol);
+    b._v = v;
+    b.textContent = t;
+    b.onclick = () => {
+      click();
+      pick(v);
+    };
+  }
+  cv.addEventListener('pointerdown', e => {
+    const h = planHit(cv, e, side);
+    if (h !== undefined) {
+      click();
+      pick(h);
+    }
+  });
+  $('h3', '', r).textContent = 'Kit';
+  const ks = $('div', 'kits scroll', r);
+  const drawKits = () => {
+    ks.innerHTML = '';
+    lo.list.forEach((l, i) => {
+      const c = $('button', 'kit' + (i === lo[side] ? ' on' : ''), ks);
+      $('b', '', c).textContent = l.name;
+      const w = $('div', '', c);
+      w.append(gunPic(l.primary, 64, 22) || icon(famCls(l.primary), 14));
+      for (const g of l[side]) w.append(icon(gadgetIcon(g), 17));
+      c.onclick = () => {
+        click();
+        lo[side] = i;
+        saveLoadouts();
+        drawKits();
+        if (rePick) rePick();
+      };
+      if (i === lo[side])
+        requestAnimationFrame(() => {
+          ks.scrollLeft = c.offsetLeft - ks.clientWidth / 2 + c.offsetWidth / 2;
+        });
+    });
+  };
+  drawKits();
+  const gg = $('div', 'gads', r),
+    defs = G.gadgets.defs || {};
+  const drawG = () => {
+    gg.innerHTML = '';
+    for (const id of L0()[side]) {
+      const d = defs[id] || { name: id, desc: '' },
+        c = $('div', 'gd', gg);
+      c.append(icon(gadgetIcon(id), 24));
+      const t = $('div', '', c);
+      $('b', '', t).textContent = d.name + (d.count && d.count < 10 ? ' ×' + d.count : '');
+      $('span', '', t).textContent = d.desc || '';
+    }
+  };
+  drawG();
+  ks.addEventListener('click', drawG);
+  S[compact ? 'redeploy' : 'deploy'].layout = draw;
+  requestAnimationFrame(draw);
+  return draw;
+}
+S.deploy = {
+  build(p) {
+    const side = cfg.startSide;
+    head(p, side === 'attack' ? 'Attack' : 'Defend', null, 'Round 1');
+    deployBody(p, side);
+    const f = $('footer', 'mf', p);
+    btn(f, 'Edit kit', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet');
+    btn(f, lookOf(side)?.name ? cap(lookOf(side).name) : 'Operator', () => menu.show('operators', { side }), 'sm', 'op');
+    $('span', 'grow', f);
+    const b = btn(
+      f,
+      'Deploy',
+      async () => {
+        b.disabled = true;
+        b.querySelector('span').textContent = 'Loading guns';
+        input.toggles.ads = input.toggles.crouch = false;
+        store.set('setup', cfg);
+        const o = other(side);
+        if (o === 'attack') cfg.spawn ||= 0;
+        try {
+          await G.match.start({
+            difficulty: cfg.difficulty,
+            startSide: side,
+            site: side === 'defend' ? cfg.site : null,
+            spawn: cfg.spawn,
+            attack: cfgOf('attack'),
+            defend: cfgOf('defend'),
+          });
+        } catch (e) {
+          console.error(e);
+        }
+        if (cur === 'deploy') menu.hide();
+      },
+      'hot big',
+      'play',
+    );
+  },
+};
+const cap = s => s.charAt(0) + s.slice(1).toLowerCase(),
+  lookOf = side => {
+    const L = G.ops.LOOKS?.[side] || [];
+    return L.find(l => l.id === lo.looks[side]) || L[0];
+  };
+const other = s => (s === 'attack' ? 'defend' : 'attack');
+S.redeploy = {
+  build(p) {
+    const side = nextSide() || 'attack';
+    const h = $('header', 'mh', p);
+    $('h2', '', h).textContent = 'Next: ' + (side === 'attack' ? 'Attack' : 'Defend');
+    $('span', 'sub', h).textContent = 'Round ' + (G.match.round + 1);
+    this.c = $('span', 'cd', h);
+    this.t = performance.now() + 3400;
+    const apply = () => {
+      const c = G.match.cfg;
+      if (!c) return;
+      c.site = side === 'defend' ? cfg.site : null;
+      c.spawn = cfg.spawn;
+      c[side] = cfgOf(side);
+    };
+    rePick = apply;
+    apply();
+    deployBody(p, side, true);
+  },
+  update() {
+    const s = Math.max(0, Math.ceil((this.t - performance.now()) / 1000));
+    if (this.c && this.c._s !== s) {
+      this.c._s = s;
+      this.c.textContent = s ? 'Starts in ' + s : 'Moving out';
+    }
+  },
+  hide() {
+    rePick = null;
+  },
+};
 // ------------------------------------------------------------------ round end (does not block the game)
-const WHY = { eliminated: ['Every defender down', 'Every attacker down'], time: 'Time ran out', detonated: 'The charge went off', defused: 'The charge was defused' };
-S.roundend = { build(p, { e } = {}) { const us = e?.winner === 'us', b = $('div', 're ' + (us ? 'win' : 'lose'), p); $('em', '', b).textContent = 'Round ' + G.match.round; $('h1', '', b).textContent = us ? 'Round won' : 'Round lost'; const y = WHY[e?.reason] || ''; $('p', '', b).textContent = Array.isArray(y) ? (us ? 'You wiped them out' : 'Your squad was wiped out') : y; const s = $('div', 'rs', b); $('b', 'us', s).textContent = G.match.score[0]; $('i', '', s); $('b', 'th', s).textContent = G.match.score[1]; } };
+const WHY = {
+  eliminated: ['Every defender down', 'Every attacker down'],
+  time: 'Time ran out',
+  detonated: 'The charge went off',
+  defused: 'The charge was defused',
+};
+S.roundend = {
+  build(p, { e } = {}) {
+    const us = e?.winner === 'us',
+      b = $('div', 're ' + (us ? 'win' : 'lose'), p);
+    $('em', '', b).textContent = 'Round ' + G.match.round;
+    $('h1', '', b).textContent = us ? 'Round won' : 'Round lost';
+    const y = WHY[e?.reason] || '';
+    $('p', '', b).textContent = Array.isArray(y) ? (us ? 'You wiped them out' : 'Your squad was wiped out') : y;
+    const s = $('div', 'rs', b);
+    $('b', 'us', s).textContent = G.match.score[0];
+    $('i', '', s);
+    $('b', 'th', s).textContent = G.match.score[1];
+  },
+};
 // ------------------------------------------------------------------ match end
-S.matchend = { build(p, { e } = {}) {
-  const m = G.match, s = e?.stats || m.stats || {}, t = hud.track, sc = e?.score || m.score || [0, 0]; p.classList.add(e?.won ? 'win' : 'lose'); const a = $('div', 'ml', p); $('h1', '', a).textContent = e?.won ? 'House secured' : 'House lost'; const q = $('div', 'rs', a); $('b', 'us', q).textContent = sc[0]; $('i', '', q); $('b', 'th', q).textContent = sc[1]; const pt = $('div', 'pts', a); $('b', '', pt).textContent = (s.score || 0).toLocaleString('en-US'); $('span', '', pt).textContent = 'points';
-  const g = $('div', 'st', a), acc = t.shots ? Math.round(Math.min(1, t.hits / t.shots) * 100) : 0; for (const [n, v] of [['Kills', s.kills || 0], ['Deaths', s.deaths || 0], ['Headshots', s.headshots || 0], ['Wallbangs', t.wallbangs], ['Accuracy', acc + '%'], ['Damage', Math.round(s.damage || 0)], ['Breaches', s.breaches || 0], ['Best streak', t.best]]) { const d = $('div', '', g); $('b', '', d).textContent = v; $('span', '', d).textContent = n; }
-  const r = $('div', 'mr', p); const bd = $('div', 'sb on in', r); drawBoard(bd); bd.querySelector('.sbh').remove(); const f = $('footer', 'mf', p); btn(f, 'Main menu', () => { G.match.quit(); menu.show('title'); }, ''); btn(f, 'Change kit', () => { G.match.quit(); stack = ['title', 'setup', 'deploy']; menu.show('loadout', { back: true, li: lo.attack }); }, '', 'helmet'); $('span', 'grow', f); btn(f, 'Play again', () => { cfg.startSide = other(cfg.startSide); G.match.quit(); stack = ['title', 'setup']; menu.show('deploy', { back: true }); }, 'hot big', 'play');
-} };
+S.matchend = {
+  build(p, { e } = {}) {
+    const m = G.match,
+      s = e?.stats || m.stats || {},
+      t = hud.track,
+      sc = e?.score || m.score || [0, 0];
+    p.classList.add(e?.won ? 'win' : 'lose');
+    const a = $('div', 'ml', p);
+    $('h1', '', a).textContent = e?.won ? 'House secured' : 'House lost';
+    const q = $('div', 'rs', a);
+    $('b', 'us', q).textContent = sc[0];
+    $('i', '', q);
+    $('b', 'th', q).textContent = sc[1];
+    const pt = $('div', 'pts', a);
+    $('b', '', pt).textContent = (s.score || 0).toLocaleString('en-US');
+    $('span', '', pt).textContent = 'points';
+    const g = $('div', 'st', a),
+      acc = t.shots ? Math.round(Math.min(1, t.hits / t.shots) * 100) : 0;
+    for (const [n, v] of [
+      ['Kills', s.kills || 0],
+      ['Deaths', s.deaths || 0],
+      ['Headshots', s.headshots || 0],
+      ['Wallbangs', t.wallbangs],
+      ['Accuracy', acc + '%'],
+      ['Damage', Math.round(s.damage || 0)],
+      ['Breaches', s.breaches || 0],
+      ['Best streak', t.best],
+    ]) {
+      const d = $('div', '', g);
+      $('b', '', d).textContent = v;
+      $('span', '', d).textContent = n;
+    }
+    const r = $('div', 'mr', p);
+    const bd = $('div', 'sb on in', r);
+    drawBoard(bd);
+    bd.querySelector('.sbh').remove();
+    const f = $('footer', 'mf', p);
+    btn(
+      f,
+      'Main menu',
+      () => {
+        G.match.quit();
+        menu.show('title');
+      },
+      '',
+    );
+    btn(
+      f,
+      'Change kit',
+      () => {
+        G.match.quit();
+        stack = ['title', 'setup', 'deploy'];
+        menu.show('loadout', { back: true, li: lo.attack });
+      },
+      '',
+      'helmet',
+    );
+    $('span', 'grow', f);
+    btn(
+      f,
+      'Play again',
+      () => {
+        cfg.startSide = other(cfg.startSide);
+        G.match.quit();
+        stack = ['title', 'setup'];
+        menu.show('deploy', { back: true });
+      },
+      'hot big',
+      'play',
+    );
+  },
+};
 // ------------------------------------------------------------------ pause
-S.pause = { build(p) { const l = $('div', 'pl', p); $('h1', '', l).textContent = 'Paused'; $('p', '', l).textContent = `Round ${G.match.round}, ${G.match.score?.[0] || 0} to ${G.match.score?.[1] || 0}`; btn(l, 'Resume', () => menu.resume(), 'hot big', 'play'); btn(l, 'Settings', () => menu.show('settings'), '', 'gear'); btn(l, 'How to play', () => menu.show('how'), '', 'hand'); const q = btn(l, 'Leave match', () => { if (!q._a) { q._a = 1; q.classList.add('warn'); q.querySelector('span').textContent = 'Tap again to leave'; return; } G.paused = false; G.audio.duck?.(false); G.match.quit(); menu.show('title'); }, 'quiet', 'dead'); const b = $('div', 'sb on in', p); drawBoard(b); } };
+S.pause = {
+  build(p) {
+    const l = $('div', 'pl', p);
+    $('h1', '', l).textContent = 'Paused';
+    $('p', '', l).textContent = `Round ${G.match.round}, ${G.match.score?.[0] || 0} to ${G.match.score?.[1] || 0}`;
+    btn(l, 'Resume', () => menu.resume(), 'hot big', 'play');
+    btn(l, 'Settings', () => menu.show('settings'), '', 'gear');
+    btn(l, 'How to play', () => menu.show('how'), '', 'hand');
+    const q = btn(
+      l,
+      'Leave match',
+      () => {
+        if (!q._a) {
+          q._a = 1;
+          q.classList.add('warn');
+          q.querySelector('span').textContent = 'Tap again to leave';
+          return;
+        }
+        G.paused = false;
+        G.audio.duck?.(false);
+        G.match.quit();
+        menu.show('title');
+      },
+      'quiet',
+      'dead',
+    );
+    const b = $('div', 'sb on in', p);
+    drawBoard(b);
+  },
+};
 // ------------------------------------------------------------------ settings
 const pct = v => Math.round(v * 100) + '%';
-S.settings = { tab: 'controls', build(p) {
-  const h = head(p, 'Settings'), body = $('div', 'set scroll', p); const T = seg(h, [['controls', 'Controls'], ['audio', 'Sound'], ['video', 'Picture']], this.tab, v => { this.tab = v; fill(); }); T.classList.add('tabs');
-  const row = (n, d) => { const r = $('div', 'sr', body), t = $('div', 'n', r); $('b', '', t).textContent = n; if (d) $('span', '', t).textContent = d; return r; };
-  const slide = (n, k, a, b, st, f = pct, d, cb) => { const r = row(n, d), i = $('input', '', r); i.type = 'range'; i.min = a; i.max = b; i.step = st; i.value = settings[k]; i.setAttribute('aria-label', n); const o = $('output', '', r); const u = () => { o.textContent = f(+i.value); i.style.setProperty('--p', (i.value - a) / (b - a) * 100 + '%'); }; i.oninput = () => { settings[k] = +i.value; u(); cb?.(+i.value); }; i.onchange = () => { saveSettings(); click(); }; u(); };
-  const tog = (n, k, d, cb) => { const r = row(n, d), b = $('button', 'tg' + (settings[k] ? ' on' : ''), r, '<i></i>'); b.setAttribute('aria-label', n); b.onclick = () => { setSetting(k, !settings[k]); b.classList.toggle('on', !!settings[k]); click(); cb?.(settings[k]); }; }; const choice = (n, k, o, d, cb) => seg(row(n, d), o, settings[k], v => { setSetting(k, v); cb?.(v); });
-  const sw = (n, k, map, d) => { const s = $('div', 'sws', row(n, d)); for (const c in map) { const b = $('button', settings[k] === c ? 'on' : '', s); b.style.setProperty('--c', map[c]); b.setAttribute('aria-label', n + ' ' + c); b.onclick = () => { click(); setSetting(k, c); for (const q of s.children) q.classList.toggle('on', q === b); menu.relayout(); }; } }, group = t => { $('h3', 'grp', body).textContent = t; };
-  const fill = () => { body.innerHTML = ''; body.scrollTop = 0; const t = input.touch, pad = input.device === 'pad', rl = () => menu.relayout();
-    if (this.tab === 'controls') { testPad(body);
-      if (t || pad) { slide('Look sensitivity', 'sens', 0.3, 2.5, 0.05); slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight'); } else { slide('Mouse sensitivity', 'mouseSens', 0.2, 3, 0.05); slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight'); } slide('Scope sensitivity', 'scopeSens', 0.4, 1.6, 0.05, pct, 'On top of that, for 2x and stronger');
-      if (t) { slide('Flick boost', 'accel', 0, 1, 0.05, pct, 'Fast swipes turn further'); tog('Aim assist', 'aimAssist', 'Slows the view near an enemy you can see'); choice('Layout', 'layoutPreset', [['thumbs', 'Two thumbs'], ['claw', 'Claw'], ['left', 'Left-handed']], 'Claw puts fire and aim under your index fingers', () => { setSetting('buttonLayout', {}); input.place(); }); const e = row('Button layout', 'Move, resize and fade every button'); btn(e, 'Edit', () => menu.show('editor'), 'sm', 'move'); tog('Left fire button', 'leftFire', 'Shoot with the left thumb, aim with the right', () => input.place()); tog('Tap to fire', 'tapFire', 'A quick tap on the look side shoots once'); tog('Auto sprint', 'autoSprint', 'Push the stick all the way to run'); choice('Gyro aim', 'gyro', [[false, 'Off'], ['ads', 'Aiming'], [true, 'Always']], 'Tilt the phone to fine-tune', async v => { if (!await enableGyro(v) && v) hud.toast('This browser will not share motion data'); }); tog('Vibration', 'haptics'); } else tog('Hold to aim', 'adsHold', 'Off makes right mouse a toggle');
-      tog('Invert vertical look', 'invert'); const c = row('Tips', 'The first-match prompts'); btn(c, 'Show again', e => { coach.reset(); e.currentTarget.querySelector('span').textContent = 'On for next match'; }, 'sm'); }
-    if (this.tab === 'audio') { const v = () => G.audio.setVolumes?.(); slide('Master volume', 'volume', 0, 1, 0.05, pct, '', v); slide('Music', 'music', 0, 1, 0.05, pct, '', v); tog('Hit sounds', 'hitSound', 'Tick on hit, ding on headshot, crunch on kill'); const e = row('Test', 'Your gun, then a headshot'); btn(e, 'Play', () => { G.audio.unlock?.(); G.audio.gunshot?.({ own: true, stats: gstats(lo.list[lo.attack].primary), family: lo.list[lo.attack].primary?.family }); setTimeout(() => G.audio.play?.('head'), 420); setTimeout(() => G.audio.play?.('kill'), 700); }, 'sm', 'play'); }
-    if (this.tab === 'video') { choice('Graphics', 'tier', [['auto', 'Auto'], ['low', 'Low'], ['med', 'Med'], ['high', 'High']], 'Now running ' + ({ low: 'low', med: 'medium', high: 'high' }[G.q?.tier] || ''), setQuality); slide('Field of view', 'fov', 60, 95, 1, v => v + '°'); slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match'); sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed'); sw('Crosshair color', 'xhColor', XH); slide('Crosshair size', 'xhSize', 0.7, 1.6, 0.1); if (t) slide('Button opacity', 'opacity', 0.25, 1, 0.05, pct, '', () => input.place()); tog('Show frame rate', 'showFps'); if (document.documentElement.requestFullscreen) btn(row('Full screen'), 'Go full screen', goFullscreen, 'sm'); }
-    btn($('div', 'sr end', body), 'Restore defaults', () => { Object.assign(settings, DEFAULTS, { buttonLayout: settings.buttonLayout, coach: settings.coach }); saveSettings(); G.audio.setVolumes?.(); rl(); fill(); }, 'sm quiet'); void rl; };
-  fill();
-} };
+S.settings = {
+  tab: 'controls',
+  build(p) {
+    const h = head(p, 'Settings'),
+      body = $('div', 'set scroll', p);
+    const T = seg(
+      h,
+      [
+        ['controls', 'Controls'],
+        ['audio', 'Sound'],
+        ['video', 'Picture'],
+      ],
+      this.tab,
+      v => {
+        this.tab = v;
+        fill();
+      },
+    );
+    T.classList.add('tabs');
+    const row = (n, d) => {
+      const r = $('div', 'sr', body),
+        t = $('div', 'n', r);
+      $('b', '', t).textContent = n;
+      if (d) $('span', '', t).textContent = d;
+      return r;
+    };
+    const slide = (n, k, a, b, st, f = pct, d, cb) => {
+      const r = row(n, d),
+        i = $('input', '', r);
+      i.type = 'range';
+      i.min = a;
+      i.max = b;
+      i.step = st;
+      i.value = settings[k];
+      i.setAttribute('aria-label', n);
+      const o = $('output', '', r);
+      const u = () => {
+        o.textContent = f(+i.value);
+        i.style.setProperty('--p', ((i.value - a) / (b - a)) * 100 + '%');
+      };
+      i.oninput = () => {
+        settings[k] = +i.value;
+        u();
+        cb?.(+i.value);
+      };
+      i.onchange = () => {
+        saveSettings();
+        click();
+      };
+      u();
+    };
+    const tog = (n, k, d, cb) => {
+      const r = row(n, d),
+        b = $('button', 'tg' + (settings[k] ? ' on' : ''), r, '<i></i>');
+      b.setAttribute('aria-label', n);
+      b.onclick = () => {
+        setSetting(k, !settings[k]);
+        b.classList.toggle('on', !!settings[k]);
+        click();
+        cb?.(settings[k]);
+      };
+    };
+    const choice = (n, k, o, d, cb) =>
+      seg(row(n, d), o, settings[k], v => {
+        setSetting(k, v);
+        cb?.(v);
+      });
+    const sw = (n, k, map, d) => {
+        const s = $('div', 'sws', row(n, d));
+        for (const c in map) {
+          const b = $('button', settings[k] === c ? 'on' : '', s);
+          b.style.setProperty('--c', map[c]);
+          b.setAttribute('aria-label', n + ' ' + c);
+          b.onclick = () => {
+            click();
+            setSetting(k, c);
+            for (const q of s.children) q.classList.toggle('on', q === b);
+            menu.relayout();
+          };
+        }
+      },
+      group = t => {
+        $('h3', 'grp', body).textContent = t;
+      };
+    const fill = () => {
+      body.innerHTML = '';
+      body.scrollTop = 0;
+      const t = input.touch,
+        pad = input.device === 'pad',
+        rl = () => menu.relayout();
+      if (this.tab === 'controls') {
+        testPad(body);
+        if (t || pad) {
+          slide('Look sensitivity', 'sens', 0.3, 2.5, 0.05);
+          slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight');
+        } else {
+          slide('Mouse sensitivity', 'mouseSens', 0.2, 3, 0.05);
+          slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight');
+        }
+        slide('Scope sensitivity', 'scopeSens', 0.4, 1.6, 0.05, pct, 'On top of that, for 2x and stronger');
+        if (t) {
+          slide('Flick boost', 'accel', 0, 1, 0.05, pct, 'Fast swipes turn further');
+          tog('Aim assist', 'aimAssist', 'Slows the view near an enemy you can see');
+          choice(
+            'Layout',
+            'layoutPreset',
+            [
+              ['thumbs', 'Two thumbs'],
+              ['claw', 'Claw'],
+              ['left', 'Left-handed'],
+            ],
+            'Claw puts fire and aim under your index fingers',
+            () => {
+              setSetting('buttonLayout', {});
+              input.place();
+            },
+          );
+          const e = row('Button layout', 'Move, resize and fade every button');
+          btn(e, 'Edit', () => menu.show('editor'), 'sm', 'move');
+          tog('Left fire button', 'leftFire', 'Shoot with the left thumb, aim with the right', () => input.place());
+          tog('Tap to fire', 'tapFire', 'A quick tap on the look side shoots once');
+          tog('Auto sprint', 'autoSprint', 'Push the stick all the way to run');
+          choice(
+            'Gyro aim',
+            'gyro',
+            [
+              [false, 'Off'],
+              ['ads', 'Aiming'],
+              [true, 'Always'],
+            ],
+            'Tilt the phone to fine-tune',
+            async v => {
+              if (!(await enableGyro(v)) && v) hud.toast('This browser will not share motion data');
+            },
+          );
+          tog('Vibration', 'haptics');
+        } else tog('Hold to aim', 'adsHold', 'Off makes right mouse a toggle');
+        tog('Invert vertical look', 'invert');
+        const c = row('Tips', 'The first-match prompts');
+        btn(
+          c,
+          'Show again',
+          e => {
+            coach.reset();
+            e.currentTarget.querySelector('span').textContent = 'On for next match';
+          },
+          'sm',
+        );
+      }
+      if (this.tab === 'audio') {
+        const v = () => G.audio.setVolumes?.();
+        slide('Master volume', 'volume', 0, 1, 0.05, pct, '', v);
+        slide('Music', 'music', 0, 1, 0.05, pct, '', v);
+        tog('Hit sounds', 'hitSound', 'Tick on hit, ding on headshot, crunch on kill');
+        const e = row('Test', 'Your gun, then a headshot');
+        btn(
+          e,
+          'Play',
+          () => {
+            G.audio.unlock?.();
+            G.audio.gunshot?.({ own: true, stats: gstats(lo.list[lo.attack].primary), family: lo.list[lo.attack].primary?.family });
+            setTimeout(() => G.audio.play?.('head'), 420);
+            setTimeout(() => G.audio.play?.('kill'), 700);
+          },
+          'sm',
+          'play',
+        );
+      }
+      if (this.tab === 'video') {
+        choice(
+          'Graphics',
+          'tier',
+          [
+            ['auto', 'Auto'],
+            ['low', 'Low'],
+            ['med', 'Med'],
+            ['high', 'High'],
+          ],
+          'Now running ' + ({ low: 'low', med: 'medium', high: 'high' }[G.q?.tier] || ''),
+          setQuality,
+        );
+        slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
+        slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
+        sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed');
+        sw('Crosshair color', 'xhColor', XH);
+        slide('Crosshair size', 'xhSize', 0.7, 1.6, 0.1);
+        if (t) slide('Button opacity', 'opacity', 0.25, 1, 0.05, pct, '', () => input.place());
+        tog('Show frame rate', 'showFps');
+        if (document.documentElement.requestFullscreen) btn(row('Full screen'), 'Go full screen', goFullscreen, 'sm');
+      }
+      btn(
+        $('div', 'sr end', body),
+        'Restore defaults',
+        () => {
+          Object.assign(settings, DEFAULTS, { buttonLayout: settings.buttonLayout, coach: settings.coach });
+          saveSettings();
+          G.audio.setVolumes?.();
+          rl();
+          fill();
+        },
+        'sm quiet',
+      );
+      void rl;
+    };
+    fill();
+  },
+};
 // drag here to feel the sensitivity: a strip of the street slides exactly as far as the view would turn
 function testPad(p) {
-  const w = $('div', 'tp', p), c = $('canvas', '', w), o = $('span', '', w); let a = 0, id = null, lx = 0, lt = 0, from = 0, dist = 0; const g = c.getContext('2d'), draw = () => { const W = c.clientWidth, H = c.clientHeight; if (!W) return; if (c.width !== W) { c.width = W; c.height = H; } g.fillStyle = '#2b3547'; g.fillRect(0, 0, W, H); g.fillStyle = '#4b4434'; g.fillRect(0, H * .72, W, H); const f = 74 * W / H > 200 ? 100 : 74, k = W / f; for (let d = -180; d < 540; d += 15) { let x = ((d - a) % 360 + 540) % 360 - 180; x = W / 2 + x * k; if (x < -80 || x > W + 80) continue; const n = ((d % 360) + 360) % 360; g.fillStyle = n % 90 === 0 ? '#efe6d4' : n % 45 === 0 ? '#a4573d' : '#7a5232'; const h = n % 90 === 0 ? .62 : n % 45 === 0 ? .46 : .3, bw = n % 90 === 0 ? 44 : 22; g.fillRect(Math.round(x - bw / 2), Math.round(H * (.72 - h)), bw, Math.round(H * h)); if (n % 90 === 0) { g.fillStyle = '#ff7a14'; g.fillRect(Math.round(x - 5), Math.round(H * .3), 10, 10); } } g.fillStyle = 'rgba(242,234,217,.9)'; g.fillRect(W / 2 - 7, H / 2 - 1, 14, 2); g.fillRect(W / 2 - 1, H / 2 - 7, 2, 14); };
-  const K = (dx, dt) => (input.touch ? TOUCH_K * settings.sens * accelCurve(Math.abs(dx) / dt) : 0.0021 * settings.mouseSens) * 57.296; const idleText = () => { o.textContent = input.touch ? 'Drag to test. A slow 3 cm swipe turns ' + Math.round(189 * TOUCH_K * settings.sens * 57.296) + '°' : 'Drag to test. 10 cm at 800 DPI turns ' + Math.round(3150 * 0.0021 * settings.mouseSens * 57.296) + '°'; }; idleText(); requestAnimationFrame(draw); p.addEventListener('input', idleText);
-  c.addEventListener('pointerdown', e => { id = e.pointerId; lx = px(e); lt = e.timeStamp; from = a; dist = 0; try { c.setPointerCapture(id); } catch {} e.preventDefault(); }); c.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const x = px(e), dx = x - lx, dt = Math.max(4, e.timeStamp - lt); lx = x; lt = e.timeStamp; a -= dx * K(dx, dt); dist += Math.abs(dx); o.textContent = Math.round(Math.abs(a - from)) + '° turned'; draw(); }); const up = e => { if (e.pointerId === id) { id = null; } }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  const w = $('div', 'tp', p),
+    c = $('canvas', '', w),
+    o = $('span', '', w);
+  let a = 0,
+    id = null,
+    lx = 0,
+    lt = 0,
+    from = 0,
+    dist = 0;
+  const g = c.getContext('2d'),
+    draw = () => {
+      const W = c.clientWidth,
+        H = c.clientHeight;
+      if (!W) return;
+      if (c.width !== W) {
+        c.width = W;
+        c.height = H;
+      }
+      g.fillStyle = '#2b3547';
+      g.fillRect(0, 0, W, H);
+      g.fillStyle = '#4b4434';
+      g.fillRect(0, H * 0.72, W, H);
+      const f = (74 * W) / H > 200 ? 100 : 74,
+        k = W / f;
+      for (let d = -180; d < 540; d += 15) {
+        let x = ((((d - a) % 360) + 540) % 360) - 180;
+        x = W / 2 + x * k;
+        if (x < -80 || x > W + 80) continue;
+        const n = ((d % 360) + 360) % 360;
+        g.fillStyle = n % 90 === 0 ? '#efe6d4' : n % 45 === 0 ? '#a4573d' : '#7a5232';
+        const h = n % 90 === 0 ? 0.62 : n % 45 === 0 ? 0.46 : 0.3,
+          bw = n % 90 === 0 ? 44 : 22;
+        g.fillRect(Math.round(x - bw / 2), Math.round(H * (0.72 - h)), bw, Math.round(H * h));
+        if (n % 90 === 0) {
+          g.fillStyle = '#ff7a14';
+          g.fillRect(Math.round(x - 5), Math.round(H * 0.3), 10, 10);
+        }
+      }
+      g.fillStyle = 'rgba(242,234,217,.9)';
+      g.fillRect(W / 2 - 7, H / 2 - 1, 14, 2);
+      g.fillRect(W / 2 - 1, H / 2 - 7, 2, 14);
+    };
+  const K = (dx, dt) => (input.touch ? TOUCH_K * settings.sens * accelCurve(Math.abs(dx) / dt) : 0.0021 * settings.mouseSens) * 57.296;
+  const idleText = () => {
+    o.textContent = input.touch
+      ? 'Drag to test. A slow 3 cm swipe turns ' + Math.round(189 * TOUCH_K * settings.sens * 57.296) + '°'
+      : 'Drag to test. 10 cm at 800 DPI turns ' + Math.round(3150 * 0.0021 * settings.mouseSens * 57.296) + '°';
+  };
+  idleText();
+  requestAnimationFrame(draw);
+  p.addEventListener('input', idleText);
+  c.addEventListener('pointerdown', e => {
+    id = e.pointerId;
+    lx = px(e);
+    lt = e.timeStamp;
+    from = a;
+    dist = 0;
+    try {
+      c.setPointerCapture(id);
+    } catch {}
+    e.preventDefault();
+  });
+  c.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    const x = px(e),
+      dx = x - lx,
+      dt = Math.max(4, e.timeStamp - lt);
+    lx = x;
+    lt = e.timeStamp;
+    a -= dx * K(dx, dt);
+    dist += Math.abs(dx);
+    o.textContent = Math.round(Math.abs(a - from)) + '° turned';
+    draw();
+  });
+  const up = e => {
+    if (e.pointerId === id) {
+      id = null;
+    }
+  };
+  c.addEventListener('pointerup', up);
+  c.addEventListener('pointercancel', up);
 }
 // ------------------------------------------------------------------ button layout editor
-S.editor = { build(p) { root.classList.add('through'); const b = $('div', 'eb', p), n = $('b', '', b); n.textContent = 'Drag a button to move it'; const s = $('label', '', b, '<span>Size</span>'), i = $('input', '', s); i.type = 'range'; i.min = 0.6; i.max = 1.7; i.step = 0.05; i.value = 1; const fx = q => q.style.setProperty('--p', (q.value - q.min) / (q.max - q.min) * 100 + '%'); fx(i); i.oninput = () => { fx(i); input.editSize(+i.value); }; const o = $('label', '', b, '<span>Opacity</span>'), j = $('input', '', o); j.type = 'range'; j.min = 0.25; j.max = 1; j.step = 0.05; j.value = settings.opacity; fx(j); j.oninput = () => { fx(j); setSetting('opacity', +j.value); input.place(); }; btn(b, 'Reset', () => input.resetLayout(), 'sm'); btn(b, 'Done', () => menu.back(), 'sm hot'); input.editLayout((name, k) => { n.textContent = name; i.value = k; fx(i); }); }, hide() { input.editLayout(null); } };
+S.editor = {
+  build(p) {
+    root.classList.add('through');
+    const b = $('div', 'eb', p),
+      n = $('b', '', b);
+    n.textContent = 'Drag a button to move it';
+    const s = $('label', '', b, '<span>Size</span>'),
+      i = $('input', '', s);
+    i.type = 'range';
+    i.min = 0.6;
+    i.max = 1.7;
+    i.step = 0.05;
+    i.value = 1;
+    const fx = q => q.style.setProperty('--p', ((q.value - q.min) / (q.max - q.min)) * 100 + '%');
+    fx(i);
+    i.oninput = () => {
+      fx(i);
+      input.editSize(+i.value);
+    };
+    const o = $('label', '', b, '<span>Opacity</span>'),
+      j = $('input', '', o);
+    j.type = 'range';
+    j.min = 0.25;
+    j.max = 1;
+    j.step = 0.05;
+    j.value = settings.opacity;
+    fx(j);
+    j.oninput = () => {
+      fx(j);
+      setSetting('opacity', +j.value);
+      input.place();
+    };
+    btn(b, 'Reset', () => input.resetLayout(), 'sm');
+    btn(b, 'Done', () => menu.back(), 'sm hot');
+    input.editLayout((name, k) => {
+      n.textContent = name;
+      i.value = k;
+      fx(i);
+    });
+  },
+  hide() {
+    input.editLayout(null);
+  },
+};
 // ------------------------------------------------------------------ how to play
-const KEYS = [['W A S D', 'Move'], ['Shift', 'Sprint'], ['Right mouse', 'Aim'], ['Q  E', 'Lean'], ['C', 'Crouch'], ['Space', 'Jump, vault'], ['R', 'Reload'], ['1  2', 'Swap gun'], ['F', 'Interact'], ['G', 'Gadget'], ['X', 'Other gadget'], ['V', 'Melee'], ['T', 'Drone'], ['Z', 'Ping'], ['B', 'Fire mode'], ['Tab', 'Scores']];
-const CARDS = [['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'], ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'], ['drone', 'Scout first', 'You start each attack with a drone. Anyone it sees stays marked for your team. Tap to ping.'], ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'], ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Close what you cannot watch.'], ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.']];
-S.how = { build(p) { head(p, 'How to play'); const w = $('div', 'hw scroll', p); for (const [a, t, d] of CARDS) { const c = $('div', 'hcard', w); if (a === 'thumbs' && !input.touch) { c.classList.add('keys'); for (const [k, n] of KEYS) { const q = $('div', '', c); $('kbd', '', q).textContent = k; $('span', '', q).textContent = n; } continue; } c.append(art(a)); $('b', '', c).textContent = t; $('p', '', c).textContent = d; } w.addEventListener('wheel', e => { w.scrollLeft += e.deltaY; }, { passive: true }); } };
+const KEYS = [
+  ['W A S D', 'Move'],
+  ['Shift', 'Sprint'],
+  ['Right mouse', 'Aim'],
+  ['Q  E', 'Lean'],
+  ['C', 'Crouch'],
+  ['Space', 'Jump, vault'],
+  ['R', 'Reload'],
+  ['1  2', 'Swap gun'],
+  ['F', 'Interact'],
+  ['G', 'Gadget'],
+  ['X', 'Other gadget'],
+  ['V', 'Melee'],
+  ['T', 'Drone'],
+  ['Z', 'Ping'],
+  ['B', 'Fire mode'],
+  ['Tab', 'Scores'],
+];
+const CARDS = [
+  ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
+  ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'],
+  ['drone', 'Scout first', 'You start each attack with a drone. Anyone it sees stays marked for your team. Tap to ping.'],
+  ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
+  ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Close what you cannot watch.'],
+  ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],
+];
+S.how = {
+  build(p) {
+    head(p, 'How to play');
+    const w = $('div', 'hw scroll', p);
+    for (const [a, t, d] of CARDS) {
+      const c = $('div', 'hcard', w);
+      if (a === 'thumbs' && !input.touch) {
+        c.classList.add('keys');
+        for (const [k, n] of KEYS) {
+          const q = $('div', '', c);
+          $('kbd', '', q).textContent = k;
+          $('span', '', q).textContent = n;
+        }
+        continue;
+      }
+      c.append(art(a));
+      $('b', '', c).textContent = t;
+      $('p', '', c).textContent = d;
+    }
+    w.addEventListener(
+      'wheel',
+      e => {
+        w.scrollLeft += e.deltaY;
+      },
+      { passive: true },
+    );
+  },
+};
 // ------------------------------------------------------------------ career
-S.career = { build(p) {
-  head(p, 'Career'); const c = career, w = $('div', 'cr', p), g = $('div', 'crg', w), r = $('div', 'crl', w), pc = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%'; if (!c.rounds) $('p', 'note crn', g).textContent = 'Play a match and your numbers land here.';
-  for (const [n, v] of [['Matches', c.matches], ['Wins', c.wins], ['Rounds won', pc(c.roundWins, c.rounds)], ['Kills', c.kills], ['K/D', (c.kills / Math.max(1, c.deaths)).toFixed(2)], ['Headshots', pc(c.headshots, c.kills)], ['Accuracy', pc(Math.min(c.hits, c.shots), c.shots)], ['Wallbangs', c.wallbangs], ['Best streak', c.streak], ['Breaches', c.breaches], ['Plants', c.plants], ['Disarms', c.defuses]]) { const d = $('div', 'crt', g); $('b', '', d).textContent = v; $('span', '', d).textContent = n; }
-  $('h3', '', r).textContent = 'Kills by weapon'; const l = $('div', 'gl2 scroll', r), F = G.arsenal.families || {}, L = Object.keys(F).map(k => [c.guns[k] || 0, F[k]]).sort((a, b) => b[0] - a[0]), mx = Math.max(1, L[0]?.[0] || 1); for (const [k, f] of L) { const d = $('div', 'gr' + (k ? '' : ' z'), l); d.append(icon(f.id === 'revolver' ? 'revolver' : f.cls, 12)); $('span', '', d).textContent = f.name; const q = $('div', '', d); $('i', '', q).style.width = k / mx * 100 + '%'; $('b', '', d).textContent = k; }
-} };
+S.career = {
+  build(p) {
+    head(p, 'Career');
+    const c = career,
+      w = $('div', 'cr', p),
+      g = $('div', 'crg', w),
+      r = $('div', 'crl', w),
+      pc = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '0%');
+    if (!c.rounds) $('p', 'note crn', g).textContent = 'Play a match and your numbers land here.';
+    for (const [n, v] of [
+      ['Matches', c.matches],
+      ['Wins', c.wins],
+      ['Rounds won', pc(c.roundWins, c.rounds)],
+      ['Kills', c.kills],
+      ['K/D', (c.kills / Math.max(1, c.deaths)).toFixed(2)],
+      ['Headshots', pc(c.headshots, c.kills)],
+      ['Accuracy', pc(Math.min(c.hits, c.shots), c.shots)],
+      ['Wallbangs', c.wallbangs],
+      ['Best streak', c.streak],
+      ['Breaches', c.breaches],
+      ['Plants', c.plants],
+      ['Disarms', c.defuses],
+    ]) {
+      const d = $('div', 'crt', g);
+      $('b', '', d).textContent = v;
+      $('span', '', d).textContent = n;
+    }
+    $('h3', '', r).textContent = 'Kills by weapon';
+    const l = $('div', 'gl2 scroll', r),
+      F = G.arsenal.families || {},
+      L = Object.keys(F)
+        .map(k => [c.guns[k] || 0, F[k]])
+        .sort((a, b) => b[0] - a[0]),
+      mx = Math.max(1, L[0]?.[0] || 1);
+    for (const [k, f] of L) {
+      const d = $('div', 'gr' + (k ? '' : ' z'), l);
+      d.append(icon(f.id === 'revolver' ? 'revolver' : f.cls, 12));
+      $('span', '', d).textContent = f.name;
+      const q = $('div', '', d);
+      $('i', '', q).style.width = (k / mx) * 100 + '%';
+      $('b', '', d).textContent = k;
+    }
+  },
+};
 // ------------------------------------------------------------------ operators
-const HEAD = { highcut: 'High-cut helmet', heavy: 'Heavy helmet', cap: 'Ball cap', hood: 'Hood', gasmask: 'Gas mask', faceshield: 'Face shield', beanie: 'Beanie', boonie: 'Boonie hat' }, TORSO = { carrier: 'plate carrier', heavy: 'heavy plates', rig: 'chest rig', hoodie: 'hoodie', plaid: 'work shirt', coat: 'long coat' };
-S.operators = { side: 'attack', build(p, o) {
-  this.side = o?.side || this.side; const h = head(p, 'Operators'), st = $('div', 'opst', p), info = $('div', 'opi', p), nm = $('b', '', info), ds = $('span', '', info), list = $('div', 'opl scroll', p); $('span', 'grow', h); seg(h, [['attack', 'Attack'], ['defend', 'Defend']], this.side, v => { this.side = v; stand.reset(); fill(); });
-  const put = () => { const L = lookOf(this.side); if (!L) return; nm.textContent = cap(L.name); ds.textContent = (HEAD[L.head] || 'Bare head') + ', ' + (TORSO[L.torso] || 'light kit'); stand.set(this.side, L.id, lo.list[lo[this.side]].primary); };
-  const fill = () => { list.innerHTML = ''; for (const L of G.ops.LOOKS?.[this.side] || []) { const b = $('button', 'opb' + (lookOf(this.side) === L ? ' on' : ''), list), d = $('i', 'dot', b); d.style.background = `linear-gradient(135deg,#${(L.cloth >>> 0).toString(16).padStart(6, '0')} 50%,#${(L.vest >>> 0).toString(16).padStart(6, '0')} 50%)`; $('span', '', b).textContent = cap(L.name); b.onclick = () => { click('equip'); lo.looks[this.side] = L.id; saveLoadouts(); for (const q of list.children) q.classList.toggle('on', q === b); put(); }; } put(); };
-  let id = null, lx = 0; st.addEventListener('pointerdown', e => { id = e.pointerId; lx = px(e); try { st.setPointerCapture(id); } catch {} }); st.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const x = px(e); stand.rotate((x - lx) * 0.012); lx = x; }); const up = e => { if (e.pointerId === id) id = null; }; st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); fill(); setStage(() => stand.render(0.4, 0.535, 1));
-}, hide() { setStage(null); stand.free(); } };
+const HEAD = {
+    highcut: 'High-cut helmet',
+    heavy: 'Heavy helmet',
+    cap: 'Ball cap',
+    hood: 'Hood',
+    gasmask: 'Gas mask',
+    faceshield: 'Face shield',
+    beanie: 'Beanie',
+    boonie: 'Boonie hat',
+  },
+  TORSO = { carrier: 'plate carrier', heavy: 'heavy plates', rig: 'chest rig', hoodie: 'hoodie', plaid: 'work shirt', coat: 'long coat' };
+S.operators = {
+  side: 'attack',
+  build(p, o) {
+    this.side = o?.side || this.side;
+    const h = head(p, 'Operators'),
+      st = $('div', 'opst', p),
+      info = $('div', 'opi', p),
+      nm = $('b', '', info),
+      ds = $('span', '', info),
+      list = $('div', 'opl scroll', p);
+    $('span', 'grow', h);
+    seg(
+      h,
+      [
+        ['attack', 'Attack'],
+        ['defend', 'Defend'],
+      ],
+      this.side,
+      v => {
+        this.side = v;
+        stand.reset();
+        fill();
+      },
+    );
+    const put = () => {
+      const L = lookOf(this.side);
+      if (!L) return;
+      nm.textContent = cap(L.name);
+      ds.textContent = (HEAD[L.head] || 'Bare head') + ', ' + (TORSO[L.torso] || 'light kit');
+      stand.set(this.side, L.id, lo.list[lo[this.side]].primary);
+    };
+    const fill = () => {
+      list.innerHTML = '';
+      for (const L of G.ops.LOOKS?.[this.side] || []) {
+        const b = $('button', 'opb' + (lookOf(this.side) === L ? ' on' : ''), list),
+          d = $('i', 'dot', b);
+        d.style.background = `linear-gradient(135deg,#${(L.cloth >>> 0).toString(16).padStart(6, '0')} 50%,#${(L.vest >>> 0).toString(16).padStart(6, '0')} 50%)`;
+        $('span', '', b).textContent = cap(L.name);
+        b.onclick = () => {
+          click('equip');
+          lo.looks[this.side] = L.id;
+          saveLoadouts();
+          for (const q of list.children) q.classList.toggle('on', q === b);
+          put();
+        };
+      }
+      put();
+    };
+    let id = null,
+      lx = 0;
+    st.addEventListener('pointerdown', e => {
+      id = e.pointerId;
+      lx = px(e);
+      try {
+        st.setPointerCapture(id);
+      } catch {}
+    });
+    st.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      const x = px(e);
+      stand.rotate((x - lx) * 0.012);
+      lx = x;
+    });
+    const up = e => {
+      if (e.pointerId === id) id = null;
+    };
+    st.addEventListener('pointerup', up);
+    st.addEventListener('pointercancel', up);
+    fill();
+    setStage(() => stand.render(0.4, 0.535, 1));
+  },
+  hide() {
+    setStage(null);
+    stand.free();
+  },
+};
 // ------------------------------------------------------------------ loadout
-S.loadout = { build(p, o) {
-  let li = o?.li ?? lo.edit; lo.edit = li; let pick = null; const h = head(p, 'Loadout'), tabs = $('div', 'fams scroll', h), bd = $('div', 'ld', p); const draw = () => {
-    lo.edit = li; tabs.innerHTML = ''; lo.list.forEach((l, i) => { const b = $('button', i === li ? 'on' : '', tabs); b.textContent = l.name; b.onclick = () => { click(); li = i; pick = null; draw(); }; }); bd.innerHTML = ''; const l = lo.list[li], a = $('div', 'guns', bd);
-    for (const k of ['primary', 'secondary']) { const s = l[k], st = gstats(s), c = $('button', 'gc', a); $('em', '', c).textContent = k === 'primary' ? 'Primary' : 'Secondary'; c.append(gunPic(s, k === 'primary' ? 240 : 150, 66) || icon(famCls(s), k === 'primary' ? 46 : 36)); $('b', '', c).textContent = famName(s); const f = G.arsenal.families?.[s?.family]; $('span', '', c).textContent = f?.role || f?.cls || ''; const q = $('div', 'q', c); for (const [n, v] of [['DMG', st.damage && Math.round(st.damage) + (st.pellets > 1 ? '×' + st.pellets : '')], ['RPM', st.rpm && Math.round(st.rpm)], ['MAG', st.mag]]) if (v) $('i', '', q, `${n} <b>${v}</b>`); const g = $('u', '', c); g.append(icon('hammer', 15, '#15130f', { mono: true }), 'Customize'); c.onclick = () => { click(); menu.show('gunsmith', { li, slot: k }); }; }
-    const r = $('div', 'gk', bd); for (const s of ['attack', 'defend']) { const x = $('div', 'gs', r), hd = $('div', 'gh', x); $('h3', '', hd).textContent = sideName(s) + ' gadgets'; const u = $('button', 'use' + (lo[s] === li ? ' on' : ''), hd); u.textContent = lo[s] === li ? 'Kit in use' : 'Use on ' + s; u.onclick = () => { click(); lo[s] = li; saveLoadouts(); draw(); }; const g = $('div', 'gg', x); const D = Object.values(G.gadgets.defs || {}).filter(d => d.side === s); for (const d of D) { const n = l[s].indexOf(d.id), b = $('button', 'gb' + (n >= 0 ? ' on' : ''), g); b.append(icon(gadgetIcon(d.id), 24)); $('span', '', b).textContent = d.name; b.onclick = () => { click(); if (n < 0) { l[s] = [l[s][1], d.id]; saveLoadouts(); } pick = d; draw(); }; } } const ds = $('p', 'note', r); ds.textContent = pick ? pick.name + '. ' + pick.desc : 'Carry two gadgets on each side. Tap one to swap it in.';
-  }; draw(); this.draw = draw;
-} };
+S.loadout = {
+  build(p, o) {
+    let li = o?.li ?? lo.edit;
+    lo.edit = li;
+    let pick = null;
+    const h = head(p, 'Loadout'),
+      tabs = $('div', 'fams scroll', h),
+      bd = $('div', 'ld', p);
+    const draw = () => {
+      lo.edit = li;
+      tabs.innerHTML = '';
+      lo.list.forEach((l, i) => {
+        const b = $('button', i === li ? 'on' : '', tabs);
+        b.textContent = l.name;
+        b.onclick = () => {
+          click();
+          li = i;
+          pick = null;
+          draw();
+        };
+      });
+      bd.innerHTML = '';
+      const l = lo.list[li],
+        a = $('div', 'guns', bd);
+      for (const k of ['primary', 'secondary']) {
+        const s = l[k],
+          st = gstats(s),
+          c = $('button', 'gc', a);
+        $('em', '', c).textContent = k === 'primary' ? 'Primary' : 'Secondary';
+        c.append(gunPic(s, k === 'primary' ? 240 : 150, 66) || icon(famCls(s), k === 'primary' ? 46 : 36));
+        $('b', '', c).textContent = famName(s);
+        const f = G.arsenal.families?.[s?.family];
+        $('span', '', c).textContent = f?.role || f?.cls || '';
+        const q = $('div', 'q', c);
+        for (const [n, v] of [
+          ['DMG', st.damage && Math.round(st.damage) + (st.pellets > 1 ? '×' + st.pellets : '')],
+          ['RPM', st.rpm && Math.round(st.rpm)],
+          ['MAG', st.mag],
+        ])
+          if (v) $('i', '', q, `${n} <b>${v}</b>`);
+        const g = $('u', '', c);
+        g.append(icon('hammer', 15, '#15130f', { mono: true }), 'Customize');
+        c.onclick = () => {
+          click();
+          menu.show('gunsmith', { li, slot: k });
+        };
+      }
+      const r = $('div', 'gk', bd);
+      for (const s of ['attack', 'defend']) {
+        const x = $('div', 'gs', r),
+          hd = $('div', 'gh', x);
+        $('h3', '', hd).textContent = sideName(s) + ' gadgets';
+        const u = $('button', 'use' + (lo[s] === li ? ' on' : ''), hd);
+        u.textContent = lo[s] === li ? 'Kit in use' : 'Use on ' + s;
+        u.onclick = () => {
+          click();
+          lo[s] = li;
+          saveLoadouts();
+          draw();
+        };
+        const g = $('div', 'gg', x);
+        const D = Object.values(G.gadgets.defs || {}).filter(d => d.side === s);
+        for (const d of D) {
+          const n = l[s].indexOf(d.id),
+            b = $('button', 'gb' + (n >= 0 ? ' on' : ''), g);
+          b.append(icon(gadgetIcon(d.id), 24));
+          $('span', '', b).textContent = d.name;
+          b.onclick = () => {
+            click();
+            if (n < 0) {
+              l[s] = [l[s][1], d.id];
+              saveLoadouts();
+            }
+            pick = d;
+            draw();
+          };
+        }
+      }
+      const ds = $('p', 'note', r);
+      ds.textContent = pick ? pick.name + '. ' + pick.desc : 'Carry two gadgets on each side. Tap one to swap it in.';
+    };
+    draw();
+    this.draw = draw;
+  },
+};
 S.gunsmith = gunsmith(menu, { btn, seg, head, click });

@@ -1,98 +1,590 @@
 // Box parts: furniture from the layout plus generated trim, window frames, hatch covers, corner posts and stairs. One merged mesh.
-import * as THREE from 'three'; import { G } from '../core/ctx.js'; import { litMaterial, U } from '../core/materials.js'; import { shadowMat } from './skins.js'; import { OUTER } from './panels.js';
-const V = THREE.Vector3, M = THREE.Matrix4, E = new THREE.Euler(), m1 = new M(), m2 = new M();
+import * as THREE from 'three';
+import { G } from '../core/ctx.js';
+import { litMaterial, U } from '../core/materials.js';
+import { shadowMat } from './skins.js';
+import { OUTER } from './panels.js';
+const V = THREE.Vector3,
+  M = THREE.Matrix4,
+  E = new THREE.Euler(),
+  m1 = new M(),
+  m2 = new M();
 export const FLAG = { SOLID: 1, PERM: 2, STAIR: 4, GEN: 8, HATCH: 16, BIGTRI: 32 };
-export const SHOCK = { pos: null, par: null }; export const PS = 11; // pos3 normal3 uv2 layer emis ao
-export const parts = { n: 0, props: [], c: null, h: null, B: null, hp: null, hp0: null, alive: null, layer: null, flags: null, surf: [], prop: null, pi: null, parent: null, kids: [], needs: [], needBy: [], min: null, def: [], anch: [], wear: null };
+export const SHOCK = { pos: null, par: null };
+export const PS = 11; // pos3 normal3 uv2 layer emis ao
+export const parts = {
+  n: 0,
+  props: [],
+  c: null,
+  h: null,
+  B: null,
+  hp: null,
+  hp0: null,
+  alive: null,
+  layer: null,
+  flags: null,
+  surf: [],
+  prop: null,
+  pi: null,
+  parent: null,
+  kids: [],
+  needs: [],
+  needBy: [],
+  min: null,
+  def: [],
+  anch: [],
+  wear: null,
+};
 // ---------------------------------------------------------------- generated pieces
 export function generate(layout, P, has) {
-  const out = [], pick = (...n) => n.find(has) || n[n.length - 1], TRIM = pick('trim', 'trim_white', 'wood_white', 'paint_white', 'wood_light', 'plaster'), FR = pick('window_frame', 'trim', 'wood_white', 'wood_light', 'plaster'), HATCH = pick('hatch', 'boards', 'wood_dark'), MET = pick('metal_dark', 'metal', 'steel_reinforce');
-  const add = (id, type, list, x = {}) => { if (list.length) out.push({ id, type, pos: [0, 0, 0], yaw: 0, parts: list, gen: true, ...x }); };
-  for (const p of P) for (const o of p.openings) {
-    const hw = p.hw, L = [], AX = p.U, NX = p.N, at = (u, v, w) => [0, 1, 2].map(k => p.O[k] + p.U[k] * u + p.V[k] * v + p.N[k] * w);
-    // box in panel space -> axis aligned world box
-    const box = (u, v, w, su, sv, sw, tex, surface, hp, o2 = {}) => { const s = [0, 1, 2].map(k => Math.abs(AX[k]) * su + Math.abs(p.V[k]) * sv + Math.abs(NX[k]) * sw); L.push({ p: at(u, v, w), s, tex, surface, hp, parent: -1, hold: [p.i, u, v, su, sv], ...o2 }); };
-    const um = (o.u0 + o.u1) / 2, vm = (o.v0 + o.v1) / 2;
-    if (o.kind === 'hatch') {
-      if (o.covered) { const up = p.upSide === 1 ? -1 : 1; o.hatchProp = out.length; for (let i = 0; i < 5; i++) { const sw = o.w / 5; box(o.u0 + sw * (i + 0.5), vm, up * (hw - 0.045), sw - 0.012, o.h - 0.02, 0.07, HATCH, 'wood', 75, { solid: true, hatch: true, edge: true }); } for (const e of [0.22, 0.78]) box(um, o.v0 + o.h * e, up * (hw - 0.1), o.w - 0.06, 0.09, 0.05, MET, 'metal', 60, { parent: 2 }); }
-      for (const [u, v, su, sv] of [[um, o.v0 + 0.015, o.w, 0.03], [um, o.v1 - 0.015, o.w, 0.03], [o.u0 + 0.015, vm, 0.03, o.h], [o.u1 - 0.015, vm, 0.03, o.h]]) box(u, v, 0, su, sv, p.t - 0.01, TRIM, 'wood', 40);
-      add('hatch_' + o.id, 'hatch', L, { opening: o.id }); continue;
+  const out = [],
+    pick = (...n) => n.find(has) || n[n.length - 1],
+    TRIM = pick('trim', 'trim_white', 'wood_white', 'paint_white', 'wood_light', 'plaster'),
+    FR = pick('window_frame', 'trim', 'wood_white', 'wood_light', 'plaster'),
+    HATCH = pick('hatch', 'boards', 'wood_dark'),
+    MET = pick('metal_dark', 'metal', 'steel_reinforce');
+  const add = (id, type, list, x = {}) => {
+    if (list.length) out.push({ id, type, pos: [0, 0, 0], yaw: 0, parts: list, gen: true, ...x });
+  };
+  for (const p of P)
+    for (const o of p.openings) {
+      const hw = p.hw,
+        L = [],
+        AX = p.U,
+        NX = p.N,
+        at = (u, v, w) => [0, 1, 2].map(k => p.O[k] + p.U[k] * u + p.V[k] * v + p.N[k] * w);
+      // box in panel space -> axis aligned world box
+      const box = (u, v, w, su, sv, sw, tex, surface, hp, o2 = {}) => {
+        const s = [0, 1, 2].map(k => Math.abs(AX[k]) * su + Math.abs(p.V[k]) * sv + Math.abs(NX[k]) * sw);
+        L.push({ p: at(u, v, w), s, tex, surface, hp, parent: -1, hold: [p.i, u, v, su, sv], ...o2 });
+      };
+      const um = (o.u0 + o.u1) / 2,
+        vm = (o.v0 + o.v1) / 2;
+      if (o.kind === 'hatch') {
+        if (o.covered) {
+          const up = p.upSide === 1 ? -1 : 1;
+          o.hatchProp = out.length;
+          for (let i = 0; i < 5; i++) {
+            const sw = o.w / 5;
+            box(o.u0 + sw * (i + 0.5), vm, up * (hw - 0.045), sw - 0.012, o.h - 0.02, 0.07, HATCH, 'wood', 75, {
+              solid: true,
+              hatch: true,
+              edge: true,
+            });
+          }
+          for (const e of [0.22, 0.78]) box(um, o.v0 + o.h * e, up * (hw - 0.1), o.w - 0.06, 0.09, 0.05, MET, 'metal', 60, { parent: 2 });
+        }
+        for (const [u, v, su, sv] of [
+          [um, o.v0 + 0.015, o.w, 0.03],
+          [um, o.v1 - 0.015, o.w, 0.03],
+          [o.u0 + 0.015, vm, 0.03, o.h],
+          [o.u1 - 0.015, vm, 0.03, o.h],
+        ])
+          box(u, v, 0, su, sv, p.t - 0.01, TRIM, 'wood', 40);
+        add('hatch_' + o.id, 'hatch', L, { opening: o.id });
+        continue;
+      }
+      const T = 0.035,
+        D = p.t + 0.012,
+        hd = p.def.type === 'concrete' ? 'plaster' : TRIM,
+        cw = 0.085,
+        cd = 0.022,
+        win = o.kind === 'window';
+      box(o.u0 + T / 2, vm, 0, T, o.h, D, hd, 'wood', 45, { jamb: 1 });
+      box(o.u1 - T / 2, vm, 0, T, o.h, D, hd, 'wood', 45, { jamb: 1 });
+      box(um, o.v1 - T / 2, 0, o.w - T * 2, T, D, hd, 'wood', 45);
+      if (win) box(um, o.v0 + T / 2, 0, o.w - T * 2, T, D, hd, 'wood', 45);
+      for (const s of [1, -1]) {
+        const w = s * (hw + cd / 2);
+        if (o.kind !== 'arch' || true) {
+          const y0 = win ? o.v0 : o.v0,
+            H = o.v1 - y0;
+          box(o.u0 - cw / 2 + 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22);
+          box(o.u1 + cw / 2 - 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22);
+          box(um, o.v1 + cw / 2 - 0.01, w, o.w + cw * 2 + 0.02, cw, cd * 1.3, TRIM, 'wood', 22);
+          if (win) box(um, o.v0 - 0.012, s * (hw + 0.035), o.w + cw * 2 + 0.04, 0.045, 0.085, TRIM, 'wood', 30);
+        }
+      }
+      if (win) {
+        const f = 0.045,
+          gd = 0.045,
+          iw = o.w - T * 2,
+          ih = o.h - T * 2;
+        for (const [u, v, su, sv] of [
+          [o.u0 + T + f / 2, vm, f, ih],
+          [o.u1 - T - f / 2, vm, f, ih],
+          [um, o.v0 + T + f / 2, iw, f],
+          [um, o.v1 - T - f / 2, iw, f],
+        ])
+          box(u, v, 0, su, sv, gd, FR, 'wood', 22, { edge: true });
+        const nx = Math.max(1, Math.round(iw / 0.75)),
+          hasH = ih > 1;
+        for (let i = 1; i < nx; i++) box(o.u0 + T + (iw * i) / nx, vm, 0, 0.034, ih - f * 2, 0.04, FR, 'wood', 14, { edge: true });
+        if (hasH) box(um, o.v0 + T + ih * 0.62, 0, iw - f * 2, 0.034, 0.038, FR, 'wood', 14, { edge: true });
+      }
+      add('trim_' + o.id, 'trim', L, { opening: o.id });
     }
-    const T = 0.035, D = p.t + 0.012, hd = p.def.type === 'concrete' ? 'plaster' : TRIM, cw = 0.085, cd = 0.022, win = o.kind === 'window';
-    box(o.u0 + T / 2, vm, 0, T, o.h, D, hd, 'wood', 45, { jamb: 1 }); box(o.u1 - T / 2, vm, 0, T, o.h, D, hd, 'wood', 45, { jamb: 1 }); box(um, o.v1 - T / 2, 0, o.w - T * 2, T, D, hd, 'wood', 45);
-    if (win) box(um, o.v0 + T / 2, 0, o.w - T * 2, T, D, hd, 'wood', 45);
-    for (const s of [1, -1]) { const w = s * (hw + cd / 2); if (o.kind !== 'arch' || true) { const y0 = win ? o.v0 : o.v0, H = o.v1 - y0; box(o.u0 - cw / 2 + 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22); box(o.u1 + cw / 2 - 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22); box(um, o.v1 + cw / 2 - 0.01, w, o.w + cw * 2 + 0.02, cw, cd * 1.3, TRIM, 'wood', 22); if (win) box(um, o.v0 - 0.012, s * (hw + 0.035), o.w + cw * 2 + 0.04, 0.045, 0.085, TRIM, 'wood', 30); } }
-    if (win) { const f = 0.045, gd = 0.045, iw = o.w - T * 2, ih = o.h - T * 2; for (const [u, v, su, sv] of [[o.u0 + T + f / 2, vm, f, ih], [o.u1 - T - f / 2, vm, f, ih], [um, o.v0 + T + f / 2, iw, f], [um, o.v1 - T - f / 2, iw, f]]) box(u, v, 0, su, sv, gd, FR, 'wood', 22, { edge: true }); const nx = Math.max(1, Math.round(iw / 0.75)), hasH = ih > 1; for (let i = 1; i < nx; i++) box(o.u0 + T + iw * i / nx, vm, 0, 0.034, ih - f * 2, 0.04, FR, 'wood', 14, { edge: true }); if (hasH) box(um, o.v0 + T + ih * 0.62, 0, iw - f * 2, 0.034, 0.038, FR, 'wood', 14, { edge: true }); }
-    add('trim_' + o.id, 'trim', L, { opening: o.id });
-  }
   // corner posts fill the notch where two thick walls meet on the outside
-  const W = P.filter(p => p.wall), nodes = new Map(); for (const p of W) for (const e of [0, 1]) { const x = p.O[0] + p.U[0] * p.w * e, z = p.O[2] + p.U[2] * p.w * e, k = [x.toFixed(2), z.toFixed(2), p.O[1].toFixed(2)].join(); if (!nodes.has(k)) nodes.set(k, { x, z, y: p.O[1], h: 0, k }); const n = nodes.get(k); if (p.h > n.h) n.h = p.h; }
+  const W = P.filter(p => p.wall),
+    nodes = new Map();
+  for (const p of W)
+    for (const e of [0, 1]) {
+      const x = p.O[0] + p.U[0] * p.w * e,
+        z = p.O[2] + p.U[2] * p.w * e,
+        k = [x.toFixed(2), z.toFixed(2), p.O[1].toFixed(2)].join();
+      if (!nodes.has(k)) nodes.set(k, { x, z, y: p.O[1], h: 0, k });
+      const n = nodes.get(k);
+      if (p.h > n.h) n.h = p.h;
+    }
   for (const n of nodes.values()) {
-    const yb = n.y + 0.01, mk = {}; let tx = 0, tz = 0, px = null, pz = null, conc = false;
-    for (const p of W) { if (yb < p.O[1] || yb > p.O[1] + p.h) continue; const du = (n.x - p.O[0]) * p.U[0] + (n.z - p.O[2]) * p.U[2], dn = (n.x - p.O[0]) * p.N[0] + (n.z - p.O[2]) * p.N[2]; if (Math.abs(dn) > 0.02 || du < -0.02 || du > p.w + 0.02) continue; const alongX = Math.abs(p.U[0]) > 0.5; if (alongX) { tx = Math.max(tx, p.hw); px = p; if (du < p.w - 0.05) mk.E = 1; if (du > 0.05) mk.W = 1; } else { tz = Math.max(tz, p.hw); pz = p; if (du < p.w - 0.05) mk.S = 1; if (du > 0.05) mk.N = 1; } if (p.type === 'concrete') conc = true; }
-    const parts2 = [], arms = !!mk.E + !!mk.W + !!mk.S + !!mk.N; if (arms > 2) continue; const matOf = (p, dir) => { const s = p.N[0] * dir[0] + p.N[2] * dir[1] > 0 ? 0 : 1; return p.skin[s]; };
-    const seg = Math.max(1, Math.round(n.h / 0.75)), put = (x0, x1, z0, z1, fx, fz) => { const outer = [fx, fz].some(m => m && OUTER.has(m.mat)); for (let i = 0; i < seg; i++) parts2.push({ p: [(x0 + x1) / 2, n.y + n.h * (i + 0.5) / seg, (z0 + z1) / 2], s: [x1 - x0, n.h / seg, z1 - z0], tex: (fx || fz).mat, texX: fx?.mat, texZ: fz?.mat, surface: outer ? ((fx || fz).mat === 'brick' ? 'brick' : 'wood') : 'drywall', hp: conc ? 1e9 : outer ? 260 : 40, parent: -1, wuv: true, base: n.y, perm: conc, holdAny: [px, pz] }); };
-    if (tx && tz) { for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const cov = (sx > 0 ? mk.E : mk.W) || (sz > 0 ? mk.S : mk.N); if (cov) continue; const a = n.x, b = n.x + sx * tz, c = n.z, d = n.z + sz * tx; put(Math.min(a, b), Math.max(a, b), Math.min(c, d), Math.max(c, d), matOf(pz, [sx, 0]), matOf(px, [0, sz])); } }
-    else if (arms === 1) { const p = px || pz, sk = p.skin[0], q = 0.015; if (px) { const s = mk.E ? -1 : 1; put(n.x + (s < 0 ? -q : 0), n.x + (s < 0 ? 0 : q), n.z - p.hw, n.z + p.hw, sk, p.skin[0]); } else { const s = mk.S ? -1 : 1; put(n.x - p.hw, n.x + p.hw, n.z + (s < 0 ? -q : 0), n.z + (s < 0 ? 0 : q), p.skin[0], sk); } }
+    const yb = n.y + 0.01,
+      mk = {};
+    let tx = 0,
+      tz = 0,
+      px = null,
+      pz = null,
+      conc = false;
+    for (const p of W) {
+      if (yb < p.O[1] || yb > p.O[1] + p.h) continue;
+      const du = (n.x - p.O[0]) * p.U[0] + (n.z - p.O[2]) * p.U[2],
+        dn = (n.x - p.O[0]) * p.N[0] + (n.z - p.O[2]) * p.N[2];
+      if (Math.abs(dn) > 0.02 || du < -0.02 || du > p.w + 0.02) continue;
+      const alongX = Math.abs(p.U[0]) > 0.5;
+      if (alongX) {
+        tx = Math.max(tx, p.hw);
+        px = p;
+        if (du < p.w - 0.05) mk.E = 1;
+        if (du > 0.05) mk.W = 1;
+      } else {
+        tz = Math.max(tz, p.hw);
+        pz = p;
+        if (du < p.w - 0.05) mk.S = 1;
+        if (du > 0.05) mk.N = 1;
+      }
+      if (p.type === 'concrete') conc = true;
+    }
+    const parts2 = [],
+      arms = !!mk.E + !!mk.W + !!mk.S + !!mk.N;
+    if (arms > 2) continue;
+    const matOf = (p, dir) => {
+      const s = p.N[0] * dir[0] + p.N[2] * dir[1] > 0 ? 0 : 1;
+      return p.skin[s];
+    };
+    const seg = Math.max(1, Math.round(n.h / 0.75)),
+      put = (x0, x1, z0, z1, fx, fz) => {
+        const outer = [fx, fz].some(m => m && OUTER.has(m.mat));
+        for (let i = 0; i < seg; i++)
+          parts2.push({
+            p: [(x0 + x1) / 2, n.y + (n.h * (i + 0.5)) / seg, (z0 + z1) / 2],
+            s: [x1 - x0, n.h / seg, z1 - z0],
+            tex: (fx || fz).mat,
+            texX: fx?.mat,
+            texZ: fz?.mat,
+            surface: outer ? ((fx || fz).mat === 'brick' ? 'brick' : 'wood') : 'drywall',
+            hp: conc ? 1e9 : outer ? 260 : 40,
+            parent: -1,
+            wuv: true,
+            base: n.y,
+            perm: conc,
+            holdAny: [px, pz],
+          });
+      };
+    if (tx && tz) {
+      for (const [sx, sz] of [
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ]) {
+        const cov = (sx > 0 ? mk.E : mk.W) || (sz > 0 ? mk.S : mk.N);
+        if (cov) continue;
+        const a = n.x,
+          b = n.x + sx * tz,
+          c = n.z,
+          d = n.z + sz * tx;
+        put(Math.min(a, b), Math.max(a, b), Math.min(c, d), Math.max(c, d), matOf(pz, [sx, 0]), matOf(px, [0, sz]));
+      }
+    } else if (arms === 1) {
+      const p = px || pz,
+        sk = p.skin[0],
+        q = 0.015;
+      if (px) {
+        const s = mk.E ? -1 : 1;
+        put(n.x + (s < 0 ? -q : 0), n.x + (s < 0 ? 0 : q), n.z - p.hw, n.z + p.hw, sk, p.skin[0]);
+      } else {
+        const s = mk.S ? -1 : 1;
+        put(n.x - p.hw, n.x + p.hw, n.z + (s < 0 ? -q : 0), n.z + (s < 0 ? 0 : q), p.skin[0], sk);
+      }
+    }
     add('post_' + n.k, 'post', parts2);
   }
   // caps on free wall tops (parapets, half walls)
-  for (const p of W) if (p.topFree) { const s = [0, 1, 2].map(k => k === 1 ? 0.05 : Math.abs(p.U[k]) * p.w + Math.abs(p.N[k]) * (p.t + 0.06)); add('cap_' + p.id, 'trim', [{ p: [p.C[0], p.O[1] + p.h + 0.02, p.C[2]], s, tex: TRIM, surface: 'wood', hp: 60, parent: -1, hold: [p.i, p.w / 2, p.h - 0.06, p.w, 0.05] }]); }
-  for (const s of layout.stairs || []) { const L = [], d = s.dir, rise = s.to[1] - s.from[1], run = Math.hypot(s.to[0] - s.from[0], s.to[2] - s.from[2]), n = Math.max(2, Math.round(rise / 0.1875)), tr = run / n, rs = rise / n, tex = has(s.mat) ? s.mat : 'wood_dark', conc = /concrete/.test(tex), ax = Math.abs(d[0]) > 0.5, sf = conc ? 'concrete' : 'wood', un = conc ? tex : pick('wood_light', tex);
-    const b = (a, y, sa, sy, sb, off, t, x = {}) => L.push({ p: [s.from[0] + d[0] * a + (ax ? 0 : off), y, s.from[2] + d[1] * a + (ax ? off : 0)], s: ax ? [sa, sy, sb] : [sb, sy, sa], tex: t, surface: sf, hp: 1e9, parent: -1, perm: true, stair: true, ...x });
-    for (let i = 0; i < n; i++) { const a = (i + 0.5) * tr, y = s.from[1] + (i + 1) * rs; if (conc) b(a, y - 0.17, tr, 0.34, s.w, 0, tex); else { b(a - 0.012, y - 0.022, tr + 0.03, 0.044, s.w, 0, tex); b(i * tr + 0.01, y - rs / 2 - 0.02, 0.02, rs, s.w - 0.04, 0, un); } }
-    if (!conc) for (const o of [-1, 1]) { const an = Math.atan2(rise, run), len = Math.hypot(rise, run); L.push({ p: [s.from[0] + d[0] * run / 2 + (ax ? 0 : o * (s.w / 2 - 0.02)), (s.from[1] + s.to[1]) / 2 - 0.12, s.from[2] + d[1] * run / 2 + (ax ? o * (s.w / 2 - 0.02) : 0)], s: ax ? [len, 0.26, 0.045] : [0.045, 0.26, len], rot: ax ? [0, 0, an * Math.sign(d[0])] : [-an * Math.sign(d[1]), 0, 0], tex: un, surface: sf, hp: 1e9, parent: -1, perm: true, stair: true }); }
-    add('stair_' + s.id, 'stair', L); }
+  for (const p of W)
+    if (p.topFree) {
+      const s = [0, 1, 2].map(k => (k === 1 ? 0.05 : Math.abs(p.U[k]) * p.w + Math.abs(p.N[k]) * (p.t + 0.06)));
+      add('cap_' + p.id, 'trim', [
+        { p: [p.C[0], p.O[1] + p.h + 0.02, p.C[2]], s, tex: TRIM, surface: 'wood', hp: 60, parent: -1, hold: [p.i, p.w / 2, p.h - 0.06, p.w, 0.05] },
+      ]);
+    }
+  for (const s of layout.stairs || []) {
+    const L = [],
+      d = s.dir,
+      rise = s.to[1] - s.from[1],
+      run = Math.hypot(s.to[0] - s.from[0], s.to[2] - s.from[2]),
+      n = Math.max(2, Math.round(rise / 0.1875)),
+      tr = run / n,
+      rs = rise / n,
+      tex = has(s.mat) ? s.mat : 'wood_dark',
+      conc = /concrete/.test(tex),
+      ax = Math.abs(d[0]) > 0.5,
+      sf = conc ? 'concrete' : 'wood',
+      un = conc ? tex : pick('wood_light', tex);
+    const b = (a, y, sa, sy, sb, off, t, x = {}) =>
+      L.push({
+        p: [s.from[0] + d[0] * a + (ax ? 0 : off), y, s.from[2] + d[1] * a + (ax ? off : 0)],
+        s: ax ? [sa, sy, sb] : [sb, sy, sa],
+        tex: t,
+        surface: sf,
+        hp: 1e9,
+        parent: -1,
+        perm: true,
+        stair: true,
+        ...x,
+      });
+    for (let i = 0; i < n; i++) {
+      const a = (i + 0.5) * tr,
+        y = s.from[1] + (i + 1) * rs;
+      if (conc) b(a, y - 0.17, tr, 0.34, s.w, 0, tex);
+      else {
+        b(a - 0.012, y - 0.022, tr + 0.03, 0.044, s.w, 0, tex);
+        b(i * tr + 0.01, y - rs / 2 - 0.02, 0.02, rs, s.w - 0.04, 0, un);
+      }
+    }
+    if (!conc)
+      for (const o of [-1, 1]) {
+        const an = Math.atan2(rise, run),
+          len = Math.hypot(rise, run);
+        L.push({
+          p: [
+            s.from[0] + (d[0] * run) / 2 + (ax ? 0 : o * (s.w / 2 - 0.02)),
+            (s.from[1] + s.to[1]) / 2 - 0.12,
+            s.from[2] + (d[1] * run) / 2 + (ax ? o * (s.w / 2 - 0.02) : 0),
+          ],
+          s: ax ? [len, 0.26, 0.045] : [0.045, 0.26, len],
+          rot: ax ? [0, 0, an * Math.sign(d[0])] : [-an * Math.sign(d[1]), 0, 0],
+          tex: un,
+          surface: sf,
+          hp: 1e9,
+          parent: -1,
+          perm: true,
+          stair: true,
+        });
+      }
+    add('stair_' + s.id, 'stair', L);
+  }
   return out;
 }
 // ---------------------------------------------------------------- build
 export function buildParts(props, L, surfOf) {
-  const S = parts; let n = 0; for (const p of props) n += p.parts.length; S.n = n; S.props = props.map((p, i) => ({ i, id: p.id, type: p.type, def: p, first: 0, count: p.parts.length, x: 0, y: 0, z: 0, r: 0, alive: p.parts.length, noted: false }));
-  S.c = new Float32Array(n * 3); S.h = new Float32Array(n * 3); S.B = new Float32Array(n * 9); S.hp = new Float32Array(n); S.hp0 = new Float32Array(n); S.alive = new Uint8Array(n); S.layer = new Float32Array(n); S.flags = new Uint8Array(n); S.prop = new Uint16Array(n); S.pi = new Uint16Array(n); S.parent = new Int32Array(n); S.min = new Uint8Array(n); S.surf = []; S.def = []; S.kids = []; S.needs = []; S.needBy = []; S.anch = []; S.lod = new Float32Array(n);
-  const vb = new Float32Array(n * 24 * PS); let k = 0; const v = new V(), B = S.B;
-  for (const pr of S.props) { const d = pr.def; pr.first = k; let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9]; m1.makeRotationY(d.yaw || 0);
-    for (let j = 0; j < d.parts.length; j++, k++) { const q = d.parts[j], h = [q.s[0] / 2, q.s[1] / 2, q.s[2] / 2]; if (q.rot) { E.set(q.rot[0], q.rot[1], q.rot[2], 'XYZ'); m2.multiplyMatrices(m1, new M().makeRotationFromEuler(E)); } else m2.copy(m1);
-      const e = m2.elements; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) B[k * 9 + c * 3 + r] = e[c * 4 + r]; v.set(q.p[0], q.p[1], q.p[2]).applyMatrix4(m1); S.c[k * 3] = v.x + d.pos[0]; S.c[k * 3 + 1] = v.y + d.pos[1]; S.c[k * 3 + 2] = v.z + d.pos[2]; for (let c = 0; c < 3; c++) S.h[k * 3 + c] = h[c];
-      S.hp0[k] = S.hp[k] = q.hp ?? 30; S.alive[k] = 1; S.layer[k] = L(q.tex); S.surf.push(q.surface || surfOf(q.tex) || 'wood'); S.def.push(q); S.prop[k] = pr.i; S.pi[k] = j; S.parent[k] = q.parent >= 0 ? pr.first + q.parent : -1; S.kids.push(null); S.needs.push(q.needs ? q.needs.map(a => a + pr.first) : null); S.needBy.push(null); S.min[k] = q.minNeeds ?? (q.needs ? Math.ceil(q.needs.length / 2) : 0); S.anch.push(null); S.lod[k] = Math.max(h[0], h[1], h[2]) * 2;
+  const S = parts;
+  let n = 0;
+  for (const p of props) n += p.parts.length;
+  S.n = n;
+  S.props = props.map((p, i) => ({
+    i,
+    id: p.id,
+    type: p.type,
+    def: p,
+    first: 0,
+    count: p.parts.length,
+    x: 0,
+    y: 0,
+    z: 0,
+    r: 0,
+    alive: p.parts.length,
+    noted: false,
+  }));
+  S.c = new Float32Array(n * 3);
+  S.h = new Float32Array(n * 3);
+  S.B = new Float32Array(n * 9);
+  S.hp = new Float32Array(n);
+  S.hp0 = new Float32Array(n);
+  S.alive = new Uint8Array(n);
+  S.layer = new Float32Array(n);
+  S.flags = new Uint8Array(n);
+  S.prop = new Uint16Array(n);
+  S.pi = new Uint16Array(n);
+  S.parent = new Int32Array(n);
+  S.min = new Uint8Array(n);
+  S.surf = [];
+  S.def = [];
+  S.kids = [];
+  S.needs = [];
+  S.needBy = [];
+  S.anch = [];
+  S.lod = new Float32Array(n);
+  const vb = new Float32Array(n * 24 * PS);
+  let k = 0;
+  const v = new V(),
+    B = S.B;
+  for (const pr of S.props) {
+    const d = pr.def;
+    pr.first = k;
+    let mn = [1e9, 1e9, 1e9],
+      mx = [-1e9, -1e9, -1e9];
+    m1.makeRotationY(d.yaw || 0);
+    for (let j = 0; j < d.parts.length; j++, k++) {
+      const q = d.parts[j],
+        h = [q.s[0] / 2, q.s[1] / 2, q.s[2] / 2];
+      if (q.rot) {
+        E.set(q.rot[0], q.rot[1], q.rot[2], 'XYZ');
+        m2.multiplyMatrices(m1, new M().makeRotationFromEuler(E));
+      } else m2.copy(m1);
+      const e = m2.elements;
+      for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) B[k * 9 + c * 3 + r] = e[c * 4 + r];
+      v.set(q.p[0], q.p[1], q.p[2]).applyMatrix4(m1);
+      S.c[k * 3] = v.x + d.pos[0];
+      S.c[k * 3 + 1] = v.y + d.pos[1];
+      S.c[k * 3 + 2] = v.z + d.pos[2];
+      for (let c = 0; c < 3; c++) S.h[k * 3 + c] = h[c];
+      S.hp0[k] = S.hp[k] = q.hp ?? 30;
+      S.alive[k] = 1;
+      S.layer[k] = L(q.tex);
+      S.surf.push(q.surface || surfOf(q.tex) || 'wood');
+      S.def.push(q);
+      S.prop[k] = pr.i;
+      S.pi[k] = j;
+      S.parent[k] = q.parent >= 0 ? pr.first + q.parent : -1;
+      S.kids.push(null);
+      S.needs.push(q.needs ? q.needs.map(a => a + pr.first) : null);
+      S.needBy.push(null);
+      S.min[k] = q.minNeeds ?? (q.needs ? Math.ceil(q.needs.length / 2) : 0);
+      S.anch.push(null);
+      S.lod[k] = Math.max(h[0], h[1], h[2]) * 2;
       S.flags[k] = (q.solid ? 1 : 0) | (q.perm ? 2 : 0) | (q.stair ? 4 : 0) | (d.gen ? 8 : 0) | (q.hatch ? 16 : 0);
-      for (let c = 0; c < 3; c++) { const ex = Math.abs(B[k * 9 + c]) * h[0] + Math.abs(B[k * 9 + 3 + c]) * h[1] + Math.abs(B[k * 9 + 6 + c]) * h[2]; mn[c] = Math.min(mn[c], S.c[k * 3 + c] - ex); mx[c] = Math.max(mx[c], S.c[k * 3 + c] + ex); }
-      boxVerts(vb, k * 24 * PS, k, q, L, d); }
-    pr.x = (mn[0] + mx[0]) / 2; pr.y = (mn[1] + mx[1]) / 2; pr.z = (mn[2] + mx[2]) / 2; pr.r = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2; }
-  for (let i = 0; i < n; i++) { const p = S.parent[i]; if (p >= 0) (S.kids[p] ||= []).push(i); if (S.needs[i]) for (const q of S.needs[i]) (S.needBy[q] ||= []).push(i); }
+      for (let c = 0; c < 3; c++) {
+        const ex = Math.abs(B[k * 9 + c]) * h[0] + Math.abs(B[k * 9 + 3 + c]) * h[1] + Math.abs(B[k * 9 + 6 + c]) * h[2];
+        mn[c] = Math.min(mn[c], S.c[k * 3 + c] - ex);
+        mx[c] = Math.max(mx[c], S.c[k * 3 + c] + ex);
+      }
+      boxVerts(vb, k * 24 * PS, k, q, L, d);
+    }
+    pr.x = (mn[0] + mx[0]) / 2;
+    pr.y = (mn[1] + mx[1]) / 2;
+    pr.z = (mn[2] + mx[2]) / 2;
+    pr.r = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2;
+  }
+  for (let i = 0; i < n; i++) {
+    const p = S.parent[i];
+    if (p >= 0) (S.kids[p] ||= []).push(i);
+    if (S.needs[i]) for (const q of S.needs[i]) (S.needBy[q] ||= []).push(i);
+  }
   return vb;
 }
 // faces: normal axis, sign, right axis+sign, up axis+sign
-const F = [['front', 2, 1, 0, 1, 1, 1], ['back', 2, -1, 0, -1, 1, 1], ['right', 0, 1, 2, -1, 1, 1], ['left', 0, -1, 2, 1, 1, 1], ['top', 1, 1, 0, 1, 2, -1], ['bottom', 1, -1, 0, 1, 2, 1]], CR = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+const F = [
+    ['front', 2, 1, 0, 1, 1, 1],
+    ['back', 2, -1, 0, -1, 1, 1],
+    ['right', 0, 1, 2, -1, 1, 1],
+    ['left', 0, -1, 2, 1, 1, 1],
+    ['top', 1, 1, 0, 1, 2, -1],
+    ['bottom', 1, -1, 0, 1, 2, 1],
+  ],
+  CR = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
 function boxVerts(vb, o, k, q, L, d) {
-  const S = parts, B = S.B, h = [S.h[k * 3], S.h[k * 3 + 1], S.h[k * 3 + 2]], c = [S.c[k * 3], S.c[k * 3 + 1], S.c[k * 3 + 2]], uvs = q.uv ? (Array.isArray(q.uv) ? q.uv : [q.uv]) : null, l = [0, 0, 0], big = Math.max(h[0], h[1], h[2]);
+  const S = parts,
+    B = S.B,
+    h = [S.h[k * 3], S.h[k * 3 + 1], S.h[k * 3 + 2]],
+    c = [S.c[k * 3], S.c[k * 3 + 1], S.c[k * 3 + 2]],
+    uvs = q.uv ? (Array.isArray(q.uv) ? q.uv : [q.uv]) : null,
+    l = [0, 0, 0],
+    big = Math.max(h[0], h[1], h[2]);
   for (const [name, na, ns, ra, rs, ua, us] of F) {
-    let lay = S.layer[k], rect = null; if (uvs) for (const u of uvs) if (u.face === name || u.face === 'all' || (u.face === 'sides' && na !== 1)) { if (u.layer) lay = L(u.layer); rect = u.rect || null; break; } if (q.texX && na === 0) lay = L(q.texX); if (q.texZ && na === 2) lay = L(q.texZ);
-    for (const [r, u] of CR) { l[na] = ns * h[na]; l[ra] = rs * r * h[ra]; l[ua] = us * u * h[ua];
-      let U, W; if (rect) { U = r < 0 ? rect[0] : rect[2]; W = u < 0 ? rect[1] : rect[3]; } else if (q.wuv) { U = (rs * (c[ra] + l[ra])) / 2; W = (c[1] + l[1] - (q.base || 0)) / 2; } else { const lng = h[ua] > h[ra] * 1.6 && h[ua] > 0.12, a = (rs * (q.p[ra] + l[ra])) / 2, b = (us * (q.p[ua] + l[ua])) / 2; if (q.grain && lng) { U = b; W = a; } else { U = a; W = b; } }
-      for (let i = 0; i < 3; i++) { vb[o + i] = c[i] + B[k * 9 + i] * l[0] + B[k * 9 + 3 + i] * l[1] + B[k * 9 + 6 + i] * l[2]; vb[o + 3 + i] = B[k * 9 + na * 3 + i] * ns; }
-      const yl = vb[o + 1] - (d.gen ? -99 : d.pos[1]); vb[o + 6] = U; vb[o + 7] = W; vb[o + 8] = lay; vb[o + 9] = (q.emissive === true ? 1 : q.emissive) || 0; vb[o + 10] = na === 1 && ns < 0 ? 0.55 : big > 0.05 && yl < 0.12 ? 0.62 : 1; o += PS; }
+    let lay = S.layer[k],
+      rect = null;
+    if (uvs)
+      for (const u of uvs)
+        if (u.face === name || u.face === 'all' || (u.face === 'sides' && na !== 1)) {
+          if (u.layer) lay = L(u.layer);
+          rect = u.rect || null;
+          break;
+        }
+    if (q.texX && na === 0) lay = L(q.texX);
+    if (q.texZ && na === 2) lay = L(q.texZ);
+    for (const [r, u] of CR) {
+      l[na] = ns * h[na];
+      l[ra] = rs * r * h[ra];
+      l[ua] = us * u * h[ua];
+      let U, W;
+      if (rect) {
+        U = r < 0 ? rect[0] : rect[2];
+        W = u < 0 ? rect[1] : rect[3];
+      } else if (q.wuv) {
+        U = (rs * (c[ra] + l[ra])) / 2;
+        W = (c[1] + l[1] - (q.base || 0)) / 2;
+      } else {
+        const lng = h[ua] > h[ra] * 1.6 && h[ua] > 0.12,
+          a = (rs * (q.p[ra] + l[ra])) / 2,
+          b = (us * (q.p[ua] + l[ua])) / 2;
+        if (q.grain && lng) {
+          U = b;
+          W = a;
+        } else {
+          U = a;
+          W = b;
+        }
+      }
+      for (let i = 0; i < 3; i++) {
+        vb[o + i] = c[i] + B[k * 9 + i] * l[0] + B[k * 9 + 3 + i] * l[1] + B[k * 9 + 6 + i] * l[2];
+        vb[o + 3 + i] = B[k * 9 + na * 3 + i] * ns;
+      }
+      const yl = vb[o + 1] - (d.gen ? -99 : d.pos[1]);
+      vb[o + 6] = U;
+      vb[o + 7] = W;
+      vb[o + 8] = lay;
+      vb[o + 9] = (q.emissive === true ? 1 : q.emissive) || 0;
+      vb[o + 10] = na === 1 && ns < 0 ? 0.55 : big > 0.05 && yl < 0.12 ? 0.62 : 1;
+      o += PS;
+    }
   }
 }
 // ---------------------------------------------------------------- mesh: index buffer rebuilt near-to-far when the camera moves (early-Z on mobile), dead + tiny-distant parts skipped
 export const partMesh = { mesh: null, shadow: null, dirty: true, sdirty: true, lx: 1e9, ly: 0, lz: 0, order: null, key: null, mat: null };
 export function makePartMesh(vb, texArray) {
-  const n = parts.n, ib = new THREE.InterleavedBuffer(vb, PS), g = new THREE.BufferGeometry(), A = (nm, s, o) => g.setAttribute(nm, new THREE.InterleavedBufferAttribute(ib, s, o)); A('position', 3, 0); A('normal', 3, 3); A('uv', 2, 6); A('layer', 1, 8); A('pm', 2, 9);
-  const I = n * 24 > 65535 ? Uint32Array : Uint16Array, ix = new THREE.BufferAttribute(new I(n * 36), 1), ix2 = new THREE.BufferAttribute(new I(n * 36), 1); ix.setUsage(THREE.DynamicDrawUsage); g.setIndex(ix); g.boundingSphere = new THREE.Sphere(new V(), 1e4);
-  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', g.attributes.position); g2.setAttribute('normal', g.attributes.normal); g2.setIndex(ix2); g2.boundingSphere = g.boundingSphere;
-  partMesh.mat = litMaterial({ mapArray: texArray, gloss: 0.16, uniforms: { uShock: SHOCK.pos, uShockP: SHOCK.par }, vertHead: 'attribute vec2 pm; varying vec2 vPm; uniform vec4 uShock; uniform vec2 uShockP;', vertBody: 'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }', fragHead: 'varying vec2 vPm;', fragAlbedo: 'emis+=vPm.x; ao*=vPm.y;' });
-  const m = partMesh.mesh = new THREE.Mesh(g, partMesh.mat); m.frustumCulled = false; m.renderOrder = 1; const s = partMesh.shadow = new THREE.Mesh(g2, partMesh.mat); s.frustumCulled = false; s.layers.set(2); s.userData.shadowMat = shadowMat();
-  partMesh.order = Array.from({ length: parts.props.length }, (_, i) => i); partMesh.key = new Float32Array(parts.props.length); partMesh.dirty = partMesh.sdirty = true; return partMesh;
+  const n = parts.n,
+    ib = new THREE.InterleavedBuffer(vb, PS),
+    g = new THREE.BufferGeometry(),
+    A = (nm, s, o) => g.setAttribute(nm, new THREE.InterleavedBufferAttribute(ib, s, o));
+  A('position', 3, 0);
+  A('normal', 3, 3);
+  A('uv', 2, 6);
+  A('layer', 1, 8);
+  A('pm', 2, 9);
+  const I = n * 24 > 65535 ? Uint32Array : Uint16Array,
+    ix = new THREE.BufferAttribute(new I(n * 36), 1),
+    ix2 = new THREE.BufferAttribute(new I(n * 36), 1);
+  ix.setUsage(THREE.DynamicDrawUsage);
+  g.setIndex(ix);
+  g.boundingSphere = new THREE.Sphere(new V(), 1e4);
+  const g2 = new THREE.BufferGeometry();
+  g2.setAttribute('position', g.attributes.position);
+  g2.setAttribute('normal', g.attributes.normal);
+  g2.setIndex(ix2);
+  g2.boundingSphere = g.boundingSphere;
+  partMesh.mat = litMaterial({
+    mapArray: texArray,
+    gloss: 0.16,
+    uniforms: { uShock: SHOCK.pos, uShockP: SHOCK.par },
+    vertHead: 'attribute vec2 pm; varying vec2 vPm; uniform vec4 uShock; uniform vec2 uShockP;',
+    vertBody:
+      'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }',
+    fragHead: 'varying vec2 vPm;',
+    fragAlbedo: 'emis+=vPm.x; ao*=vPm.y;',
+  });
+  const m = (partMesh.mesh = new THREE.Mesh(g, partMesh.mat));
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  const s = (partMesh.shadow = new THREE.Mesh(g2, partMesh.mat));
+  s.frustumCulled = false;
+  s.layers.set(2);
+  s.userData.shadowMat = shadowMat();
+  partMesh.order = Array.from({ length: parts.props.length }, (_, i) => i);
+  partMesh.key = new Float32Array(parts.props.length);
+  partMesh.dirty = partMesh.sdirty = true;
+  return partMesh;
 }
 // only faces that can be seen from within `m` metres of (x,y,z); halves index size and triangles
-const FA = [2, 2, 0, 0, 1, 1], FS = [1, -1, 1, -1, 1, -1];
-function wrSee(I, o, k, x, y, z, m) { const B = parts.B, b = k * 9, c = k * 3, H = parts.h, dx = x - parts.c[c], dy = y - parts.c[c + 1], dz = z - parts.c[c + 2]; let v = k * 24; for (let f = 0; f < 6; f++, v += 4) { const a = FA[f], j = b + a * 3; if ((dx * B[j] + dy * B[j + 1] + dz * B[j + 2]) * FS[f] < H[c + a] - m) continue; I[o] = v; I[o + 1] = v + 1; I[o + 2] = v + 2; I[o + 3] = v; I[o + 4] = v + 2; I[o + 5] = v + 3; o += 6; } return o; }
-function wrSun(I, o, k, s) { const B = parts.B, b = k * 9; let v = k * 24; for (let f = 0; f < 6; f++, v += 4) { const j = b + FA[f] * 3; if ((s.x * B[j] + s.y * B[j + 1] + s.z * B[j + 2]) * FS[f] <= 0.01) continue; I[o] = v; I[o + 1] = v + 1; I[o + 2] = v + 2; I[o + 3] = v; I[o + 4] = v + 2; I[o + 5] = v + 3; o += 6; } return o; }
+const FA = [2, 2, 0, 0, 1, 1],
+  FS = [1, -1, 1, -1, 1, -1];
+function wrSee(I, o, k, x, y, z, m) {
+  const B = parts.B,
+    b = k * 9,
+    c = k * 3,
+    H = parts.h,
+    dx = x - parts.c[c],
+    dy = y - parts.c[c + 1],
+    dz = z - parts.c[c + 2];
+  let v = k * 24;
+  for (let f = 0; f < 6; f++, v += 4) {
+    const a = FA[f],
+      j = b + a * 3;
+    if ((dx * B[j] + dy * B[j + 1] + dz * B[j + 2]) * FS[f] < H[c + a] - m) continue;
+    I[o] = v;
+    I[o + 1] = v + 1;
+    I[o + 2] = v + 2;
+    I[o + 3] = v;
+    I[o + 4] = v + 2;
+    I[o + 5] = v + 3;
+    o += 6;
+  }
+  return o;
+}
+function wrSun(I, o, k, s) {
+  const B = parts.B,
+    b = k * 9;
+  let v = k * 24;
+  for (let f = 0; f < 6; f++, v += 4) {
+    const j = b + FA[f] * 3;
+    if ((s.x * B[j] + s.y * B[j + 1] + s.z * B[j + 2]) * FS[f] <= 0.01) continue;
+    I[o] = v;
+    I[o + 1] = v + 1;
+    I[o + 2] = v + 2;
+    I[o + 3] = v;
+    I[o + 4] = v + 2;
+    I[o + 5] = v + 3;
+    o += 6;
+  }
+  return o;
+}
 export function updatePartMesh(cam) {
-  const S = parts, pm = partMesh; if (!pm.mesh) return;
-  if (pm.sdirty) { pm.sdirty = false; const a = pm.shadow.geometry.index; let o = 0; for (let i = 0; i < S.n; i++) if (S.alive[i] && S.lod[i] > 0.12 && S.c[i * 3 + 1] > -0.4) o = wrSun(a.array, o, i, U.uSunDir.value); pm.shadow.geometry.setDrawRange(0, o); a.clearUpdateRanges(); a.addUpdateRange(0, o); a.needsUpdate = true; }
-  const dx = cam.x - pm.lx, dy = cam.y - pm.ly, dz = cam.z - pm.lz; if (!pm.dirty && dx * dx + dy * dy + dz * dz < 1.7) return; pm.dirty = false; pm.lx = cam.x; pm.ly = cam.y; pm.lz = cam.z;
-  const key = pm.key, P = S.props; for (let i = 0; i < P.length; i++) { const p = P[i], a = p.x - cam.x, b = p.y - cam.y, c = p.z - cam.z; key[i] = Math.sqrt(a * a + b * b + c * c) - p.r; } pm.order.sort((a, b) => key[a] - key[b]);
-  const a = pm.mesh.geometry.index, I = a.array, q = (G.q?.props ?? 1); let o = 0;
-  for (const i of pm.order) { const p = P[i]; if (!p.alive) continue; const lim = (key[i] - 7 * q) / (62 * q); for (let k = p.first, e = p.first + p.count; k < e; k++) if (S.alive[k] && S.lod[k] > lim) o = wrSee(I, o, k, cam.x, cam.y, cam.z, 1.35); }
-  pm.mesh.geometry.setDrawRange(0, o); a.clearUpdateRanges(); a.addUpdateRange(0, o); a.needsUpdate = true;
+  const S = parts,
+    pm = partMesh;
+  if (!pm.mesh) return;
+  if (pm.sdirty) {
+    pm.sdirty = false;
+    const a = pm.shadow.geometry.index;
+    let o = 0;
+    for (let i = 0; i < S.n; i++) if (S.alive[i] && S.lod[i] > 0.12 && S.c[i * 3 + 1] > -0.4) o = wrSun(a.array, o, i, U.uSunDir.value);
+    pm.shadow.geometry.setDrawRange(0, o);
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, o);
+    a.needsUpdate = true;
+  }
+  const dx = cam.x - pm.lx,
+    dy = cam.y - pm.ly,
+    dz = cam.z - pm.lz;
+  if (!pm.dirty && dx * dx + dy * dy + dz * dz < 1.7) return;
+  pm.dirty = false;
+  pm.lx = cam.x;
+  pm.ly = cam.y;
+  pm.lz = cam.z;
+  const key = pm.key,
+    P = S.props;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i],
+      a = p.x - cam.x,
+      b = p.y - cam.y,
+      c = p.z - cam.z;
+    key[i] = Math.sqrt(a * a + b * b + c * c) - p.r;
+  }
+  pm.order.sort((a, b) => key[a] - key[b]);
+  const a = pm.mesh.geometry.index,
+    I = a.array,
+    q = G.q?.props ?? 1;
+  let o = 0;
+  for (const i of pm.order) {
+    const p = P[i];
+    if (!p.alive) continue;
+    const lim = (key[i] - 7 * q) / (62 * q);
+    for (let k = p.first, e = p.first + p.count; k < e; k++) if (S.alive[k] && S.lod[k] > lim) o = wrSee(I, o, k, cam.x, cam.y, cam.z, 1.35);
+  }
+  pm.mesh.geometry.setDrawRange(0, o);
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, o);
+  a.needsUpdate = true;
 }

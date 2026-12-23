@@ -1,22 +1,65 @@
 // Global game context. Every system hangs off G. See CONTRACT.md.
 const handlers = {};
 export const G = {
-  time: 0, dt: 0, frame: 0,
-  on(type, fn) { (handlers[type] ||= []).push(fn); return fn; },
-  off(type, fn) { const a = handlers[type]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
-  emit(type, data) { const a = handlers[type]; if (a) for (let i = 0; i < a.length; i++) { try { a[i](data); } catch (e) { console.error('[event ' + type + ']', e); } } },
+  time: 0,
+  dt: 0,
+  frame: 0,
+  on(type, fn) {
+    (handlers[type] ||= []).push(fn);
+    return fn;
+  },
+  off(type, fn) {
+    const a = handlers[type];
+    if (a) {
+      const i = a.indexOf(fn);
+      if (i >= 0) a.splice(i, 1);
+    }
+  },
+  emit(type, data) {
+    const a = handlers[type];
+    if (a)
+      for (let i = 0; i < a.length; i++) {
+        try {
+          a[i](data);
+        } catch (e) {
+          console.error('[event ' + type + ']', e);
+        }
+      }
+  },
 };
 if (typeof window !== 'undefined') window.G = G;
 // seeded rng for repeatable layouts and textures
-export function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-export const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+export function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)); // frame-rate independent smoothing
-export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-export const wrapAngle = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+export const smooth = t => {
+  t = clamp(t, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+export const wrapAngle = a => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
 // critically tuned spring, use for recoil / sway. s={x,v}
 export function spring(s, target, stiffness, damping, dt) {
-  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
-  for (let i = 0; i < n; i++) { s.v += ((target - s.x) * stiffness - s.v * damping) * h; s.x += s.v * h; }
+  const n = Math.max(1, Math.ceil(dt / 0.008)),
+    h = dt / n;
+  for (let i = 0; i < n; i++) {
+    s.v += ((target - s.x) * stiffness - s.v * damping) * h;
+    s.x += s.v * h;
+  }
   return s.x;
 }
+
+// standing = alive and not downed. Use this for "can act / counts for the round"; use op.alive for "has a body that can be hit".
+export const standing = op => !!op && op.alive && !op.downed;

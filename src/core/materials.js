@@ -1,21 +1,33 @@
 import * as THREE from 'three';
 import { G } from './ctx.js';
 export const MAX_DYN = 4;
-const grey = new THREE.Data3DTexture(new Uint8Array([110, 110, 118, 255]), 1, 1, 1); grey.needsUpdate = true;
-const v4s = n => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 1)), v3s = n => Array.from({ length: n }, () => new THREE.Vector3());
+const grey = new THREE.Data3DTexture(new Uint8Array([110, 110, 118, 255]), 1, 1, 1);
+grey.needsUpdate = true;
+const v4s = n => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 1)),
+  v3s = n => Array.from({ length: n }, () => new THREE.Vector3());
 // Uniform objects shared BY REFERENCE by every lit material. Change .value once and everything follows.
 export const U = {
   uTime: { value: 0 },
-  uSunDir: { value: new THREE.Vector3(-0.72, 0.42, 0.55).normalize() },   // points TOWARD the sun
+  uSunDir: { value: new THREE.Vector3(-0.72, 0.42, 0.55).normalize() }, // points TOWARD the sun
   uSunCol: { value: new THREE.Color(2.3, 1.45, 0.82) },
-  uShadowMap: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 1024 },
-  uLightTex: { value: grey }, uLightMin: { value: new THREE.Vector3(-50, -50, -50) }, uLightInv: { value: new THREE.Vector3(0.01, 0.01, 0.01) }, uLightBias: { value: 0.3 },
-  uDynPos: { value: v4s(MAX_DYN) }, uDynCol: { value: v3s(MAX_DYN) },     // xyz + radius ; linear rgb
-  uFogCol: { value: new THREE.Color(0.62, 0.42, 0.30) }, uFogDen: { value: 0.008 },
-  uExposure: { value: 1.0 }, uFlash: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) },
+  uShadowMap: { value: null },
+  uShadowMat: { value: new THREE.Matrix4() },
+  uShadowOn: { value: 0 },
+  uShadowTexel: { value: 1 / 1024 },
+  uLightTex: { value: grey },
+  uLightMin: { value: new THREE.Vector3(-50, -50, -50) },
+  uLightInv: { value: new THREE.Vector3(0.01, 0.01, 0.01) },
+  uLightBias: { value: 0.3 },
+  uDynPos: { value: v4s(MAX_DYN) },
+  uDynCol: { value: v3s(MAX_DYN) }, // xyz + radius ; linear rgb
+  uFogCol: { value: new THREE.Color(0.62, 0.42, 0.3) },
+  uFogDen: { value: 0.008 },
+  uExposure: { value: 1.0 },
+  uFlash: { value: 0 },
+  uTint: { value: new THREE.Vector3(1, 1, 1) },
 };
 export const LIGHT_SCALE = 4; // light grid texel v (0..1) means radiance v*v*LIGHT_SCALE
-export const LIT_GLSL = /* glsl */`
+export const LIT_GLSL = /* glsl */ `
 uniform vec3 uSunDir, uSunCol, uLightMin, uLightInv, uFogCol, uTint; uniform float uTime, uFogDen, uExposure, uFlash, uShadowOn, uShadowTexel, uLightBias;
 uniform highp sampler3D uLightTex; uniform mat4 uShadowMat;
 #ifdef SHADOWS
@@ -61,11 +73,21 @@ vec3 fogged(vec3 c, float dist){ return mix(uFogCol, c, exp(-dist*uFogDen)); }
 vec3 tone(vec3 x){ x*=uExposure*uTint; x = clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); x = mix(pow(x, vec3(1./2.2)), vec3(1.), uFlash); return x; }
 `;
 const all = new Set();
-export function refreshMaterials() { for (const m of all) { applyQ(m); m.needsUpdate = true; } }
+export function refreshMaterials() {
+  for (const m of all) {
+    applyQ(m);
+    m.needsUpdate = true;
+  }
+}
 function applyQ(m) {
-  const q = G.q || { shadow: 1024, shadowPCF: 1, dynLights: 3, spec: true }, d = m.defines;
-  if (q.shadow) d.SHADOWS = ''; else delete d.SHADOWS;
-  d.PCF = q.shadowPCF; d.DYN = Math.max(1, Math.min(MAX_DYN, q.dynLights)); if (q.spec && !m.userData.noSpec) d.SPEC = ''; else delete d.SPEC;
+  const q = G.q || { shadow: 1024, shadowPCF: 1, dynLights: 3, spec: true },
+    d = m.defines;
+  if (q.shadow) d.SHADOWS = '';
+  else delete d.SHADOWS;
+  d.PCF = q.shadowPCF;
+  d.DYN = Math.max(1, Math.min(MAX_DYN, q.dynLights));
+  if (q.spec && !m.userData.noSpec) d.SPEC = '';
+  else delete d.SPEC;
 }
 G.on('quality', refreshMaterials);
 /* The one surface material used by the whole game.
@@ -76,15 +98,31 @@ G.on('quality', refreshMaterials);
    fragHead, fragAlbedo (fragAlbedo may edit: vec4 alb, vec3 n (world), float gloss, float ao, float emis ; may `discard`)
    noSpec */
 export function litMaterial(o = {}) {
-  const uniforms = { ...U, uColor: { value: new THREE.Color(o.color ?? 0xffffff) }, uGloss: { value: o.gloss ?? 0.1 }, uEmis: { value: o.emissive ?? 0 }, ...(o.uniforms || {}) };
+  const uniforms = {
+    ...U,
+    uColor: { value: new THREE.Color(o.color ?? 0xffffff) },
+    uGloss: { value: o.gloss ?? 0.1 },
+    uEmis: { value: o.emissive ?? 0 },
+    ...(o.uniforms || {}),
+  };
   const defines = { ...(o.defines || {}) };
-  if (o.map) { uniforms.map = { value: o.map }; defines.MAP2D = ''; }
-  if (o.mapArray) { uniforms.mapArr = { value: o.mapArray }; defines.MAPARR = ''; }
+  if (o.map) {
+    uniforms.map = { value: o.map };
+    defines.MAP2D = '';
+  }
+  if (o.mapArray) {
+    uniforms.mapArr = { value: o.mapArray };
+    defines.MAPARR = '';
+  }
   if (o.vertexColors) defines.VCOL = '';
   if (o.alphaTest) defines.ATEST = o.alphaTest.toFixed(3);
   const m = new THREE.ShaderMaterial({
-    uniforms, defines, side: o.side ?? THREE.FrontSide, transparent: !!o.transparent, depthWrite: o.depthWrite ?? true,
-    vertexShader: /* glsl */`
+    uniforms,
+    defines,
+    side: o.side ?? THREE.FrontSide,
+    transparent: !!o.transparent,
+    depthWrite: o.depthWrite ?? true,
+    vertexShader: /* glsl */ `
       #include <common>
       #include <skinning_pars_vertex>
       varying vec3 vW, vN; varying vec2 vUv;
@@ -121,7 +159,7 @@ export function litMaterial(o = {}) {
         #endif
         vec4 w = M*vec4(transformed,1.); vW = w.xyz; vN = mat3(M)*objectNormal; gl_Position = projectionMatrix*viewMatrix*w;
       }`,
-    fragmentShader: /* glsl */`
+    fragmentShader: /* glsl */ `
       varying vec3 vW, vN; varying vec2 vUv; uniform vec3 uColor; uniform float uGloss, uEmis;
       #ifdef MAP2D
       uniform sampler2D map;
@@ -161,20 +199,34 @@ export function litMaterial(o = {}) {
         gl_FragColor = vec4(tone(c), alb.a);
       }`,
   });
-  m.userData.noSpec = !!o.noSpec; applyQ(m); all.add(m); m.addEventListener('dispose', () => all.delete(m));
+  m.userData.noSpec = !!o.noSpec;
+  applyQ(m);
+  all.add(m);
+  m.addEventListener('dispose', () => all.delete(m));
   return m;
 }
 /* Unlit material that still goes through fog + tone mapping so it sits in the picture. Values >1 glow. blending additive by default. */
 export function glowMaterial(o = {}) {
   const uniforms = { ...U, uColor: { value: new THREE.Color(1, 1, 1) }, uOpacity: { value: 1 }, ...(o.uniforms || {}) };
-  if (o.color) uniforms.uColor.value.set(o.color); if (o.map) uniforms.map = { value: o.map };
-  return new THREE.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: o.blending ?? THREE.AdditiveBlending, defines: { DYN: 1, PCF: 0, ...(o.map ? { MAP2D: '' } : {}), ...(o.defines || {}) },
-    vertexShader: o.vertexShader || `varying vec2 vUv; varying vec3 vW; ${o.vertHead || ''} void main(){ vUv=uv; vec3 transformed=position; ${o.vertBody || ''} mat4 M=modelMatrix;
+  if (o.color) uniforms.uColor.value.set(o.color);
+  if (o.map) uniforms.map = { value: o.map };
+  return new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: o.blending ?? THREE.AdditiveBlending,
+    defines: { DYN: 1, PCF: 0, ...(o.map ? { MAP2D: '' } : {}), ...(o.defines || {}) },
+    vertexShader:
+      o.vertexShader ||
+      `varying vec2 vUv; varying vec3 vW; ${o.vertHead || ''} void main(){ vUv=uv; vec3 transformed=position; ${o.vertBody || ''} mat4 M=modelMatrix;
       #ifdef USE_INSTANCING
       M=M*instanceMatrix;
       #endif
       vec4 w=M*vec4(transformed,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: o.fragmentShader || `varying vec2 vUv; varying vec3 vW; uniform vec3 uColor; uniform float uOpacity;
+    fragmentShader:
+      o.fragmentShader ||
+      `varying vec2 vUv; varying vec3 vW; uniform vec3 uColor; uniform float uOpacity;
       #ifdef MAP2D
       uniform sampler2D map;
       #endif
@@ -182,5 +234,6 @@ export function glowMaterial(o = {}) {
       #ifdef MAP2D
       alb*=texture2D(map,vUv);
       #endif
-      ${o.fragAlbedo || ''} gl_FragColor=vec4(tone(alb.rgb),alb.a); }` });
+      ${o.fragAlbedo || ''} gl_FragColor=vec4(tone(alb.rgb),alb.a); }`,
+  });
 }
