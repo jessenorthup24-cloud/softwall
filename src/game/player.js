@@ -104,11 +104,13 @@ export const player = {
     I.leanDir = 0;
   },
   // take view input. Also used by the drone.
-  readLook(mult = 1) {
-    const I = G.input;
-    const a = I.look.x * mult,
-      b = I.look.y * mult;
+  readLook(mult = 1, gmul = mult) {
+    const I = G.input,
+      g = I.gyro;
+    const a = I.look.x * mult + (g ? g.x * gmul : 0),
+      b = I.look.y * mult + (g ? g.y * gmul : 0);
     I.look.x = I.look.y = 0;
+    if (g) g.x = g.y = 0;
     return [a, b];
   },
   update(dt) {
@@ -131,7 +133,8 @@ export const player = {
     } // weapons safe before the breach
     // ---- look, with recoil bookkeeping: pulling down against the kick consumes it instead of fighting the recovery
     const zoom = lerp(1, 1 / Math.max(1, G.gun.zoom || 1.25), P.ads);
-    let [lx, ly] = P.readLook(zoom * (P.stunned > 0 ? 0.45 : 1) * aimAssist(dt, I));
+    const lk = zoom * (P.stunned > 0 ? 0.45 : 1);
+    let [lx, ly] = P.readLook(lk * aimAssist(dt, I), lk);
     P.yaw += lx;
     if (ly < 0 && kick.tp > 0) {
       const eat = Math.min(kick.tp, -ly);

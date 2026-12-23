@@ -1,6 +1,7 @@
 import { G, clamp } from '../core/ctx.js';
 import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
 import { icon, setIcon } from './icons.js';
+import { gyroPanel } from './gyropanel.js';
 import { input, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js';
 import { hud, drawBoard } from './hud.js';
 import { drawLogo } from './logo.js';
@@ -711,11 +712,11 @@ S.settings = {
               ['ads', 'Aiming'],
               [true, 'Always'],
             ],
-            'Tilt the phone to fine-tune',
-            async v => {
-              if (!(await enableGyro(v)) && v) hud.toast('This browser will not share motion data');
-            },
+            'Turn the phone to turn the view',
+            v => enableGyro(v),
           );
+          gyroPanel(body);
+          slide('Gyro sensitivity', 'gyroSens', 0.25, 3, 0.05, pct, '100% turns the view as far as you turn the phone. Sights slow it by their zoom');
           tog('Vibration', 'haptics');
         } else tog('Hold to aim', 'adsHold', 'Off makes right mouse a toggle');
         tog('Invert vertical look', 'invert');

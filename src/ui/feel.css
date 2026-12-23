@@ -1,0 +1,15 @@
+/* gyro read-out in the settings */
+.gyp{display:flex;align-items:center;gap:1.6rem;min-height:max(48px,5.6rem);border-bottom:1px solid var(--line);padding:.6rem 0}
+.gyp.off{display:none}
+.gyd{position:relative;flex:none;width:12rem;height:4.6rem;background:#2b3547;overflow:hidden}
+.gyd s,.gyd u{position:absolute;background:rgba(242,234,217,.35)}
+.gyd s{left:50%;top:0;width:1px;height:100%}
+.gyd u{left:0;top:50%;width:100%;height:1px}
+.gyd i{position:absolute;left:50%;top:50%;width:1rem;height:1rem;margin:-.5rem;background:var(--paper)}
+.gyp.live .gyd i{background:var(--or)}
+.gyp.fail .gyd{opacity:.4}
+.gyt{flex:1;min-width:0;display:flex;align-items:center;gap:1.2rem}
+.gyt>span{flex:1;font-size:var(--t1);font-weight:600;color:var(--paper2);line-height:1.35}
+.gyp.fail .gyt>span{color:var(--paper)}
+.gya{display:flex;gap:.6rem;flex:none}
+.gya:empty{display:none}

@@ -1,6 +1,7 @@
 import { G, clamp } from '../core/ctx.js';
 import { settings, saveSettings, M, px, py, el, buzz } from './settings.js';
 import { icon, setIcon } from './icons.js';
+import { gyro, startGyro, stopGyro, takeGyro, gateGyro, resumeGyro } from './gyro.js';
 /* Two-thumb touch, mouse + keyboard and gamepad, all feeding G.input. One layer receives every touch and routes it by pointer id:
    nearest button wins, then the left 42% is the floating stick, the rest is look. Right-hand buttons can be dragged to look while held. */
 // layout units: 1 = 1 css px on an 844x390 phone. a: anchor side, x: distance from that side, y: distance from the bottom, r: radius
@@ -67,6 +68,7 @@ const isPlay = () => !editing && !G.paused && !G.menu?.blocking && G.match.phase
 export const input = {
   move: { x: 0, y: 0 },
   look: { x: 0, y: 0 },
+  gyro: { x: 0, y: 0 }, // this frame's turn from the motion sensor, kept apart so aim assist never slows it
   held: { fire: false, sprint: false, action: false },
   toggles: { ads: false, crouch: false },
   leanDir: 0,
@@ -86,6 +88,7 @@ export const input = {
   },
   update(dt) {
     clock += dt;
+    takeGyro(this.gyro);
     pad(dt);
     const H = this.held;
     if (!isPlay()) {
@@ -190,6 +193,10 @@ function setDevice(d) {
 
 // ------------------------------------------------------------------ touch
 export function buildInput(root) {
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = new URL('./feel.css', import.meta.url).href;
+  document.head.append(css);
   layer = el('div', '', root);
   layer.id = 'touch';
   stick = el('div', 'stick', layer);
@@ -259,7 +266,7 @@ export function buildInput(root) {
   setDevice(
     matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer:fine)').matches) ? 'touch' : 'mouse',
   );
-  if (settings.gyro && !window.DeviceMotionEvent?.requestPermission) enableGyro(settings.gyro);
+  if (settings.gyro) resumeGyro();
 }
 function geo(id) {
   const b = BUTTONS[id],
@@ -1022,33 +1029,16 @@ function pad(dt) {
     G.hud.scoreboard?.(sb);
   }
 }
-// ------------------------------------------------------------------ gyro aim (off by default; iOS asks for permission from the settings tap)
-let gyroOn = false;
-function onMotion(e) {
-  if (!settings.gyro || !isPlay() || (settings.gyro === 'ads' && !input.toggles.ads)) return;
-  const r = e.rotationRate;
-  if (!r) return;
-  const a = screen.orientation?.angle ?? window.orientation ?? 90,
-    s = a === 270 || a === -90 ? -1 : 1,
-    dt = (e.interval > 1 ? e.interval / 1000 : e.interval) || 0.016,
-    k = (Math.PI / 180) * dt * settings.gyroSens;
-  input.look.x += (r.alpha || 0) * s * k;
-  input.look.y += (r.beta || 0) * -s * k;
-}
+// ------------------------------------------------------------------ gyro aim (off by default). gyro.js reads the sensor and says why when it cannot
+gateGyro(() => settings.gyro && isPlay() && !G.replay?.active && !G.plan?.open && (settings.gyro !== 'ads' || input.toggles.ads));
 export async function enableGyro(v) {
   settings.gyro = v;
   saveSettings();
-  if (v && !gyroOn) {
-    try {
-      const D = window.DeviceMotionEvent;
-      if (D?.requestPermission && (await D.requestPermission()) !== 'granted') return false;
-      addEventListener('devicemotion', onMotion);
-      gyroOn = true;
-    } catch {
-      return false;
-    }
+  if (!v) {
+    stopGyro();
+    return true;
   }
-  return true;
+  return gyro.state === 'live' || startGyro();
 }
 // ------------------------------------------------------------------ haptics driven by events
 const HAP = { pistol: 9, revolver: 20, smg: 6, rifle: 10, dmr: 18, lmg: 12, shotgun: 30, sniper: 36 };
