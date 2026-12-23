@@ -784,6 +784,7 @@ S.settings = {
           slide('Gyro sensitivity', 'gyroSens', 0.25, 3, 0.05, pct, '100% turns the view as far as you turn the phone. Sights slow it by their zoom');
           tog('Vibration', 'haptics');
         } else tog('Hold to aim', 'adsHold', 'Off makes right mouse a toggle');
+        tog('Slow time for orders', 'orderSlow', 'The match runs slower while the orders wheel is open');
         tog('Invert vertical look', 'invert');
         const c = row('Tips', 'The first-match prompts');
         btn(
@@ -1004,6 +1005,10 @@ const KEYS = [
   ['Shift', 'Sprint'],
   ['Right mouse', 'Aim'],
   ['Q  E', 'Lean'],
+  ['Hold Y', 'Orders wheel'],
+  ['3 to 9', 'Direct orders'],
+  ['U', 'Who'],
+  ['O', 'On my go'],
   ['C', 'Crouch'],
   ['Space', 'Jump, vault'],
   ['R', 'Reload'],

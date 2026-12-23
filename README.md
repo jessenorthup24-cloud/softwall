@@ -1,0 +1,30 @@
+# Softwall
+
+A tactical siege shooter that runs in the browser. Plain ES modules, no build step, nothing loaded from other hosts.
+
+## Run it
+Any web server on this folder will do, for example:
+
+    python3 -m http.server 8000
+
+Then open http://localhost:8000. Opening index.html straight from disk does not work, browsers block modules there.
+
+Useful additions to the address: `?q=low`, `?q=med`, `?q=high` choose the graphics tier. `?nosw` forgets the stored offline copy and loads
+every file from the server; use it while changing the game.
+
+## After every change
+    node tools/build-sw.mjs
+
+This writes the list of files, their content hashes and the version into `sw.js`. Without it, players keep the old version or lose offline play,
+because the service worker refuses files that do not match the list. `node tools/build-sw.mjs --check` only tests that the list is current.
+
+## Host it
+Upload the whole folder to any https host. It works in a subfolder, so GitHub Pages at user.github.io/softwall/ is fine. Upload `sw.js`
+together with everything else. The host must not rewrite the files (no minifying, no line ending changes; `.gitattributes` takes care of git).
+
+On an https page the game can be installed: Chrome and Edge show an Install app button on the title screen, Safari on iPhone and iPad shows the
+steps. After the first visit it plays offline. A new version loads in the background and waits; "Update ready" on the title screen switches to it,
+and so does closing and reopening the game. Settings, loadouts and career stay.
+
+## Icons
+Drawn by `tools/icon-art.js` from the wordmark; how to make them again is written at its top.
