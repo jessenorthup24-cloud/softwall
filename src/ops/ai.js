@@ -288,8 +288,10 @@ function plan(t) {
   t === 'attack' ? planAttack(P) : planDefend(P);
   return P;
 }
+// under the player's command. Following a dead man or holding a post for him is no order any more
+const bound = o => !!o.orders && !o.orders.done && !(/^(follow|post)$/.test(o.orders.id) && !live().some(q => q.isPlayer && standing(q)));
 function planAttack(P) {
-  const bots = live().filter(o => o.team === 'attack' && o.brain instanceof Brain && !(o.orders && !o.orders.done)),
+  const bots = live().filter(o => o.team === 'attack' && o.brain instanceof Brain && !bound(o)),
     lead = live().find(o => o.team === 'attack' && o.isPlayer),
     s = G.match.site,
     goal = new V(...pick(s.plant));
@@ -411,9 +413,11 @@ function wallSpot(p, S) {
     }
   return p.center.clone();
 }
+// how much the attackers want the device down: base, extra when they are there, less per enemy known within `near` m in the last `fresh` s
+const PLANT = { want: 0.6, close: 0.24, hot: 0.16, near: 8, fresh: 4 };
 function squadUpdate(S, P) {
   // squad phase machine: everyone reads it, nobody waits forever
-  const al = S.members.filter(o => standing(o) && !(o.orders && !o.orders.done)); // men under somebody's command are his
+  const al = S.members.filter(o => standing(o) && !bound(o)); // men under somebody's command are his
   if (!al.length) return;
   const age = G.time - S.t,
     set = p => {
@@ -518,12 +522,14 @@ function squadUpdate(S, P) {
     if (S.hot && !(P.go > G.time - 20)) P.go = S.hot;
     if (!P.go && ((ready && age > (rush ? 0.3 : 1.6)) || age > (rush ? 1 : 14))) P.go = G.time + (rush ? 0.8 : 1.7);
     if (!P.go) return;
-    const at = Math.max(P.go, S.hot || S.prepT + 1.6);
+    const at = Math.max(P.go - (S.stage?.lead || 0), S.hot || S.prepT + 1.6);
     if (!S.threw && !S.hot && G.time > at - 1.5 && S.stage) {
       S.threw = true;
       const n = al.find(o => (o.gear?.flash > 0 || o.gear?.frag > 0) && hyp(o.pos, S.stage.out) < 5);
       if (n && rnd() < (count(n.brain, S.stage.in, 8, 15) ? 0.5 : 0.1) + n.brain.sk.coop * 0.5)
-        use(n, n.gear.flash > 0 ? 'flash' : 'frag', { target: S.stage.in.clone().add(a.copy(S.stage.in).sub(S.stage.out).setY(0).setLength(1.8)) });
+        use(n, n.gear.flash > 0 ? 'flash' : 'frag', { target: S.stage.in.clone().add(a.copy(S.stage.in).sub(S.stage.out).setY(0).setLength(S.stage.lead ? 0.6 : 1.8)) });
+      const m = S.stage.lead && al.find(o => o.gear?.smoke > 0 && hyp(o.pos, S.stage.out) < 5);
+      if (m) use(m, 'smoke', { target: S.stage.in.clone() });
     }
     if (G.time > at) {
       set('assault');
@@ -538,6 +544,21 @@ function* walkCost(p, t, o) {
   while (!q.done) yield;
   return q.path ? q.cost : Infinity;
 }
+// a way into the site from a room at the foot of the stairs: everybody down there looks at those stairs, so gather at the top
+// and come down together behind whatever is thrown first
+const STAIRS = { ex: 4, lead: 1.8 }; // how much a pair dislikes that way, seconds it starts ahead of the others
+function fromAbove(o, i) {
+  const r = o.rooms[1 - i],
+    lv = nav.roomById(r)?.level;
+  if (!r || !(lv < 0)) return null;
+  for (const s of G.world.layout.stairs || []) {
+    const foot = new V(s.from[0] - s.dir[0] * 0.5, s.from[1], s.from[2] - s.dir[1] * 0.5);
+    if (nav.room(foot)?.id !== r) continue;
+    const top = new V(s.to[0] + s.dir[0] * 0.7, s.to[1], s.to[2] + s.dir[1] * 0.7);
+    return { o, in: foot, out: top, ex: STAIRS.ex, lead: STAIRS.lead };
+  }
+  return null;
+}
 // ways through the house for the attack: cost from every way in to every way into the site, a few paths per second while they wait outside
 function* routes(P) {
   const goal = new V(...G.match.site.plant[0]),
@@ -550,7 +571,7 @@ function* routes(P) {
     if (q[0] === q[1]) continue;
     const i = q[0] ? 0 : 1;
     if (o.kind === 'window' && o.panel.O[1] > 1) continue;
-    into.push({ o, in: o.sides[i], out: o.sides[1 - i], ex: 0 });
+    into.push(fromAbove(o, i) || { o, in: o.sides[i], out: o.sides[1 - i], ex: 0 });
   }
   const L = [],
     used = new Set(),
@@ -564,7 +585,7 @@ function* routes(P) {
       if (!(len < 60)) continue;
       const c0 = (reach[ent.indexOf(q)] ??= yield* walkCost(from, q.out, { danger: 0, noVault: true, team: 'attack', partial: false }));
       if (!(c0 < 90)) continue;
-      L.push({ entry: q, stage: g, v: c0 * 0.35 + len + (q.o.kind === 'window' ? 2.5 : 0) + (g.o.barricaded ? 1.5 : 0) + hyp(g.in, goal) * 0.3 + rnd() * 9 });
+      L.push({ entry: q, stage: g, v: c0 * 0.35 + len + (q.o.kind === 'window' ? 2.5 : 0) + (g.o.barricaded ? 1.5 : 0) + g.ex + hyp(g.in, goal) * 0.3 + rnd() * 9 });
     }
   L.sort((x, y) => x.v - y.v);
   P.ways = L;
@@ -1081,7 +1102,7 @@ export class Brain {
       if (trade) add('hunt', 0.99, con, con.op.id);
       else if (o.team === 'attack' || this.role === 'roam' || cd < 7 || M.plant.state === 'planted') {
         const cr = nav.room(con.pos);
-        if (o.team === 'attack' || (cr && !cr.outdoor)) add('hunt', 0.44 + this.aggr * 0.2 + adv * 0.07 - age * 0.045 - cd * 0.012 - rad * 0.02 - hurt * 0.3, con, con.op.id);
+        if (o.team === 'attack' || (cr && !cr.outdoor)) add('hunt', (o.team === 'attack' && M.plant.state === 'planted' ? 0.2 : 0.44) + this.aggr * 0.2 + adv * 0.07 - age * 0.045 - cd * 0.012 - rad * 0.02 - hurt * 0.3, con, con.op.id);
       }
       // hold the way he has to come, but not for ever and not in the middle of a lawn
       if (now > (this.angleCD || 0) && cd < (this.out ? 10 : 15)) add('angle', 0.6 + (1 - this.aggr) * 0.18 - age * 0.05 - rad * 0.02, con, con.op.id);
@@ -1263,13 +1284,17 @@ export class Brain {
     else if (ph === 'advance' || ph === 'stage') add('stage', 0.52, S, 'stage' + S.id);
     else add('clear', 0.5, S);
     if (ph === 'assault' || M.time < 45) {
+      // the device wins rounds: the man nearest to a place for it goes as soon as nobody is known to be right there,
+      // sooner when the clock runs, and the others stop hunting and watch the ways in for him
+      const far = o => Math.min(...M.site.plant.map(q => Math.hypot(q[0] - o.pos.x, q[2] - o.pos.z) + Math.abs(q[1] - o.pos.y) * 3));
       let who = P.planter;
-      if (!who || !standing(who) || !who.brain) {
+      if (!who || !standing(who) || !who.brain || bound(who) || (who.job !== 'plant' && now > (P.planterT || 0))) {
+        P.planterT = now + 3;
         let bd = 1e9;
         who = null;
         for (const o of live())
-          if (standing(o) && o.team === 'attack' && o.brain && !(o.orders && !o.orders.done)) {
-            const D = Math.min(...M.site.plant.map(q => Math.hypot(q[0] - o.pos.x, q[2] - o.pos.z) + Math.abs(q[1] - o.pos.y) * 3));
+          if (standing(o) && o.team === 'attack' && o.brain && !bound(o)) {
+            const D = far(o) + (o === P.planter ? -2.5 : 0) + (o.brain.target ? 6 : 0);
             if (D < bd) {
               bd = D;
               who = o;
@@ -1277,11 +1302,13 @@ export class Brain {
           }
         P.planter = who;
       }
+      const D = who ? far(who) : 99,
+        rush = clamp((60 - M.time) / 60, 0, 1) + (M.time < 30 ? 0.3 : 0);
       if (who === this.op) {
         let hot = 0;
-        for (const k of this.mem.values()) if (standing(k.op) && now - k.t < 5 && inSite(k.pos)) hot++;
-        add('plant', clamp(0.44 + (now - S.t) * 0.03 - hot * 0.12 + (M.time < 30 ? 0.5 : 0), 0, 1.25), null);
-      } else if (who?.job === 'plant' && who.pos.distanceTo(this.op.pos) < 14) add('post', 0.66); // watch his back while he kneels
+        for (const k of this.mem.values()) if (standing(k.op) && now - k.t < PLANT.fresh && far(k) < PLANT.near) hot++;
+        add('plant', clamp(PLANT.want + (D < 9 ? PLANT.close : 0) + (now - S.t) * 0.012 - hot * PLANT.hot + rush + (who.job === 'plant' ? 0.1 : 0), 0, 1.3), null);
+      } else if (who && who.brain.goal?.k === 'plant' && D < 8 && who.pos.distanceTo(this.op.pos) < 16) add('post', 0.84); // watch his back
     }
   }
   defendGoals(add, P, M) {
@@ -1299,7 +1326,7 @@ export class Brain {
       if (!who || !standing(who) || who.stunT > 0) {
         let bd = 1e9;
         for (const o2 of live())
-          if (standing(o2) && o2.brain && o2.team === 'defend' && !(o2.orders && !o2.orders.done)) {
+          if (standing(o2) && o2.brain && o2.team === 'defend' && !bound(o2)) {
             const q = o2.pos.distanceTo(pl.pos);
             if (q < bd) {
               bd = q;
@@ -1922,7 +1949,7 @@ export class Brain {
     }
     if (k === 'post') {
       // hold the device from an angle: a line to it, not on top of it, not two men in one place
-      const at = M.plant.state === 'planted' ? M.plant.pos : (s.at ||= team('attack').planter?.pos.clone() || new V(...M.site.plant[0]));
+      const at = M.plant.state === 'planted' ? M.plant.pos : (s.at ||= team('attack').planter?.brain?.goal?.s?.p?.clone() || team('attack').planter?.pos.clone() || new V(...M.site.plant[0]));
       if (!s.p) {
         const q = overlook(at, {
           team: 'attack',
@@ -2962,6 +2989,9 @@ export function aiTick(dt) {
   }
   if (G.match.phase === 'action' && (gt -= dt) <= 0) {
     gt = 0.15;
+    const Q = team('attack').squads?.[0];
+    // his squad without him: if they are not at the site yet, they make a plan of their own instead of walking in one by one
+    if (Q && !Q.entry && Q.phase === 'assault' && Q.members.filter(o => standing(o) && inSite(o.pos)).length < 2) replan('attack');
     const P = plan('attack');
     if (P.squads)
       for (const S of P.squads)
@@ -2975,7 +3005,12 @@ export function aiTick(dt) {
 // for src/squad: drop the current team plan so it is made again around the men who have orders
 export function replan(t) {
   team(t).siteId = team(t).squads = null;
-  for (const o of live()) if (o.team === t && o.brain instanceof Brain) o.brain.squad = null;
+  for (const o of live())
+    if (o.team === t && o.brain instanceof Brain) {
+      o.brain.squad = null;
+      if (/^(stack|stage|clear)$/.test(o.brain.goal?.k)) o.brain.goal = null; // those three need a squad
+      o.brain.rethink = 0;
+    }
 }
 G.on('ping', x => {
   // the player points somebody out: that is as good as a call
