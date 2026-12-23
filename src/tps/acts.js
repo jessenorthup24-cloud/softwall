@@ -386,6 +386,8 @@ const X = new THREE.Vector3(),
   M = new THREE.Matrix4(),
   Q = new THREE.Quaternion();
 export const acts = {
+  /** one of every tool, for the shader warm-up */
+  warm: () => Object.values(TOOLS).map(f => f()),
   has: n => !!A[n],
   play(op, name, dur, o = {}) {
     const h = op?.human?.hold;

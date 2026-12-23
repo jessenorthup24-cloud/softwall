@@ -76,6 +76,7 @@ export const gun = {
   get current() {
     return cur();
   },
+  specs: () => [slots.primary?.spec, slots.secondary?.spec],
   get def() {
     return cur()?.def || null;
   },
@@ -114,7 +115,6 @@ export const gun = {
     this.zoom = g.st.zoom;
     burst = 0;
     wantRl = 0;
-    if (!instant) G.audio.play('swap', { own: true, vol: 0.5 });
     G.emit('equip', { spec: g.spec, slot: k, own: true });
   },
   reload() {
@@ -405,6 +405,11 @@ function step(me, dt) {
   me.ammo.reserve = g.reserve;
   if (!h) return;
   h.ext = true;
+  if (P.op.spec !== g.spec) {
+    // what others, the sounds and the recorder see in his hands
+    P.op.spec = g.spec;
+    P.op.stats = g.st;
+  }
   // ---- the right gun in the right hands
   if (h.gun?.id !== g.def.id && (!h.sw || h.sw.id !== g.def.id) && (!acts.busy(P.op) || fresh)) h.equip(g.def.id, fresh || !h.gun, g);
   if (h.gun && h.inv[h.gun.id] !== g && h.gun.id === g.def.id) {

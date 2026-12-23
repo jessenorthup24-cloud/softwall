@@ -319,7 +319,7 @@ export class Hold {
       O = this.job(dt, down && st !== 'crawl'),
       busyR = this.slung ? 1 : B?.handsBusy ? B.handsBusy.R : 0,
       busyL = this.slung ? 1 : Math.max(O ? O.wl : 0, B?.handsBusy ? B.handsBusy.L : 0);
-    if (gripR < 0.25 || st === 'dead') {
+    if ((gripR < 0.25 && !this.ext) || st === 'dead') { // in Softwall a bad arm holds it badly, only the dead let go
       this.drop();
       return;
     }
@@ -846,7 +846,7 @@ export class Hold {
     const W = G.world,
       b = this.body,
       g = this.gun,
-      k = Math.min(1, this.c.body.grip.R * 1.2) * wr * (DOWN[this.c.state] ? 0.35 : 1),
+      k = Math.min(1, Math.max(this.c.body.grip.R, this.ext ? 0.45 : 0) * 1.2) * wr * (DOWN[this.c.state] ? 0.35 : 1),
       dx = this.dx_;
     const imp = (this.imp ||= [0, 0, 0]),
       ang = (this.ang ||= [0, 0, 0]),

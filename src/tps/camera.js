@@ -333,7 +333,7 @@ export const cam3 = {
   update(dt) {
     const P = G.player,
       op = P.op;
-    if (G.match.phase === 'menu' || !op || G.replay?.active || P.view === 'drone') return; // the drone and the replay place the camera themselves
+    if (G.match.phase === 'menu' || !op || G.replay?.active || G.plan?.open || P.view === 'drone') return; // the drone and the replay place the camera themselves
     if (P.alive) {
       deadY = 0;
       this.follow(dt, op, P.viewYaw, P.viewPitch);

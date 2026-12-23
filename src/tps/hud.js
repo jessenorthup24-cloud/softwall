@@ -56,7 +56,7 @@ export const hud3 = {
   update(dt) {
     if (!root && !build()) return;
     const P = G.player,
-      live = P.alive && P.view === 'player' && !G.replay?.active && (G.match.phase === 'action' || G.match.phase === 'prep'),
+      live = P.alive && P.view === 'player' && !G.replay?.active && !G.plan?.open && (G.match.phase === 'action' || G.match.phase === 'prep'),
       sc = live ? G.cam3.scope : 0;
     arc.update(dt, live);
     // ---- scope

@@ -35,6 +35,11 @@ export function throwFrom(id, o, vel) {
   vel.addScaledVector(P.vel, 0.6);
 }
 export const arc = {
+  warm(box) {
+    if (!dots) build();
+    dots.count = 1;
+    box.add(dots.clone(), ring.clone());
+  },
   held: null, // id of the throwable held ready
   update(dt, live) {
     const id = live ? this.held : null;

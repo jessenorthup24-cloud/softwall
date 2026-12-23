@@ -28,7 +28,7 @@ function now() {
     k = keyHint,
     L = [],
     add = (key, text, min) => key && L.push([key, text, !!min]);
-  if (G.replay?.active || !(M.phase === 'prep' || M.phase === 'action')) return L;
+  if (G.replay?.active || G.plan?.open || !(M.phase === 'prep' || M.phase === 'action')) return L;
   if (G.wheel?.open) {
     if (input.device === 'mouse') add('1 to 8', 'Pick an order');
     add(k('orderWait'), 'Wait for my go');
