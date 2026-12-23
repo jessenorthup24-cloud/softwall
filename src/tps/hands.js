@@ -83,11 +83,39 @@ export const hands = {
     I.aiming = ads;
     I.fire = f;
   },
+  /** is there room for the barrel where he points it? */
+  tuck(op, h) {
+    let want = 0;
+    const g = h.gun;
+    if (g && h.long && op.alive && !op.downed) {
+      const p = op.isPlayer ? op.pitch || 0 : (op.aimP ?? 0),
+        y = op.isPlayer || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
+        L = 0.24 + g.m.muzzle[2] - g.m.butt[2] - 0.12;
+      a.copy(op.eye);
+      a.y -= 0.19;
+      b.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
+      a.x += Math.cos(y) * 0.1;
+      a.z -= Math.sin(y) * 0.1;
+      const w = G.world.raycast(a, b, L, {});
+      if (w) want = clamp((L - w.dist) / 0.42, 0, 1);
+      // and where it points at this moment: turning beside a wall, or carried across the chest
+      muzzleOf(op, m).sub(a);
+      const l = m.length();
+      if (l > 0.25 && l < 1.6) {
+        const q = G.world.raycast(a, m.divideScalar(l), l + 0.12, {});
+        if (q) want = Math.max(want, clamp((l + 0.12 - q.dist) / 0.3 + h.tk * 0.6, 0, 1));
+      }
+    }
+    // over something low the muzzle goes up, at a wall it goes down
+    if (want > 0.3 && h.tk < 0.35) h.td = G.world.raycast(op.eye, b, 1.1, {}) ? 1 : -1;
+    h.tk += (want - h.tk) * (want > h.tk ? 0.28 : 0.08);
+  },
   /** called by src/body for everybody, every frame, after it has filled in movement and stance */
   intent(op, c) {
     const h = c.hold,
       I = c.intent;
     h.ext = true;
+    this.tuck(op, h);
     if (op.isPlayer) {
       I.look = null;
       const P = G.player;

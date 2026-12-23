@@ -320,7 +320,7 @@ export function playerFire(h) {
   if (close) a.copy(aim.dir);
   a.normalize();
   b.copy(aim.point).sub(mz).normalize();
-  const free = 0.09 + 0.03 * h.ads + 1.3 * a.angleTo(b),
+  const free = 0.09 + 0.03 * h.ads + 1.3 * a.angleTo(b) + h.tk * 1.2,
     off = Math.acos(clamp(b.x * bx + b.y * by + b.z * bz, -1, 1)),
     k = off > free ? Math.min(0.8, (off - free) / off) : 0;
   if (k > 0) a.add(c.set(bx, by, bz).sub(b).multiplyScalar(k)).normalize();
