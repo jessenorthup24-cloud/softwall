@@ -45,8 +45,10 @@ export class Character {
   pre(dt) {
     this.brain?.update(dt);
     this.anim?.update(dt);
+    this.extra?.(dt);
     this.body?.shape?.(dt);
     this.hold?.pre(dt);
+    this.hands?.();
     this.body?.pre(dt);
   }
   /** AFTER the world stepped */

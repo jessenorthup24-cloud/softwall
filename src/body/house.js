@@ -2,7 +2,7 @@
 // Pieces exist only near bodies that need them. When something is shot away, the piece is built again from what is left.
 import { G as D } from '../dw/core/ctx.js';
 import { LAYER } from '../dw/physics/world.js';
-import { W } from '../destruct/query.js';
+import { W, floorInfo } from '../destruct/query.js';
 import { parts as S } from '../destruct/parts.js';
 import { sample, CELL } from '../destruct/mask.js';
 import { G } from '../core/ctx.js';
@@ -159,19 +159,15 @@ const solid = s =>
     [[0, 0, 0, (s.max[0] - s.min[0]) / 2, (s.max[1] - s.min[1]) / 2, (s.max[2] - s.min[2]) / 2]],
     s.surface,
   );
-// real treads, so that limbs catch on them on the way down
+// a slope through the middle of the treads: shins do not trip on risers, and whoever falls slides and tumbles down it
 function stairs(s) {
-  const n = Math.max(4, Math.round(s.rise / 0.19)),
-    dy = s.rise / n,
-    dl = s.len / n,
-    B = [];
-  for (let i = 0; i < n; i++) {
-    const top = (i + 0.5) * dy;
-    B.push([0, top - 0.09, (i + 0.5) * dl, s.hw, 0.09, dl / 2 + 0.01]);
-  }
-  const f = [s.dx, 0, s.dz],
-    l = [s.dz, 0, -s.dx];
-  return make([s.x, s.y, s.z], mat3q(l, [0, 1, 0], f), B, s.surface);
+  const l = Math.hypot(s.len, s.rise),
+    f = [(s.dx * s.len) / l, s.rise / l, (s.dz * s.len) / l],
+    r = [s.dz, 0, -s.dx],
+    u = cross(f, r),
+    t = 0.12,
+    k = s.rise / Math.max(2, Math.round(s.rise / 0.1875)) / 2; // half a tread up
+  return make([s.x + u[0] * -t, s.y + k + u[1] * -t, s.z + u[2] * -t], mat3q(r, u, f), [[0, 0, l / 2, s.hw, t, l / 2]], s.surface, 0.62);
 }
 // the lawn, with the cellar cut out of it
 let earth = null;
@@ -280,6 +276,23 @@ export function need(x, y, z, r, up = 1.2, dn = 1.3) {
           live.set(m, { rec, t: now + KEEP, box });
         }
       }
+}
+/** the walkable height, with real treads where the game only knows a slope */
+export function floor(x, z, y, ref) {
+  const f = G.world.floorAt(x, z, y);
+  if (!Number.isFinite(f) || f < ref - 3.4) return ref;
+  if (floorInfo.item === -2)
+    for (const s of W.stairs) {
+      const dx = x - s.x,
+        dz = z - s.z,
+        a = dx * s.dx + dz * s.dz,
+        b = -dx * s.dz + dz * s.dx;
+      if (a < 0 || a > s.len || Math.abs(b) > s.hw) continue;
+      const n = Math.max(2, Math.round(s.rise / 0.1875)),
+        t = s.y + (Math.floor((a / s.len) * n) + 1) * (s.rise / n);
+      if (Math.abs(t - f) < 0.2) return t;
+    }
+  return f;
 }
 let turn = 0;
 export function tick(dt) {

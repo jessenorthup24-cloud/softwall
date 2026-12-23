@@ -17,7 +17,7 @@ export const RULES = {
   reviveHp: 40,
   reach: 1.5, // metres from reviver to body
   reachMe: 2, // the same for the player, who has no exact feel for distance
-  rise: 1.05, // seconds to get back on his feet
+  rise: 1.75, // seconds to get back on his feet
   giveUp: 1.6, // seconds of holding to give up
   calledFor: 9, // a shout for help counts this long
   shoutEvery: 6,

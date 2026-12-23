@@ -201,7 +201,12 @@ class Body {
       this.c.hold?.freeBody();
       this.dips.length = this.flinch.length = 0;
       this.clutch = null;
-    } else this.fresh = true;
+    } else {
+      // muscles from exactly this pose, at once: what woke him is about to push
+      this.fresh = false;
+      this.h.place(this.c.target, this.c.root.vx, this.c.root.vz);
+      this.track(this.c.target, 1 / 60, true);
+    }
   }
   /** the tick of a light one, instead of pre */
   lightPre(dt) {
@@ -601,7 +606,7 @@ class Body {
       qmul(TQ, 8, TQ, 4, g.q, i * 4);
       qnlerp(TQ, 12, wq, j * 4, TQ, 8, b);
       p.setWorldQ(j, TQ[12], TQ[13], TQ[14], TQ[15]);
-      p.fk(j);
+      p.sub(j);
     }
     // slide the whole trunk so that the chest stays on its line; the legs reach for the same footprints as before
     const e = w * 0.9,
@@ -620,7 +625,7 @@ class Body {
     p.p[0] += mx;
     p.p[1] += my - g.low;
     p.p[2] += mz;
-    p.fk();
+    p.sub(0);
     let need = 0;
     for (let n = 0; n < 2; n++) {
       const s = n ? 'R' : 'L',
@@ -642,7 +647,7 @@ class Body {
         mzk = (wp[a + 2] + F[o + 2]) / 2;
       legTo(p, s, F[o], F[o + 1], F[o + 2], (F[o + 7] - mxk) * 5 + sy * 0.3, (F[o + 8] - myk) * 5, (F[o + 9] - mzk) * 5 + cy * 0.3, q4);
     }
-    p.fk();
+    p.sub(0);
   }
   /** the knee gives way for a moment while he keeps walking: pelvis drops toward that side, trunk pitches, feet stay where the gait puts them */
   dipPose(p, dt) {
@@ -677,7 +682,7 @@ class Body {
     p.p[0] += lx * side * 0.35;
     p.p[1] -= y;
     p.p[2] += lz * side * 0.35;
-    p.fk();
+    p.sub(0);
     bend(p, 0, fx, 0, fz, -side * 0.9);
     bend(p, 0, lx, 0, lz, pitch * 0.4);
     bend(p, J.spine1, lx, 0, lz, pitch * 0.4);
@@ -690,7 +695,7 @@ class Body {
       for (let a = 0; a < 4; a++) q4[a] = F[o + 3 + a];
       legTo(p, n ? 'R' : 'L', F[o], F[o + 1], F[o + 2], fx + lx * g * 0.12, 0, fz + lz * g * 0.12, q4);
     }
-    p.fk();
+    p.sub(0);
   }
   buckle(s, k = 1, o = {}) {
     if (this.dips.length > 2) this.dips.shift();
@@ -784,7 +789,7 @@ class Body {
     r.z += dz;
     p.p[0] += dx;
     p.p[2] += dz;
-    p.fk();
+    p.sub(0);
     const sx = p.wp[0],
       sy = p.wp[1],
       sz = p.wp[2],
@@ -825,7 +830,7 @@ class Body {
     p.p[0] = x;
     p.p[1] = y;
     p.p[2] = z;
-    p.fk();
+    p.sub(0);
     bend(p, 0, lx, 0, lz, pitch * 0.4);
     bend(p, 0, fx, 0, fz, roll);
     bend(p, J.spine, lx, 0, lz, pitch * 0.22);
@@ -852,7 +857,7 @@ class Body {
     footQ(q4, Y, 2.35 * d * (1 - smooth(0.2, 0.8, e)) * (1 - 0.45 * smooth(0.1, 0.5, q)));
     const down = -0.7 * d * (1 - e);
     legTo(p, K.bad, ax, ay, az, fx - lx * SGN[K.good] * 0.06, down, fz - lz * SGN[K.good] * 0.06, q4);
-    p.fk();
+    p.sub(0);
     if (q >= 1) {
       this.knee = null;
       this.grace = 0.8;
@@ -1334,7 +1339,7 @@ class Body {
     h.goals(p);
     this.move(h.o[0] - c.target.wp[0], h.o[2] - c.target.wp[2]);
     // ── outcome: a stumble is over within a second and a half, one way or the other ──
-    if (this.t > 1.5) {
+    if (this.t > (this.player && !this.pinned ? 0.55 : 1.5)) {
       if (b.tilt < 0.7 && b.hipTilt < 0.6 && h.o[1] > Y0 + 0.74 && out < 0.3) this.recovered();
       else this.fall();
       return;
@@ -1649,6 +1654,7 @@ class Body {
   // ───────────────────────── FALLING: protect yourself ─────────────────────────
   fall() {
     if (this.st === 'falling') return;
+    if (this.player && !this.pinned && !this.dying) return this.stagger(); // whoever holds the controls keeps his feet
     const { h } = this;
     this.soft.fill(0);
     h.damp.fill(1);
@@ -1673,6 +1679,22 @@ class Body {
     this.collapse = 0;
     this.weak = 0;
     this.set('falling', this.dying ? 'dead' : 'falling');
+  }
+  /** the player's worst case short of going down: a deep dip and a scramble, over in half a second */
+  stagger() {
+    this.offT = this.lowT = 0;
+    this.trip = 0;
+    this.collapse = 0;
+    this.weak = 0;
+    for (const s of SIDES) for (const n of LEGB[s]) this.inh[n] = Math.min(this.inh[n], 0.45);
+    if (this.st !== 'up') {
+      this.from.copy(this.c.pose);
+      this.blend = 1;
+      this.gs = [this.h.vel[0], this.h.vel[2]];
+      this.set('up');
+    }
+    this.grace = 0.9;
+    this.buckle(null, 1.5, { pitch: 0.4, dur: 0.6, in: 0.1 });
   }
   fwdXZ() {
     qrot(TV, 0, this.h.q, 0, 0, 0, 1);
@@ -1887,7 +1909,7 @@ class Body {
     const l = this.vitals.leg,
       a = Math.max(l.L, l.R),
       b = Math.min(l.L, l.R);
-    return !this.dying && a > 0.3 && (this.player || this.vitals.blood > TUNE.faintDown + 0.03) && (this.player ? a + b > 0.7 : a > TUNE.legGone);
+    return !this.dying && !this.pinned && a > 0.3 && (this.player || this.vitals.blood > TUNE.faintDown + 0.03) && (this.player ? a + b > 0.7 : a > TUNE.legGone);
   }
   s_down(dt) {
     const Y0 = this.gy;
@@ -2014,7 +2036,7 @@ class Body {
     }
     if (this.canStand()) {
       if (this.t > this.downFor && Math.hypot(...h.vel) < 0.5) this.getup();
-    } else if (this.t > (this.player ? 0.8 : 2.6) && (this.player || this.vitals.blood > 0.46)) this.crawl();
+    } else if (this.t > (this.player || this.pinned ? 0.45 : 2.6) && (this.player || this.vitals.blood > 0.46)) this.crawl();
   }
   crawl() {
     const a = this.c.anim;
@@ -2471,7 +2493,7 @@ class Body {
     emit('dead', { char: c, by, how });
     if (how === 'head') this.limpNow();
     else {
-      this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.8, 3.4);
+      this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.1, 2.4);
       if (this.vol > 0.8 && this.volT === G.tick) {
         this.collapse = 1;
         for (const k of SIDES) for (const n of LEGB[k]) this.inh[n] = 0.97;

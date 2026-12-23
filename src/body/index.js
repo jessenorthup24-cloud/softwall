@@ -12,6 +12,7 @@ import { S } from '../dw/core/pose.js';
 import { attachAnim } from '../dw/motion/index.js';
 import { attachBody } from '../dw/physics/ragdoll.js';
 import { attachHold } from '../dw/weapons/index.js';
+import { Hold } from '../dw/weapons/hold.js';
 import { loadBody, makeView } from '../dw/body/index.js';
 import * as house from './house.js';
 import { litSkin } from './skin.js';
@@ -19,6 +20,7 @@ import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
 import { fallcam } from './fallcam.js';
+import { goDown, getUp, follow, extra, hands, kneel } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
   H = 1 / 60,
@@ -65,10 +67,7 @@ export const humans = {
     D.camera = G.camera;
     D.renderer = G.renderer;
     D.skin = litSkin;
-    D.floor = (x, z, y, ref) => {
-      const f = G.world.floorAt(x, z, y);
-      return Number.isFinite(f) && f > ref - 3.4 ? f : ref;
-    };
+    D.floor = house.floor;
     await initSim();
     if (!headless) await loadBody();
     house.init();
@@ -78,8 +77,9 @@ export const humans = {
       if (!D.world) return;
       const t = TIERS[tier()];
       Object.assign(D.q, { name: t.name, substeps: t.substeps });
-      D.world.substeps = t.substeps === 1 ? 1 : 2;
     });
+    G.on('opDowned', e => goDown(e.op, e, (c, s) => this.wake(c, s)));
+    G.on('opRevived', e => getUp(e.op));
     ready = true;
   },
   // ---------------------------------------------------------------- coming and going
@@ -109,7 +109,8 @@ export const humans = {
       },
     };
     c.hot = 0;
-    c.acts = null;
+    c.extra = h => extra(c, h);
+    c.hands = () => hands(c);
     attachAnim(c);
     attachBody(c);
     attachHold(c, gunFor(op, op.spec));
@@ -223,6 +224,7 @@ export const humans = {
     const c = op.human;
     if (!c || c.body.light) return;
     if (c.asleep) c.asleep = false;
+    c.dead = 0;
     around(c);
     c.body.wake();
   },
@@ -238,6 +240,29 @@ export const humans = {
       [13, 0.15],
     ])
       c.body.h.impulseAt(i, dir.x * g * w, dir.y * g * w, dir.z * g * w, ...c.body.h.x.subarray(i * 3, i * 3 + 3));
+  },
+  /** a mark that stays on the clothes. Returns what a recording needs to draw it again */
+  wound(op, p, dir, o) {
+    const c = op.human,
+      v = c?.view;
+    if (!v) return null;
+    let j = o.joint;
+    if (!j) {
+      const h = castPose(c.out, p.x - dir.x * 0.3, p.y - dir.y * 0.3, p.z - dir.z * 0.3, dir.x, dir.y, dir.z, 0.7, hitOut);
+      j = h ? h.s.joint : 'chest';
+    }
+    v.wound(j, [p.x, p.y, p.z], [dir.x, dir.y, dir.z], {
+      hole: o.armor && !o.exit ? 0.008 : o.exit ? 0.013 : 0.009,
+      blood: o.armor && !o.exit ? 0 : 1,
+      size: o.size,
+      run: o.exit ? 0.26 : 0.2,
+    });
+    const w = v.wounds.at(-1),
+      u = v.object.material.userData.u,
+      a = u.uW.value[w.slot],
+      g = u.uG.value[w.slot],
+      f = x => Math.round(x * 1e4) / 1e4;
+    return { s: w.slot, x: f(a.x), y: f(a.y), z: f(a.z), size: w.size, hole: w.hole, blood: w.blood, run: w.run, gx: f(g.x), gy: f(g.y), gz: f(g.z) };
   },
   shove(op, dir, J) {
     const c = op.human;
@@ -267,6 +292,7 @@ export const humans = {
     acc -= n * H;
     if (acc < 0) acc = 0;
     for (const c of D.chars) intent(c.op, c, dt, false, n);
+    for (const c of D.chars) if (c.op.job || c.kn) kneel(c, (q, s) => this.wake(q, s));
     levels();
     let any = false,
       full = 0;
@@ -275,18 +301,22 @@ export const humans = {
         any = true;
         full++;
       }
+    if (any) D.world.tune(D.q.substeps === 2 && full <= (D.q.name === 'high' ? 4 : 1) ? 2 : 1);
     for (let i = 0; i < n; i++) {
       D.time += H;
       D.tick++;
       for (const c of D.chars) {
         if (c.asleep) continue;
         if (c.body.light) {
+          if (c.skip && (D.tick + c.id) % c.skip) continue; // further off or unseen: fewer, longer ticks
           c.prev.copy(c.pose);
-          if (c.skip && (D.tick + c.id) % c.skip) continue; // far or unseen: fewer, longer ticks
+          c.tk = D.tick;
           const h = H * (c.skip || 1);
           c.anim.update(h);
+          c.extra(h);
           c.body.shape(h);
           c.hold.pre(h);
+          c.hands();
           c.body.lightPre(h);
         } else {
           if ((D.tick + c.id) % 6 === 0) around(c);
@@ -311,6 +341,7 @@ export const humans = {
       house.tick(H);
       D.world.dyn.length;
     }
+    for (const c of D.chars) follow(c, dt);
     const t1 = performance.now();
     this.draw(acc / H, dt);
     const T = this.timing,
@@ -339,10 +370,11 @@ export const humans = {
       if (op.body) op.body.visible = vis;
       const o = c.out;
       if (vis || !c.body.light || D.tick % 4 === c.id % 4) {
+        const k = c.body.light && c.skip ? clamp((D.tick - c.tk + al) / c.skip, 0, 1) : al;
         o.copy(c.prev);
-        o.blend(c.pose, al);
+        o.blend(c.pose, k);
         o.fk();
-        c.hold.render(al, dt, o);
+        c.hold.render(k, dt, o);
         if (vis) c.view?.update(o, dt);
         op.rig.read(o);
         if (c.asleep) c.drawn = true;
@@ -401,7 +433,13 @@ function intent(op, c, dt, now, ticks = 1) {
   I.mx = v > 0.12 ? d.vx : 0;
   I.mz = v > 0.12 ? d.vz : 0;
   I.yaw = wrapAngle(op.yaw + PI);
-  I.crouch = op.crouch > 0.5;
+  I.crouch = op.crouch > 0.5 || op.job === 'revive' || op.job === 'plant' || op.job === 'defuse';
+  // off the floor: the whole man goes with the point, his legs follow in states.js
+  const f = c.root.y,
+    over = !!op.vault || (P && P.vaulting);
+  d.over = over;
+  d.air = over || (op.grounded === false && (op.pos.y > f + 0.07 || op.pos.y < f - 0.3));
+  d.y = op.pos.y;
   d.limpR = op.limp > G.time ? 0.5 : 0;
   if (G.tps) return void G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
@@ -453,7 +491,17 @@ const loose = () => {
 // a dead man who has come to rest is furniture
 function settle(c) {
   if (c.state !== 'dead' || c.body.dying) return;
-  if (c.body.h.R[0].body.IsActive()) return;
+  c.dead = (c.dead || 0) + H;
+  const R0 = c.body.h.R;
+  if (R0[0].body.IsActive()) {
+    // still trembling in a heap: good enough, let him lie
+    const h = c.body.h;
+    if (c.dead < 2.2) return;
+    let m = 0;
+    for (const i of [0, 2, 3, 13, 14]) m = Math.max(m, Math.hypot(h.v[i * 3], h.v[i * 3 + 1], h.v[i * 3 + 2]));
+    if (m > (c.dead > 5 ? 0.6 : 0.22) && c.dead < 9) return;
+    for (const r of R0) D.world.bi.DeactivateBody(r.body.GetID());
+  }
   c.asleep = true;
   c.drawn = false;
   c.prev.copy(c.pose);
@@ -466,7 +514,7 @@ function levels() {
   for (const c of L) {
     const op = c.op;
     c.dist = cam ? cam.distanceTo(op.pos) : 99;
-    c.want = op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive;
+    c.want = (op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive) && !(c.drive.over && c.state === 'up');
   }
   if (left) {
     const near = L.filter(c => !c.want && c.op.visible && c.dist < DIST[T]).sort((p, q) => p.dist - q.dist);
@@ -477,8 +525,8 @@ function levels() {
       c.body.setLight(false);
       first(c);
       c.back = D.time + 0.8;
-    } else if (!c.want && !c.body.light && D.time > (c.back || 0) && c.state === 'up' && calm(c)) c.body.setLight(true);
-    c.skip = c.body.light ? (c.op.visible ? (c.dist > 22 || (T === 'low' && c.dist > 12) ? 2 : 0) : 3) : 0;
+    } else if (!c.want && !c.body.light && c.state === 'up' && (c.drive.over || (D.time > (c.back || 0) && calm(c)))) c.body.setLight(true);
+    c.skip = c.body.light ? (c.op.visible ? (c.dist > (T === 'high' ? 14 : T === 'mid' ? 7 : 3) ? 2 : 0) : 3) : 0;
   }
 }
 const calm = c => {
@@ -492,7 +540,14 @@ function blast(c, h, amt) {
     d = h.dir && h.dir.lengthSq() > 1e-6 ? a.copy(h.dir) : p ? a.set(o[0] - p.x, o[1] - p.y + 0.4, o[2] - p.z) : a.set(0, 1, 0);
   d.y = Math.max(d.y, 0.25);
   d.normalize();
-  c.body.shove([d.x, d.y, d.z], clamp(amt * 3.6, 60, 420));
+  const J = clamp(amt * 3.6, 60, 420),
+    k = Math.min(3.6, J / 80);
+  if (c.op.isPlayer && c.op.alive && !c.op.downed) {
+    // thrown a step and bent double, but still on his feet and in control
+    c.drive.push(d.x * k, d.z * k);
+    c.body.shove([d.x, d.y, d.z], Math.min(J, 110));
+    if (J > 90) c.body.buckle(null, 1.5, { pitch: 0.5, dur: 0.55, in: 0.07 });
+  } else c.body.shove([d.x, d.y, d.z], J);
 }
 // ---------------------------------------------------------------- guns in hand
 function gunFor(op, spec) {
@@ -526,6 +581,33 @@ function relight(M) {
   f(M.mesh, false);
   f(M.glass, true);
   M.mat = M.mesh.material;
+}
+/** a gun that only plays back: same model, same moving parts, told where everything is */
+export function gunDouble(id, parent) {
+  const def = D.arsenal.byId[id],
+    data = D.arsenal.model.ready(id);
+  if (!def || !data) {
+    D.arsenal.ready(id);
+    return null;
+  }
+  const M = new D.arsenal.model.GunModel(data);
+  if (!M.sw) relight(M);
+  parent.add(M.object);
+  const m = { slide: 0, charge: 0, pump: 0, lever: 0, boltR: 0, crane: 0, eject: 0, barrels: 0, toplever: 0, cover: 0, hammer: 0, cyl: 0, cylT: 0 },
+    fake = { m, gun: def, rl: null, cyc: -1, since: 9, L: null };
+  return {
+    def,
+    object: M.object,
+    m,
+    draw() {
+      const h = m.magHand;
+      m.magHand = 0;
+      Hold.prototype.parts.call(fake, M);
+      if (h && M.has('mag')) M.part('mag', 0, -9, 0, 0, 0, 0, 0);
+      m.magHand = h;
+    },
+    dispose: () => M.dispose(),
+  };
 }
 G_.kick = (op, k) => {
   if (G.hands) return G.hands.shot(op);

@@ -25,5 +25,5 @@ export function dress(op) {
     if (r() < 0.45) sets.push('-scarf');
     if (r() < 0.5) sets.push('-shades', '-shadef');
   }
-  return { dark: at, sets };
+  return { dark: at, sets, camo: at ? [0.5, 0.6, 0.8] : [1.05, 0.97, 0.82], rim: at ? [0.1, 0.24, 0.42] : [0.4, 0.2, 0.06] };
 }

@@ -473,7 +473,11 @@ export const ops = {
       return;
     }
     const low = op.downed;
-    if (low) op.want.clampLength(0, 0.85);
+    if (low) op.want.clampLength(0, 0.55);
+    if (op.upset) {
+      op.want.set(0, 0, 0); // knocked about: his body is not his own for a moment
+      op.stunT = Math.max(op.stunT, 0.12);
+    }
     const st = op.stagger > 0 || op.stunT > 0,
       k = (op.slow ?? 1) * (st ? 0.35 : 1) * (op.limp > G.time ? 0.75 : 1);
     op.vel.x = damp(op.vel.x, op.want.x * k, op.grounded ? 11 : 2, dt);
