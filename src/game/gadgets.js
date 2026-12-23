@@ -710,8 +710,15 @@ function previewLine() {
             ? { text: 'Opens the ceiling', tone: 'good' }
             : { text: 'Opens a doorway', tone: 'good' };
 }
+const THROWS = { frag: 1, flash: 1, smoke: 1, impact: 1, c4: 1 };
+let aimT = 0;
 export const gadgets = {
   defs,
+  /** the gadget in use is one to throw, and he could throw it now */
+  throwable() {
+    const s = this.slots[this.active];
+    return !!s && !!THROWS[s.id] && s.count > 0 && !s.armed && standing(P) && !P.busy && !P.safe && !hold && P.view === 'player' ? s.id : null;
+  },
   preview: null,
   slots: [],
   active: 0,
@@ -957,6 +964,8 @@ export const gadgets = {
       s.armed = (s.id === 'breach' || s.id === 'hard' || s.id === 'c4') && list.some(e => e.owner === P.op && e.kind === s.id);
       s.label = s.armed ? 'DETONATE' : '';
     }
+    aimT = I.held.gadget && this.throwable() ? aimT + dt : 0;
+    if (G.arc) G.arc.held = aimT > 0.1 ? this.throwable() : null;
     interactions(dt);
     previewLine();
     updateProj(dt);

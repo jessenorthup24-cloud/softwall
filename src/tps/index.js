@@ -8,6 +8,9 @@ import { gun } from './gun.js';
 import { acts } from './acts.js';
 import { hands, armory } from './hands.js';
 import { gunFx } from './fx.js';
+import { hud3 } from './hud.js';
+import { keys } from './keys.js';
+import { arc } from './arc.js';
 G.view = 'third';
 G.gun = gun;
 G.cam3 = cam3;
@@ -22,16 +25,21 @@ export const tps = {
   acts,
   hands,
   fx: gunFx,
+  hud: hud3,
   intent: (op, c) => hands.intent(op, c),
   update(dt) {
     gunFx.update(dt);
     cam3.update(dt);
+    hud3.update(dt);
+    keys.update(dt);
   },
 };
 export function initTps() {
   cam3.J = S.J;
   cam3.init();
   gunFx.init();
+  G.keys = keys;
+  G.arc = arc;
   G.on('phase', e => {
     if ((e.phase || G.match.phase) === 'prep') gunFx.reset();
   });

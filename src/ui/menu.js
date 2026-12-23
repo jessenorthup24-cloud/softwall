@@ -851,6 +851,27 @@ S.settings = {
           'Off shows dust and sparks where shots land',
         );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
+        slide('Camera distance', 'camDist', 0.8, 1.25, 0.05, pct, 'How far it stays behind you');
+        choice(
+          'Shoulder',
+          'shoulder',
+          [
+            [-1, 'Left'],
+            [1, 'Right'],
+          ],
+          'It changes over by itself when a wall is in the way',
+          v => G.cam3 && (G.cam3.side = v),
+        );
+        choice(
+          'Key hints',
+          'keyHints',
+          [
+            ['all', 'All'],
+            ['min', 'Minimal'],
+            ['off', 'Off'],
+          ],
+          'For mouse and keyboard or a pad. Hold H for every key',
+        );
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
         tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to order that man, hold it to enlarge');
         slide('Helmet cam size', 'camSize', 0.7, 1.5, 0.05);
@@ -1024,14 +1045,19 @@ const KEYS = [
   ['1  2', 'Swap gun'],
   ['F', 'Interact'],
   ['G', 'Gadget'],
-  ['X', 'Other gadget'],
+  ['Z', 'Other gadget'],
+  ['X', 'Other shoulder'],
+  ['I', 'Launcher'],
+  ['L', 'Light'],
+  ['M', 'Map'],
   [() => keyHint('melee'), 'Melee'],
   [goKey, 'Squad go'],
   ['K', 'Loadout, first 20 s'],
   ['T', 'Drone'],
-  ['Z', 'Ping'],
+  ['J', 'Ping'],
   ['B', 'Fire mode'],
   ['Tab', 'Scores'],
+  ['Hold H', 'All keys'],
 ];
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],

@@ -19,6 +19,7 @@ let root,
   looked = 0,
   yaw0 = 0,
   hold = 0,
+  side0 = 1,
   given = {}; // orders given since the tips started
 const got = new Set(store.get('coach', []));
 const STEPS = [
@@ -57,6 +58,20 @@ const STEPS = [
     when: () => live() && !G.player.safe && got.has('move'),
     text: () => (T() ? `Drag the ${B()} side to look. Fire keeps aiming while held.` : 'Right mouse aims, left mouse fires.'),
     done: () => looked > 2.5 && t > 1.5,
+  },
+  {
+    id: 'shoulder',
+    ic: 'shoulder',
+    when: () => live() && !G.player.safe && got.has('look'),
+    text: () => (T() ? 'This button looks over your other shoulder. Use it at corners.' : `${k('shoulder')} looks over your other shoulder. ${k('lean')} leans round a corner.`),
+    done: () => t > 9 || G.cam3?.side !== side0,
+  },
+  {
+    id: 'keys',
+    ic: 'pin',
+    when: () => live() && !T() && input.device === 'mouse' && settings.keyHints !== 'off' && got.has('shoulder'),
+    text: () => `Hold ${k('keys')} any time to see every key.`,
+    done: () => t > 7 || G.keys?.open,
   },
   {
     id: 'orders',
@@ -139,6 +154,7 @@ export const coach = {
       if (!cur) return;
       t = moved = looked = 0;
       yaw0 = G.player.yaw;
+      side0 = G.cam3?.side;
       card.t.textContent = cur.text();
       setIcon(card.i, cur.ic);
       root.classList.add('on');
