@@ -74,6 +74,7 @@ const T = [
   ['rug_green', 'fabric'],
   ['copper', 'metal'],
   ['sheet_yard', 'metal'],
+  ['spray', 'grass'], // four leafy twigs on black (black = nothing there), for cards
 ];
 export const LAYER_NAMES = T.map(t => t[0]);
 export const LAYERS = Object.fromEntries(T.map((t, i) => [t[0], i]));

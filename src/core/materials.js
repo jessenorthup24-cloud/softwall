@@ -34,7 +34,7 @@ uniform highp sampler3D uLightTex; uniform mat4 uShadowMat;
 uniform highp sampler2DShadow uShadowMap;
 #endif
 uniform vec4 uDynPos[${MAX_DYN}]; uniform vec3 uDynCol[${MAX_DYN}];
-vec3 gridLight(vec3 p, vec3 n){ vec3 c = texture(uLightTex, (p + n*uLightBias - uLightMin)*uLightInv).rgb; return c*c*${LIGHT_SCALE.toFixed(1)}; }
+vec3 gridLight(vec3 p, vec3 n){ vec3 c = texture(uLightTex, (p + n*uLightBias - uLightMin)*uLightInv).rgb; c*=c; c = mix(vec3(dot(c,vec3(.33,.5,.17))), c, .72); return c*${LIGHT_SCALE.toFixed(1)}; }
 float sunShadow(vec3 p, vec3 n){
 #ifdef SHADOWS
   if(uShadowOn < .5) return 1.;
@@ -87,7 +87,7 @@ vec3 tone(vec3 x){ x = max(x*uExposure*uTint, 0.);
   x = mat3(.842479,.042328,.042376,.078434,.878469,.078434,.079224,.079166,.879143)*x;
   x = clamp((log2(max(x,1e-7))+12.47393)/16.500069, 0., 1.);
   vec3 x2 = x*x, x4 = x2*x2; x = 15.5*x4*x2 - 40.14*x4*x + 31.96*x4 - 6.868*x2*x + .4298*x2 + .1191*x - .00232;
-  float l = dot(x, vec3(.2126,.7152,.0722)); x = max(l + (pow(max(x,0.),vec3(1.24))*1.02 - l)*1.26, 0.);
+  float l = dot(x, vec3(.2126,.7152,.0722)); x = max(l + (pow(max(x,0.),vec3(1.24))*1.02 - l)*1.14, 0.);
   x = mat3(1.196879,-.052897,-.052972,-.098021,1.151903,-.098043,-.099030,-.098961,1.151073)*x;
   return mix(clamp(x,0.,1.), vec3(1.), uFlash); }
 `;

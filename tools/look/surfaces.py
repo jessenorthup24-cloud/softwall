@@ -772,3 +772,38 @@ def _(r):
     h = smooth(0.05, 0.7, ridge) * (1 - brk * 0.4)
     q = mixc(np.broadcast_to(hexc('#2f261e'), (S, S, 3)), tint(hexc('#74614d'), b * 0.10 + a * 0.06), h)
     return mixc(q, np.broadcast_to(hexc('#666b4c'), q.shape), np.clip(noise(r, 2, 40, 1.3) - 1, 0, 1) * 0.35 * h), h * 0.020 + b * 0.0010
+
+
+@layer('spray')
+def _(r):
+    """four twigs full of leaves, black around them: the game cuts the black away"""
+    q, h = np.zeros((S, S, 3), np.float32), np.zeros((S, S), np.float32)
+    C = [hexc(c) for c in ('#5c7a3a', '#6a8843', '#4d6a32', '#7b9450', '#567238')]
+    H2 = S // 2
+    for cell in range(4):
+        ox, oy = cell % 2 * H2 + H2 / 2, cell // 2 * H2 + H2 / 2
+        L_ = []
+        for _t in range(9):
+            a0, bend, ln = r.uniform(0, 6.283), r.normal(0, 0.5), H2 * r.uniform(0.26, 0.41)
+            for k in range(13):
+                t = (k + 1) / 13
+                a = a0 + bend * t
+                x, y = ox + np.cos(a) * ln * t, oy + np.sin(a) * ln * t
+                for s in (-1, 1):
+                    L_.append((x, y, a + s * r.uniform(0.5, 1.25), r.uniform(0.045, 0.075) * H2 * (1.15 - 0.4 * t), t))
+        r.shuffle(L_)
+        L_.sort(key=lambda v: -v[4] + r.normal(0, 0.35))
+        for i, (x, y, a, l, t) in enumerate(L_):
+            z = i / len(L_)
+            w = l * r.uniform(0.44, 0.58)
+            m = int(l * 1.1) + 2
+            yy, xx = np.mgrid[-m : m + 1, -m : m + 1].astype(np.float32)
+            u, v = (xx * np.cos(a) + yy * np.sin(a)) / l, (-xx * np.sin(a) + yy * np.cos(a)) / w
+            uu = np.clip(u, 0, 1)
+            e = 0.5 * np.maximum(np.sin(np.pi * uu**0.8), 0) - np.abs(v)
+            al = (e > 0) & (u > 0) & (u < 1)
+            c = C[int(r.integers(5))] * r.uniform(0.85, 1.12) * (0.62 + 0.45 * z)
+            g = (1 + 0.18 * np.exp(-((v / 0.04) ** 2)) - 0.10 * np.abs(v) + 0.08 * np.sign(v))[..., None] * c
+            stamp(q, np.dstack([g, al]), int(x), int(y), lambda o, k: np.where(k[..., 3:] > 0, k[..., :3], o))
+            stamp(h, np.dstack([z * 0.02 - np.abs(v) * 0.004, al]), int(x), int(y), lambda o, k: np.where(k[..., 1] > 0, k[..., 0], o))
+    return np.where(q.max(-1, keepdims=True) > 0.02, q, 0), h

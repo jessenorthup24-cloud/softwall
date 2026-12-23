@@ -36,7 +36,7 @@ def draw(n):
         q, h = surfaces.L[n](rng(zlib.crc32(n.encode())))
         c = np.clip(cavity(h, 5), 0, 1)
         q = q * (1 - 0.30 * c)[..., None]
-    nx, ny = normals(h)
+    nx, ny = normals(h, 0.35 if n == 'spray' else 1.0)
     q = half(np.clip(q, 0, 1) ** 2.2) ** (1 / 2.2)  # shrink in light, not in code values
     nx, ny = half(nx), half(ny)
     np.savez_compressed(f, q=(q * 255 + 0.5).astype('u1'), nx=np.clip(nx * 127 + 128, 1, 255).astype('u1'), ny=np.clip(ny * 127 + 128, 1, 255).astype('u1'))
