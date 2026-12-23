@@ -64,6 +64,13 @@ function pair(op) {
   for (const o of G.ops.list) if (o.downed && o.dn.by === op) return o;
   return null;
 }
+export function hudReset() {
+  if (!built) return;
+  cls(E.H, 'isdown', false);
+  for (const e of [E.v, E.r, E.p, E.c]) cls(e, 'on', false);
+  E.v.style.opacity = 0;
+  shown = false;
+}
 export function hudUpdate(dt) {
   if (!built) return;
   const op = G.player.op,

@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { G, damp, standing, wrapAngle } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { contactsOf } from '../ops/ai.js';
-import { buildDownedHud, hudUpdate } from './downed-hud.js';
+import { buildDownedHud, hudReset, hudUpdate } from './downed-hud.js';
 export const RULES = {
   bleed: [35, 18], // seconds on the floor: first time, second time in the same round
   maxDowns: 2, // the third knock in a round is a death
   grace: 0.7, // seconds after going down in which nothing can finish him, so one burst does not do both
   bodyHp: 55, // damage that finishes a man on the floor
   headKill: 70, // a head hit that takes this much kills outright...
-  headOver: 25, // ...and so does one that deals this much more than he had left
+  headOver: 25, // ...and for bots so does one that deals this much more than he had left
   blastOver: 60, // an explosion that deals this much more than he had left kills outright
   revive: 4.5, // seconds of holding
   reviveHp: 40,
@@ -157,7 +157,7 @@ export const downed = {
   // ops.damage asks this when somebody's health runs out. True: he goes down instead of dying.
   take(op, h, dealt) {
     if (h.finish || h.fall || G.match.phase !== 'action') return false;
-    if (h.zone === 'head' && !h.blast && (dealt >= RULES.headKill || -op.hp >= RULES.headOver)) return false;
+    if (h.zone === 'head' && !h.blast && (dealt >= RULES.headKill || (!op.isPlayer && -op.hp >= RULES.headOver))) return false;
     if (h.blast && -op.hp >= RULES.blastOver) return false;
     if ((op.downs || 0) >= RULES.maxDowns) return false;
     if (!list().some(o => o !== op && o.team === op.team && standing(o))) {
@@ -512,6 +512,7 @@ export const downed = {
   },
   reset() {
     prevSlot = 'primary';
+    hudReset();
   },
 };
 export function init() {
