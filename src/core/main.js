@@ -1,0 +1,22 @@
+import * as THREE from 'three'; import { G, clamp } from './ctx.js'; import { createEngine } from './engine.js'; import { ballistics } from './ballistics.js'; import { player } from '../game/player.js'; import { gadgets } from '../game/gadgets.js'; import { match } from '../game/match.js'; import { pickups, loadPickups } from '../game/pickups.js';
+const bar = document.querySelector('#boot s'), msg = document.getElementById('bootmsg'), boot = document.getElementById('boot');
+const tick = () => new Promise(r => setTimeout(r, 0)); const step = async (p, t) => { bar.style.width = p + '%'; msg.textContent = t; await tick(); };
+async function opt(path, fn) { try { const m = await import(path); await fn(m); return true; } catch (e) { console.error('[boot] ' + path, e); return false; } }
+async function main() {
+  await step(6, 'Pouring the slab'); createEngine(document.getElementById('view')); G.ballistics = ballistics; G.player = player; G.gadgets = gadgets; G.match = match;
+  let house = null;
+  await step(14, 'Framing the house'); await opt('../house/index.js', async m => { house = await m.initHouse(); });
+  await step(40, 'Hanging drywall'); await opt('../destruct/index.js', async m => { await m.initDestruct(house); });
+  await step(58, 'Loading the armory'); await opt('../arsenal/index.js', async m => { await m.initArsenal(); });
+  await step(72, 'Briefing the teams'); await opt('../ops/index.js', async m => { await m.initOps(house?.layout); match.wrapDamage(); });
+  await loadPickups().catch(e => console.error('[boot] pickups', e)); G.pickups = pickups;
+  await step(84, 'Wiring the sound'); await opt('../audio/index.js', async m => { await m.initAudio(); });
+  await step(92, 'Last checks'); await opt('../ui/index.js', async m => { await m.initUI(); });
+  const S = (name, get) => G.systems.push({ name, update: dt => get()?.update?.(dt) });
+  S('input', () => G.input); S('match', () => G.match); S('player', () => (G.match.phase === 'menu' ? titleCam : G.player)); S('gun', () => (G.match.phase === 'menu' ? null : G.gun)); S('gadgets', () => (G.match.phase === 'menu' ? null : G.gadgets)); S('pickups', () => (G.match.phase === 'menu' ? null : pickups)); S('ops', () => G.ops); S('nav', () => G.nav); S('world', () => G.world); S('fx', () => G.fx); S('light', () => G.light); S('audio', () => G.audio); S('hud', () => G.hud);
+  match.setPhase('menu'); G.menu?.show?.('title'); for (let i = 0; i < 3; i++) G.step(1 / 30); G.render();
+  await step(100, 'Ready'); boot.classList.add('off'); setTimeout(() => boot.remove(), 600); if (!/[?&#]nostart/.test(location.href)) G.start(); window.READY = true;
+}
+// slow dolly around the house behind the title screen
+const c = new THREE.Vector3(); const titleCam = { a: 2.2, update(dt) { this.a += dt * 0.035; const L = G.world.layout?.footprint, r = 17; const cx = L ? (L.min[0] + L.max[0]) / 2 : 0, cz = L ? (L.min[1] + L.max[1]) / 2 : 0; c.set(cx + Math.cos(this.a) * r, 2.6 + Math.sin(this.a * 1.7) * 0.8, cz + Math.sin(this.a) * r * 0.92); G.camera.position.copy(c); G.camera.lookAt(cx, 2.7, cz); G.camera.fov = 58; G.camera.updateProjectionMatrix(); } };
+main().catch(e => { console.error(e); msg.textContent = 'Could not start: ' + e.message; });

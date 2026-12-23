@@ -1,0 +1,118 @@
+// Which part fits where. A spec is always resolved through place(): it walks the socket graph from the receiver outwards.
+import * as THREE from 'three';
+import { assets, rec, iconSheetUrl } from './assets.js';
+import { FAMILIES, SLOTS, slotOf, isRequired, partMods, prosCons, pretty, FINISHES } from './data.js';
+import { clamp } from '../core/ctx.js';
+const STATE = /_(Folded|Down|Upright|Flipped|Flipped_Left|Open|Irons_Up|NoFrontSight)$/, KEEPSTATE = /Stock/, BIGOPT = /^Optic_/;
+export const info = {}; // fam -> id -> {id,n,cat,m,t}
+export const families = {};
+const V3 = THREE.Vector3, Q = THREE.Quaternion, ONE = new V3(1, 1, 1);
+const opt = (f, id) => info[f][id];
+const lens = id => /Optic|RedDot|Red_Dot/.test(id) && !/Offset/.test(id);
+export function buildFamilies() {
+  for (const f in FAMILIES) {
+    const D = FAMILIES[f], M = assets.man.families[f], I = info[f] = {}; for (const e of M.list) I[e.id] ||= e;
+    const icon = id => { const r = M.icons.r[id]; return r ? { sheet: iconSheetUrl(f), x: r[0], y: r[1], w: r[2], h: r[3], sw: M.icons.w, sh: M.icons.h } : null; };
+    const slots = {}, bases = []; const baseMag = D.st.mag;
+    for (const e of M.list) {
+      if (e.cat === 'Base') { if (!/Open|NoIrons|Irons_Up/.test(e.id)) bases.push({ id: e.id, name: ({ AR_Base_FSB: 'Fixed front sight', AR_Base_NoFSB: 'Flat top', AK_Base_NoRail: 'Classic receiver', AK_Base_Rail: 'Railed receiver', AMR_Base_Bolt: 'Bolt action', AMR_Base_Semi: 'Semi-auto', BR_Base_Irons: 'Standard receiver', Revolver_Base_Spur: 'Spur hammer', Revolver_Base_Bobbed: 'Bobbed hammer', Sniper_Base_Bases: 'Split bases', BreakAction_Base_OU: 'Over-under', BreakAction_Base_SxS: 'Side-by-side', LMG_Base_Closed: 'Belt-fed receiver' })[e.id] || (/NoRail/.test(e.id) ? 'Plain receiver' : /Rail/.test(e.id) ? 'Railed receiver' : 'Standard receiver'), icon: icon(e.id), provides: (rec(f, e.id).s || []).map(s => s.n) }); continue; }
+      const s = e.m.map(m => slotOf(e.cat, m, f)).find(Boolean); if (!s) continue; if (STATE.test(e.id) && !(KEEPSTATE.test(e.id) && /Folded/.test(e.id)) && !/Collapsed/.test(e.id)) continue; if (/Chassis_PDW_Collapsed|SlingRing/.test(e.id)) continue;
+      const S = slots[s] ||= { id: s, name: SLOTS[s] || s, options: [], default: null, required: isRequired(f, s) }; if (S.options.some(o => o.id === e.id)) continue;
+      const d = partMods(e.id, f), pc = prosCons(d, baseMag); S.options.push({ id: e.id, name: pretty(e.id), icon: icon(e.id), mods: d, pros: pc.pros, cons: pc.cons, mounts: e.m, provides: (rec(f, e.id).s || []).map(x => x.n), requires: [], tris: e.t });
+    }
+    const F = families[f] = { id: f, name: D.name, cls: D.cls, role: D.role, cal: D.cal, action: D.action, slot: f === 'pistol' || f === 'revolver' ? 'secondary' : 'primary', bases, slots, icon, stats: D.st };
+    for (const s in slots) for (const o of slots[s].options) { const free = bases.some(b => o.mounts.some(m => b.provides.includes(m))); if (!free) { const by = new Set(); for (const t in slots) for (const p of slots[t].options) if (o.mounts.some(m => p.provides.includes(m))) by.add(slots[t].name.toLowerCase()); if (by.size) o.requires.push('Fits with ' + [...by].slice(0, 2).join(' or ')); } }
+    F.presets = M.presets.map(p => ({ id: p.n, name: pretty(p.n.replace(/^AR_Carbine/, 'AR_Carbine')), icon: icon(p.n), spec: fromPreset(f, p) }));
+    { const d = { ar: 1, ak: 1, br: 4, bullpup: 4, smg: 4, pdw: 4, lmg: 1, pump: 4, breakaction: 4, lever: 0, sniper: 4, amr: 3, pistol: 2, revolver: 2 }[f] || 0; F.presets.unshift(...F.presets.splice(d, 1)); }
+    for (const s in slots) { const c = F.presets.map(p => p.spec.parts[s]).filter(Boolean); slots[s].default = slots[s].required ? c[0] || slots[s].options[0].id : null; }
+    for (const p of F.presets) p.spec = validate(p.spec);
+  }
+}
+const FIN = { black: 'factory', blued: 'factory', case: 'factory', silver: 'steel', stainless: 'steel', fde: 'tan', od: 'olive', grey: 'arctic' };
+function fromPreset(f, p) { const parts = {}; for (const s in p.parts) { const id = p.parts[s].replace(/_(Folded|Down|Irons_Up|NoFrontSight)$/, m => /Stock/.test(p.parts[s]) ? m : ''), k = slotOf('', s, f); if (k && !/SlingRing/.test(id)) parts[k] = id; } return { family: f, base: p.base.replace(/_(Irons_Up|NoIrons)$/, m => '_Irons'), parts, finish: FIN[p.fin] || 'factory' }; }
+const has = (f, id) => !!opt(f, id);
+// visual state of a part inside this build (flip sights fold down under an optic, bipods are carried folded ...)
+function variant(f, id, spec) {
+  const op = !!(spec.parts.optic); let v = null;
+  if (/Flip_Rear|Front_Flip|Flip_Irons|Flipup_BUS|Folding_Leaf|Tang_Peep/.test(id) && op) v = id + (/BUS/.test(id) ? '_Down' : '_Folded');
+  if (/PDW_Sight_Flip_Irons/.test(id) && op) v = 'PDW_Sight_Irons_Folded'; if (/Bipod|Handle_Carry|Handle_Folding/.test(id)) v = id + '_Folded'; if (/Drum/.test(id) && f !== 'lmg') v = null;
+  if (f === 'br' && (/^BR_Barrel/.test(id) || id === 'BR_Base_Irons') && !op) v = id + '_Irons_Up'; if (f === 'lever' && /^Lever_Barrel/.test(id) && spec.parts.front) v = id + '_NoFrontSight';
+  return v && has(f, v) ? v : id;
+}
+const mat = (p, q) => new THREE.Matrix4().compose(new V3(...(p || [0, 0, 0])), q ? new Q(...q) : new Q(), ONE);
+/* returns { list:[{id, slot, socket, M, par, pg}], free:[slots that found no socket], sockets:Set } in source gun space (muzzle -Z) */
+export function place(spec) {
+  const f = spec.family, out = [], av = []; const add = (id, slot, s) => { const v = variant(f, id, spec), r = rec(f, v); if (!r) return false; const M = s ? s.M.clone() : new THREE.Matrix4(), i = out.length; out.push({ id: v, base: id, slot, socket: s?.n, M, par: s ? s.i : -1, pg: s ? s.g : 0, r }); for (const k of r.s || []) av.push({ n: k.n, i, g: k.g, M: M.clone().multiply(mat(k.p, k.q)), used: false }); return true; };
+  add(spec.base, 'base', null); const todo = Object.keys(spec.parts).filter(s => spec.parts[s]); let go = true;
+  while (go) { go = false; for (let k = 0; k < todo.length; k++) { const s = todo[k], id = spec.parts[s], I = opt(f, id); if (!I) { todo.splice(k--, 1); continue; }
+    let c = av.filter(a => !a.used && I.m.includes(a.n)); if (f === 'pistol' && s === 'optic') c = c.filter(a => BIGOPT.test(id) ? /Chassis/.test(out[a.i].id) : /Slide/.test(out[a.i].id)); if (!c.length) continue;
+    // wait for a better (part provided) optic socket when that part is still unplaced
+    if (s === 'choke') { for (const a of c) { a.used = true; add(id, s, a); } } else { const a = c[c.length - 1]; if (s === 'optic' && todo.some(t => t !== s && (opt(f, spec.parts[t])?.m || []).length && (rec(f, spec.parts[t])?.s || []).some(x => I.m.includes(x.n)))) { const later = todo.filter(t => t !== s).some(t => av.some(b => !b.used && opt(f, spec.parts[t]).m.includes(b.n))); if (later) continue; } a.used = true; for (const b of av) if (b.n === a.n && s !== 'choke') b.used = true; add(id, s, a); }
+    todo.splice(k--, 1); go = true; } }
+  return { list: out, free: todo, av, sockets: new Set(av.map(a => a.n)) };
+}
+const minZ = (P, slot) => { let z = 0; for (const p of P.list) if (p.slot === slot) z = Math.min(z, p.M.elements[14] + p.r.b[2]); return z; };
+function clash(spec) { // geometric and family rules, returns [slotA, slotB] that cannot be together
+  const f = spec.family, p = spec.parts, b = spec.base;
+  if (f === 'breakaction') { const ou = /_OU/.test(b); if (/_OU/.test(p.barrel) !== ou) return ['base', 'barrel']; if (/_OU/.test(p.handguard) !== ou) return ['base', 'handguard']; }
+  if (f === 'sniper') { if (/Bases$/.test(p.optic) !== (b === 'Sniper_Base_Bases') && /Vintage/.test(p.optic)) return ['optic', 'base']; }
+  if (f === 'ar' && /FSB$/.test(b) && !/NoFSB/.test(b) && (/Slotted_15/.test(p.handguard) || p.front)) return p.front && !/Slotted_15/.test(p.handguard) ? ['base', 'front'] : ['handguard', 'base'];
+  if (f === 'pistol' && p.chassis) { if (p.rail) return ['chassis', 'rail']; if (p.stock) return ['chassis', 'stock']; }
+  if (f === 'lever' && p.irons && p.mount && /Peep/.test(p.mount) && /Tang/.test(p.irons)) return ['mount', 'irons'];
+  if (p.barrel && (p.handguard || f === 'pump')) { const P = place(spec), z = minZ(P, 'barrel'), h = minZ(P, f === 'pump' ? 'mag' : 'handguard'); if (h < z - (f === 'pump' ? .03 : -.012)) return f === 'pump' ? ['mag', 'barrel'] : ['handguard', 'barrel']; }
+  return null;
+}
+const clone = s => ({ family: s.family, base: s.base, parts: { ...s.parts }, finish: s.finish });
+// keep = slot the user just changed: everything else bends around it
+export function validate(spec, keep = null, log = null) {
+  const F = families[spec?.family] || families.ar, f = F.id; const s = clone({ family: f, base: spec?.base, parts: spec?.parts || {}, finish: spec?.finish }); if (!FINISHES.some(x => x.id === s.finish)) s.finish = 'factory';
+  if (!F.bases.some(b => b.id === s.base)) s.base = F.bases[0].id; const def = F.presets[0].spec;
+  for (const k in s.parts) if (!F.slots[k] || !F.slots[k].options.some(o => o.id === s.parts[k])) delete s.parts[k];
+  for (const k in F.slots) if (F.slots[k].required && !s.parts[k]) s.parts[k] = (F.slots[k].options.some(o => o.id === def.parts[k]) && def.parts[k]) || F.slots[k].options[0].id;
+  const note = (a, b) => log && log.push([a, b]); const sticky = new Set([keep]);
+  for (let guard = 0; guard < 12; guard++) {
+    const c = clash(s); if (c) { const [a, b] = c, fix = b === keep ? a : b; const L = fix === 'base' ? F.bases : F.slots[fix].options, cur = fix === 'base' ? s.base : s.parts[fix]; let ok = false;
+      if (fix !== 'base' && !F.slots[fix].required) { delete s.parts[fix]; note(fix, null); continue; }
+      for (const o of L) { if (o.id === cur) continue; if (fix === 'base') s.base = o.id; else s.parts[fix] = o.id; const d = clash(s); if (!d || !(d.includes(a) && d.includes(b))) { ok = true; note(fix, o.id); break; } } if (!ok) { if (fix === 'base') s.base = cur; else s.parts[fix] = cur; break; } continue; }
+    const P = place(s); if (!P.free.length) break; let moved = false;
+    const ord = x => !sticky.has(x) ? 2 : x === 'optic' ? 0 : 1; P.free.sort((x, y) => ord(x) - ord(y));
+    for (const k of P.free) { const id = s.parts[k], I = opt(f, id); if (!sticky.has(k) && !F.slots[k].required) { delete s.parts[k]; note(k, null); moved = true; break; }
+      // find something that offers the missing socket
+      const want = I.m, order = ['base', 'mount', 'handguard', 'barrel', 'chassis', 'slide', 'stock', 'side_saddle', 'mag', 'optic']; let fixd = false;
+      for (const t of order) { if (t === k) continue; const L = t === 'base' ? F.bases : F.slots[t]?.options; if (!L) continue; for (const o of L) { if (!want.some(w => o.provides.includes(w))) continue; if (f === 'pistol' && k === 'optic' && BIGOPT.test(id) && t !== 'chassis') continue; const T = clone(s); if (t === 'base') T.base = o.id; else T.parts[t] = o.id; const c2 = clash(T), P2 = place(T); if (P2.free.includes(k) || P2.free.includes(t) || (c2 && c2.includes(t))) { continue; } if (t === 'base') s.base = o.id; else s.parts[t] = o.id; note(t, o.id); fixd = true; break; } if (fixd) break; }
+      // two step chain (magnifier needs a dot, the dot needs a railed receiver)
+      if (!fixd && !sticky.has('optic')) { const o = F.slots.optic?.options.find(o => want.some(w => o.provides.includes(w))); if (o && k !== 'optic') { s.parts.optic = o.id; sticky.add('optic'); note('optic', o.id); moved = true; break; } }
+      if (!fixd) { if (F.slots[k].required) { const alt = F.slots[k].options.find(o => { const T = clone(s); T.parts[k] = o.id; return !place(T).free.includes(k); }); if (alt && alt.id !== id) { s.parts[k] = alt.id; note(k, alt.id); moved = true; break; } } delete s.parts[k]; note(k, null); } moved = true; break; }
+    if (!moved) break;
+  }
+  // iron sights appear by themselves when there is nothing else to aim with
+  if (!s.parts.optic && F.slots.irons && !s.parts.irons) { const o = F.slots.irons.options.find(o => { const T = clone(s); T.parts.irons = o.id; return !place(T).free.includes('irons') && !clash(T); }); if (o && f !== 'pistol' && f !== 'breakaction') s.parts.irons = o.id; }
+  if (f === 'ar' && /NoFSB/.test(s.base) && !s.parts.front && !s.parts.optic) { s.parts.front = F.slots.front.options[0].id; if (place(s).free.includes('front')) delete s.parts.front; }
+  return s;
+}
+export function apply(spec, slot, id) { const s = clone(spec), log = []; if (slot === 'finish') s.finish = id; else if (slot === 'base') s.base = id; else if (id) s.parts[slot] = id; else delete s.parts[slot]; if (slot === 'optic' && id && /^Magn/.test(s.parts.magnifier || '') && !(rec(s.family, id)?.s || []).some(x => x.n === 'magnifier')) delete s.parts.magnifier; const v = validate(s, slot, log); return { spec: v, changes: log.filter(l => l[0] !== slot).map(([k, v]) => ({ slot: k, id: v, text: v ? 'Added ' + ((k === 'base' ? families[s.family].bases : families[s.family].slots[k].options).find(o => o.id === v)?.name || pretty(v)) : 'Removed ' + (SLOTS[k] || k).toLowerCase() })) }; }
+// can this slot take anything on the current build (directly, or by swapping parts around it)
+export function canFit(spec, slot) { const F = families[spec?.family]; if (!F?.slots[slot]) return false; if (spec.parts[slot]) return true; const P = place(spec), S = F.slots[slot]; if (S.options.some(o => P.av.some(a => !a.used && o.mounts.includes(a.n)))) return true; return !['optic_top', 'magnifier', 'optic_offset', 'cheek', 'light', 'ammo', 'heatshield', 'front', 'stock'].includes(slot); }
+const mul = (a, p) => a * (1 + (p || 0) / 100);
+const cacheS = new Map();
+export const key = s => s.family + '|' + s.base + '|' + Object.keys(s.parts).sort().map(k => k + ':' + s.parts[k]).join(',') + '|' + s.finish;
+export function stats(spec) {
+  const k = key(spec); let c = cacheS.get(k); if (c) return c; const D = FAMILIES[spec.family], b = D.st, m = {}; let mag = b.mag, zoom = 1.12, mz = 0, sight = 'irons', sup = false, laser = false, light = 0, reserveAdd = 0, breach = 1, nv = false, flash = false, loud = 0;
+  const ids = [spec.base, ...Object.values(spec.parts)]; for (const id of ids) { const d = partMods(id, spec.family); for (const q of ['v', 'h', 'ads', 'hip', 'adsS', 'move', 'reload', 'range', 'rpm', 'dmg', 'choke', 'sway', 'vis']) if (d[q]) m[q] = (m[q] || 0) + d[q]; if (d.mag) mag = d.mag; if (d.zoom) { zoom = d.zoom; sight = d.sight; } if (d.mzoom) mz = d.mzoom; if (d.sup) sup = true; if (d.laser) laser = true; if (d.light) light = Math.max(light, d.light); if (d.reserve) reserveAdd += d.reserve; if (d.breach) breach = 1.35; if (d.nv) nv = true; if (d.flash) flash = true; if (d.loud) loud++; }
+  if (spec.base === 'AMR_Base_Bolt') { m.rpm = (m.rpm || 0) - 38; m.dmg = (m.dmg || 0) + 10; } if (mz && (sight === 'dot' || sight === 'holo')) zoom = mz;
+  const pel = b.pellets || 1, rg = 1 + clamp(m.range || 0, -45, 60) / 100; const ch = 1 + clamp(m.choke || 0, -40, 40) / 100;
+  const s = { family: spec.family, cls: D.cls, action: spec.base === 'AMR_Base_Bolt' ? 'boltgun' : D.action, cal: D.cal, name: D.name, damage: +mul(b.damage, m.dmg).toFixed(1), headMul: b.headMul, rpm: Math.round(mul(b.rpm, m.rpm)), modes: b.modes, auto: b.modes[0] === 'auto', burst: b.modes.includes('burst') ? 3 : 0, pellets: pel,
+    spreadHip: mul(b.hip, m.hip) * (pel > 1 ? ch : 1) * Math.PI / 180, spreadAds: mul(b.ads, pel > 1 ? 0 : clamp(m.adsS || 0, -60, 60)) * (pel > 1 ? ch : 1) * Math.PI / 180, recoilV: mul(b.v, clamp(m.v || 0, -48, 60)), recoilH: mul(b.h, clamp(m.h || 0, -48, 60)), kick: mul(b.kick, clamp(m.vis || 0, -40, 40)), pattern: D.pattern,
+    mag, reserve: b.mag * b.mags + reserveAdd, reload: +mul(b.reload, m.reload).toFixed(2), reloadEmpty: +mul(b.empty, m.reload).toFixed(2), adsTime: Math.round(clamp(mul(b.ads_t, m.ads), 140, 640)), moveMul: +clamp(mul(b.move, m.move), .74, 1.12).toFixed(3), pen: b.pen, caliber: b.caliber * breach, range: [b.range[0] * rg, b.range[1] * rg, b.range[2]], zoom, sight, nv, sway: 1 + clamp(m.sway || 0, -70, 40) / 100, suppressed: sup, flashHider: flash, loud, laser, light, single: ['pump', 'lever'].includes(D.action) };
+  if (spec.family === 'breakaction') s.mag = 2; const bar = (x, a, z) => clamp((x - a) / (z - a), .04, 1);
+  s.bars = { damage: bar(Math.min(s.damage * pel, 175), 12, 175), fireRate: bar(Math.min(s.rpm, 1050), 40, 1050), range: bar(s.range[0] + s.range[1] * .5, 8, 100), accuracy: 1 - bar(s.spreadAds * 57 + s.spreadHip * 57 * .25, .2, 2.2), control: 1 - bar(s.recoilV * Math.pow(Math.min(s.rpm, 400) / 400, .7) + s.recoilH, .25, 2.4), mobility: bar(s.moveMul, .76, 1.1), handling: 1 - bar(s.adsTime, 150, 560) };
+  if (cacheS.size > 300) cacheS.clear(); cacheS.set(k, s); return s;
+}
+export function defaultSpec(f, i = 0) { const F = families[f] || families.ar; return clone(F.presets[((i % F.presets.length) + F.presets.length) % F.presets.length].spec); }
+const pick = a => a[Math.random() * a.length | 0];
+export function randomSpec(team = 'attack', role) {
+  const pool = role && families[role] ? [role] : ({ rifle: ['ar', 'ak', 'bullpup'], smg: ['smg', 'pdw'], shotgun: ['pump', 'breakaction'], dmr: ['br', 'lever'], sniper: ['sniper', 'amr'], lmg: ['lmg'], pistol: ['pistol', 'revolver'] })[role] || (team === 'attack' ? ['ar', 'ar', 'ak', 'ak', 'bullpup', 'bullpup', 'br', 'lmg', 'pump'] : ['smg', 'smg', 'smg', 'pdw', 'pdw', 'pump', 'pump', 'ar', 'lever']);
+  let s = clone(pick(families[pick(pool)].presets).spec); const F = families[s.family]; for (const k of ['muzzle', 'underbarrel', 'rail_side', 'grip']) if (F.slots[k] && Math.random() < .4) s = apply(s, k, pick(F.slots[k].options).id).spec;
+  if (/Drum|200|GL|Tripod/.test(JSON.stringify(s.parts)) && Math.random() < .7) s = clone(F.presets[0].spec); s.finish = pick(team === 'attack' ? ['factory', 'black', 'tan', 'graphite', 'twotone', 'digital', 'splinter'] : ['factory', 'black', 'olive', 'graphite', 'woodland', 'tiger', 'topo']); return validate(s);
+}
+export function randomize(f) { let s = defaultSpec(f, Math.random() * 9 | 0); const F = families[s.family]; for (const k in F.slots) if (Math.random() < .55) s = apply(s, k, Math.random() < .15 && !F.slots[k].required ? null : pick(F.slots[k].options).id).spec; s.finish = pick(FINISHES).id; return validate(s); }

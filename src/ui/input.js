@@ -1,0 +1,189 @@
+import { G, clamp } from '../core/ctx.js'; import { settings, saveSettings, M, px, py, el, buzz } from './settings.js'; import { icon, setIcon } from './icons.js';
+/* Two-thumb touch, mouse + keyboard and gamepad, all feeding G.input. One layer receives every touch and routes it by pointer id:
+   nearest button wins, then the left 42% is the floating stick, the rest is look. Right-hand buttons can be dragged to look while held. */
+// layout units: 1 = 1 css px on an 844x390 phone. a: anchor side, x: distance from that side, y: distance from the bottom, r: radius
+export const BUTTONS = {
+  fire: { a: 'r', x: 116, y: 112, r: 42, ic: 'bullet', name: 'Fire', big: 1, gun: 1 },
+  ads: { a: 'r', x: 42, y: 160, r: 29, ic: 'ads', name: 'Aim', gun: 1 },
+  jump: { a: 'r', x: 36, y: 94, r: 25, ic: 'jump', name: 'Jump / vault' },
+  crouch: { a: 'r', x: 58, y: 36, r: 24, ic: 'crouch', name: 'Crouch' },
+  reload: { a: 'r', x: 121, y: 32, r: 23, ic: 'reload', name: 'Reload', gun: 1 },
+  melee: { a: 'r', x: 180, y: 42, r: 23, ic: 'hammer', name: 'Melee', gun: 1 },
+  gadget: { a: 'r', x: 197, y: 102, r: 27, ic: 'breach', name: 'Gadget', gun: 1 },
+  gadgetNext: { a: 'r', x: 243, y: 69, r: 16, ic: 'flash', name: 'Other gadget', small: 1, gun: 1 },
+  alt: { a: 'r', x: 249, y: 111, r: 18, ic: 'launcher', name: 'Launcher', small: 1, gun: 1 },
+  swap: { a: 'r', x: 184, y: 162, r: 22, ic: 'swap', name: 'Swap weapon', gun: 1 },
+  leanL: { a: 'r', x: 130, y: 189, r: 20, ic: 'leanl', name: 'Lean left' },
+  leanR: { a: 'r', x: 83, y: 210, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
+  action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
+  drone: { a: 'l', x: 48, y: 236, r: 25, ic: 'drone', name: 'Drone' },
+  fireL: { a: 'l', x: 52, y: 184, r: 29, ic: 'bullet', name: 'Left fire', opt: 1, gun: 1 },
+};
+// thumb layouts. claw: index fingers rest on the top corners. left: everything mirrored.
+export const PRESETS = {
+  thumbs: {}, left: {},
+  claw: { fireL: { a: 'l', x: 58, y: 268 }, drone: { a: 'l', x: 132, y: 236 }, ads: { a: 'r', x: 62, y: 258, k: 1.12 }, leanL: { a: 'r', x: 134, y: 200 }, leanR: { a: 'r', x: 86, y: 200 }, jump: { a: 'r', x: 38, y: 110 }, fire: { a: 'r', x: 114, y: 118 } },
+};
+const lefty = () => settings.layoutPreset === 'left', leftFire = () => settings.leftFire || settings.layoutPreset === 'claw';
+export const isSafe = () => !!G.player.safe && G.player.view !== 'drone';
+const STICK = { x: 128, y: 104, R: 50 }, PRESS_TTL = 0.28;
+const KEYS = { KeyR: 'reload', Space: 'jump', KeyV: 'melee', KeyG: 'gadget', KeyX: 'gadgetNext', KeyT: 'drone', KeyM: 'map' };
+const presses = {}, ptr = new Map(), keys = new Set(), btnEl = {}, geom = {};
+let layer, stick, nub, clock = 0, fireSrc = 0, fireLatch = 0, actSrc = 0, actLatch = 0, adsMouse = false, autorun = false, stickPtr = null, editing = null, hid = {};
+let wheel = null, lastTap = { t: 0, x: 0, y: 0 }; const isPlay = () => !editing && !G.paused && !G.menu?.blocking && G.match.phase !== 'menu', inDrone = () => G.player.view === 'drone';
+
+export const input = {
+  move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, held: { fire: false, sprint: false, action: false }, toggles: { ads: false, crouch: false }, leanDir: 0, touch: false, device: '', settings, locked: false, zones: [],
+  pressed(n) { const t = presses[n]; if (t === undefined) return false; delete presses[n]; return clock - t < PRESS_TTL; },
+  press(n) { presses[n] = clock; },
+  update(dt) {
+    clock += dt; pad(dt); const H = this.held; if (!isPlay()) { if (ptr.size || fireSrc || keys.size) releaseAll(); this.move.x = this.move.y = 0; H.fire = H.sprint = H.action = false; if (!editing) syncButtons(); return; }
+    let x = 0, y = 0, sprint = false;
+    if (keys.size) { x = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0); y = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } sprint = keys.has('ShiftLeft') || keys.has('ShiftRight'); }
+    if (stickPtr) { x = stickPtr.mx; y = stickPtr.my; sprint = stickPtr.sprint || (settings.autoSprint && y > 0.9); } else if (autorun) { x = 0; y = 1; sprint = true; if (fireSrc || this.toggles.ads || this.toggles.crouch) { autorun = false; stick.className = 'stick'; } }
+    if (padOn && this.device === 'pad') { if (padS.mx || padS.my) { x = padS.mx; y = padS.my; } sprint ||= padS.sprint; }
+    this.move.x = x; this.move.y = y; H.sprint = sprint;
+    H.fire = fireSrc > 0 || fireLatch > 0 || padS.fire; if (fireLatch > 0) fireLatch--; if (isSafe()) { if (H.fire && !this._sf) G.hud.safePulse?.(); this._sf = H.fire; H.fire = false; this.toggles.ads = false; } if (wheel) wheelTick(); H.action = actSrc > 0 || actLatch > 0 || padS.action; if (actLatch > 0) actLatch--; // latches: a tap shorter than one frame still fires once
+    if (G.player.sprint) this.leanDir = 0; if (!this.locked && noLock && this.device === 'mouse') edgeTurn(dt);
+    syncButtons();
+  },
+  editLayout, editSize, resetLayout() { settings.buttonLayout = {}; saveSettings(); place(); }, place, requestLock, releaseAll,
+};
+function releaseAll() { for (const p of ptr.values()) end(p, true); ptr.clear(); keys.clear(); fireSrc = actSrc = fireLatch = actLatch = 0; stickPtr = null; autorun = false; if (adsMouse) { adsMouse = false; input.toggles.ads = false; } input.held.fire = input.held.action = false; padS.fire = padS.action = padS.sprint = false; if (wheel) { wheel = null; G.hud.gadgetWheel?.(null); } if (stick) stick.className = 'stick'; for (const k in btnEl) btnEl[k].classList.remove('dn'); }
+
+function setDevice(d) { if (input.device === d) return; input.device = d; input.touch = d === 'touch'; const c = document.documentElement.classList; c.toggle('touch', input.touch); c.toggle('desk', !input.touch); G.emit('device', d); }
+
+// ------------------------------------------------------------------ touch
+export function buildInput(root) {
+  layer = el('div', '', root); layer.id = 'touch'; stick = el('div', 'stick', layer); el('div', 'ring', stick); const lk = el('div', 'slock', stick); lk.append(icon('chev', 16), icon('lock', 12)); nub = el('div', 'nub', stick);
+  for (const id in BUTTONS) {
+    const b = BUTTONS[id], e = btnEl[id] = el('div', 'tb ' + id + (b.big ? ' big' : ''), layer); e._i = e.appendChild(icon(b.ic, b.big ? 36 : b.small ? 13 : b.r * 1.05, undefined, { flip: !!b.flip }));
+    if (id === 'gadget') { e._n = el('b', 'cnt', e, ''); e._l = el('span', 'glbl', e); } if (id === 'alt') e._n = el('b', 'cnt', e, ''); if (id === 'jump' || id === 'drone') e._l = el('span', 'blbl', e); if (id === 'action') { e.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29.5"/></svg>'); e._c = e.querySelector('circle'); e._l = el('span', 'lbl', e); }
+  }
+  const o = { passive: false };
+  layer.addEventListener('touchstart', e => e.preventDefault(), o); layer.addEventListener('pointerdown', down); addEventListener('pointermove', move, o); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  // a lost pointerup must never leave a button stuck
+  addEventListener('touchend', e => { if (e.touches.length === 0) for (const [id, p] of [...ptr]) if (p.type === 'touch') { ptr.delete(id); end(p, true); } }); addEventListener('touchcancel', e => { if (e.touches.length === 0) releaseAll(); });
+  for (const t of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart', 'dragstart']) addEventListener(t, e => e.preventDefault(), o);
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest?.('.scroll,input')) e.preventDefault(); }, o);
+  addEventListener('blur', releaseAll); document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseAll(); if (isPlay()) G.menu?.pause?.(); } });
+  addEventListener('pointerdown', e => setDevice(e.pointerType === 'mouse' ? 'mouse' : 'touch'), true); addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 3) setDevice('mouse'); }, true);
+  desktop(); setDevice(matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer:fine)').matches) ? 'touch' : 'mouse'); if (settings.gyro && !window.DeviceMotionEvent?.requestPermission) enableGyro(settings.gyro);
+}
+function geo(id) { const b = BUTTONS[id], c = settings.buttonLayout?.[id] || PRESETS[settings.layoutPreset]?.[id] || {}, a0 = c.a || b.a, a = lefty() && !settings.buttonLayout?.[id] ? (a0 === 'r' ? 'l' : 'r') : a0, x = c.x ?? b.x, y = c.y ?? b.y, k = c.k || 1; return { x: a === 'r' ? M.w - M.sr - x * M.s : M.sl + x * M.s, y: M.h - M.sb * 0.6 - y * M.s, r: b.r * k * M.s, k }; }
+export function place() { if (!layer) return; for (const id in BUTTONS) { const g = geom[id] = geo(id), e = btnEl[id], d = e.style.display; e.style.cssText = `left:${g.x}px;top:${g.y}px;width:${g.r * 2}px;height:${g.r * 2}px;margin:${-g.r}px 0 0 ${-g.r}px;display:${d}`; e._i.style.transform = g.k !== 1 ? `scale(${g.k})` : ''; } layer.style.setProperty('--op', settings.opacity); layer.classList.toggle('lefty', lefty()); homeStick(); zones(); }
+const homeX = () => lefty() ? M.w - M.sr - STICK.x * M.s : M.sl + STICK.x * M.s;
+// screen areas the thumbs own. World markers stay out of them.
+function zones() { const Z = input.zones; Z.length = 0; if (!input.touch) return; let x0 = 1e9, y0 = 1e9, x1 = 0; for (const id in BUTTONS) { const b = BUTTONS[id], g = geom[id]; if (b.a !== 'r' || b.ctx) continue; x0 = Math.min(x0, g.x - g.r); x1 = Math.max(x1, g.x + g.r); y0 = Math.min(y0, g.y - g.r); } Z.push({ x0: x0 - 6, x1: x1 + 40, y0: y0 - 6, y1: M.h + 99 }); const R = STICK.R * M.s; Z.push({ x0: homeX() - R - 60, x1: homeX() + R + 6, y0: M.h - M.sb * 0.6 - STICK.y * M.s - R - 6, y1: M.h + 99 }); }
+function homeStick() { const R = STICK.R * M.s; stick.style.cssText = `width:${R * 2}px;height:${R * 2}px;margin:${-R}px 0 0 ${-R}px;transform:translate(${homeX()}px,${M.h - M.sb * 0.6 - STICK.y * M.s}px)`; nub.style.transform = ''; }
+function visible(id) {
+  const b = BUTTONS[id]; if (editing) return !b.opt || leftFire(); if (G.match.phase === 'end') return false; if (b.ctx) return !!G.prompt && (G.player.alive || inDrone()); if (id === 'drone') return inDrone(); if (inDrone()) return id === 'jump';
+  if (!G.player.alive) return false; if (b.opt) return leftFire(); if (id === 'alt') return G.gun.altAmmo != null; if (id === 'gadgetNext') return (G.gadgets.slots?.length || 0) > 1; if (id === 'gadget') return (G.gadgets.slots?.length || 0) > 0; return true;
+}
+export const activeSlot = () => { const g = G.gadgets, a = g.active; return g.slots?.[typeof a === 'number' ? a : 0] || null; };
+export const gadgetIcon = id => ({ hard: 'reinforce', hammer: 'hammer', mine: 'trap', impact: 'frag', stun: 'flash' })[id] || id;
+function syncButtons() {
+  if (!input.touch) return; const T = input.toggles; for (const id in BUTTONS) { const v = visible(id); if (hid[id] !== v) { hid[id] = v; btnEl[id].style.display = v ? '' : 'none'; } }
+  cls('ads', T.ads); cls('crouch', T.crouch); cls('leanL', input.leanDir < 0); cls('leanR', input.leanDir > 0); const dv = inDrone(), sf = isSafe(); if (layer._dv !== dv) { layer._dv = dv; layer.classList.toggle('dv', dv); btnEl.jump._l.textContent = dv ? 'Jump' : ''; btnEl.drone._l.textContent = dv ? 'Leave drone' : ''; } if (layer._sf !== sf) { layer._sf = sf; layer.classList.toggle('safe', sf); } const aa = G.gun.altAmmo; if (aa != null && btnEl.alt._v !== aa) { btnEl.alt._v = aa; btnEl.alt._n.textContent = aa; btnEl.alt.classList.toggle('empty', aa <= 0); } if (T.crouch !== btnEl.crouch._st) { btnEl.crouch._st = T.crouch; setIcon(btnEl.crouch._i, T.crouch ? 'stand' : 'crouch'); }
+  const s = activeSlot(); if (s) { const g = btnEl.gadget, k = s.id + s.count + !!s.armed; if (g._k !== k) { g._k = k; g._n.textContent = s.count == null || s.count === Infinity ? '' : s.count;  setIcon(g._i, s.armed ? 'boom' : gadgetIcon(s.icon || s.id)); g.classList.toggle('empty', s.count === 0 && !s.armed); g.classList.toggle('hot', !!s.armed); } const o = G.gadgets.slots.find(q => q !== s), N = btnEl.gadgetNext; if (o && N._k !== o.id + o.count + !!o.armed) { N._k = o.id + o.count + !!o.armed; setIcon(N._i, gadgetIcon(o.icon || o.id)); N.classList.toggle('empty', o.count === 0 && !o.armed); } }
+  const cv = !!G.player.canVault && !T.crouch, J = btnEl.jump; if (J._v !== cv) { J._v = cv; setIcon(J._i, cv ? 'vault' : 'jump'); J.classList.toggle('hot', cv); }
+  const A = G.gun.ammo, low = !!A && !G.gun.busy && A.reserve > 0 && A.mag <= (G.gun.stats?.mag || 30) * 0.25, R = btnEl.reload; if (R._v !== low) { R._v = low; R.classList.toggle('hot', low); }
+  const P = G.prompt; if (P) { const a = btnEl.action; if (a._t !== P.text) { a._t = P.text; a._l.textContent = P.text; setIcon(a._i, promptIcon(P.text, P.kind)); } const q = P.progress == null ? 0 : Math.round(clamp(P.progress, 0, 1) * 100); if (a._q !== q) { a._q = q; a._c.style.strokeDashoffset = 185.4 * (1 - q / 100); a._l.style.backgroundSize = q + '% 100%'; } }
+}
+const KIND = { defuse: 'defuse', plant: 'bomb', reinforce: 'reinforce', barricade: 'boards', vault: 'vault', ammo: 'bullet', medkit: 'plus', plate: 'armor' };
+export function promptIcon(t, k) { if (KIND[k]) return KIND[k]; t = (t || '').toLowerCase(); return /defus|disarm(?!.*(trap|mine))/.test(t) ? 'defuse' : /plant|bomb/.test(t) ? 'bomb' : /reinforc/.test(t) ? 'reinforce' : /board|barric|rip|tear/.test(t) ? 'boards' : /breach|charge/.test(t) ? 'breach' : /vault|climb/.test(t) ? 'vault' : /drone/.test(t) ? 'drone' : /cam/.test(t) ? 'camera' : /disarm|trap/.test(t) ? 'trap' : /reviv|heal/.test(t) ? 'plus' : 'hand'; }
+function cls(id, on) { const e = btnEl[id]; if (e._on !== on) { e._on = on; e.classList.toggle('lit', !!on); } }
+
+function hit(x, y) { let best = null, bd = 1e9; for (const id in BUTTONS) { if (!visible(id)) continue; const g = geom[id], d = Math.hypot(x - g.x, y - g.y), reach = Math.max(g.r, 22) + 7 * M.s; if (d < reach && d - g.r < bd) { bd = d - g.r; best = id; } } return best; }
+function down(e) {
+  if (e.pointerType === 'mouse' && !editing) return; e.preventDefault(); const x = px(e), y = py(e); if (editing) return editDown(e, x, y); if (!isPlay()) return;
+  const id = hit(x, y), p = { type: e.pointerType, x, y, sx: x, sy: y, t: performance.now(), btn: id, role: id ? 'btn' : (lefty() ? x > M.w * 0.58 : x < M.w * 0.42) && !stickPtr ? 'stick' : 'look', far: 0, mx: 0, my: 0 }; ptr.set(e.pointerId, p); try { layer.setPointerCapture(e.pointerId); } catch {}
+  if (p.role === 'stick') { autorun = false; stickPtr = p; const R = STICK.R * M.s; p.cx = lefty() ? clamp(x, M.w * 0.58, M.w - R - M.sr * 0.5) : clamp(x, R + M.sl * 0.5, M.w * 0.42); p.cy = clamp(y, R * 2.4, M.h - R * 0.75); stick.style.transform = `translate(${p.cx}px,${p.cy}px)`; stick.className = 'stick on'; stickMove(p, x, y); } else if (id) btnDown(id);
+}
+function btnDown(id) {
+  if (isSafe() && BUTTONS[id].gun) { btnEl[id].classList.add('dn'); G.hud.safePulse?.(); buzz([6, 40, 6]); return; }
+  btnEl[id].classList.add('dn'); const T = input.toggles; switch (id) {
+    case 'fire': case 'fireL': fireSrc++; fireLatch = 2; input.press('fire'); break; case 'action': actSrc++; actLatch = 2; input.press('action'); buzz(8); break; case 'ads': T.ads = !T.ads; buzz(6); break; case 'crouch': T.crouch = !T.crouch; buzz(6); break;
+    case 'leanL': input.leanDir = input.leanDir < 0 ? 0 : -1; buzz(5); break; case 'leanR': input.leanDir = input.leanDir > 0 ? 0 : 1; buzz(5); break; case 'gadget': wheel = { t: performance.now(), on: false, i: null }; break; default: input.press(id); buzz(6);
+  }
+}
+function move(e) {
+  const p = ptr.get(e.pointerId); if (!p) return; const x = px(e), y = py(e); if (editing) return editMove(p, x, y); if (e.cancelable) e.preventDefault();
+  const dx = x - p.x, dy = y - p.y, now = performance.now(), dt = Math.max(4, now - (p.lt || p.t)); p.lt = now; p.x = x; p.y = y; p.far = Math.max(p.far, Math.hypot(x - p.sx, y - p.sy));
+  if (p.role === 'stick') return stickMove(p, x, y); if (wheel?.on && p.btn === 'gadget') return wheelMove(x, y); if (p.role === 'btn' && BUTTONS[p.btn].a === 'l' && p.btn !== 'fireL') return;
+  if (p.role === 'btn' && !BUTTONS[p.btn].big && p.far < 7 * M.s) return; // small dead zone so a tap never nudges the view
+  // css px are close to 1/160 inch on every phone and tablet, so sensitivity is physical. Fast flicks turn a little further.
+  const v = Math.hypot(dx, dy) / dt, k = TOUCH_K * settings.sens * accelCurve(v) * adsK(); input.look.x -= dx * k; input.look.y -= dy * k * 0.86 * (settings.invert ? -1 : 1);
+}
+// flat for slow aiming, then a smooth rise for flicks (v in css px per ms)
+export const TOUCH_K = 0.0062, accelCurve = v => { const t = clamp((v - 0.25) / 1.6, 0, 1); return 1 + settings.accel * t * t * (3 - 2 * t) * 1.4; };
+const adsK = () => 1 + (settings.adsSens * ((G.gun.zoom || 1) >= 2 ? settings.scopeSens : 1) - 1) * (G.player.ads || 0); // the player code already divides by zoom
+function stickMove(p, x, y) {
+  const R = STICK.R * M.s, dx = x - p.cx, dy = y - p.cy, d = Math.hypot(dx, dy), k = d > R ? R / d : 1, fwd = dy < 0 && Math.abs(dx) < -dy * 1.15; p.sprint = fwd && d > R * 1.18; p.lock = fwd && d > R * 1.95; const m = clamp((d / R - 0.14) / 0.72, 0, 1); p.mx = d ? dx / d * m : 0; p.my = d ? -dy / d * m : 0; if (p.my > 0.92) p.mx *= 0.5;
+  nub.style.transform = `translate(${dx * k}px,${dy * k}px)`; const c = p.lock ? 'stick on spr lk' : p.sprint ? 'stick on spr' : 'stick on'; if (stick.className !== c) { stick.className = c; if (p.sprint) buzz(5); }
+}
+function up(e) { const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId); if (editing) return saveSettings(); end(p, e.type === 'pointercancel'); }
+function end(p, cancelled) {
+  if (p.role === 'stick') { if (stickPtr === p) stickPtr = null; autorun = !cancelled && !!p.lock; stick.className = autorun ? 'stick auto' : 'stick'; homeStick(); return; } if (p.role === 'look') { if (!cancelled) tapped(p); return; } if (p.role !== 'btn') return;
+  const id = p.btn; btnEl[id].classList.remove('dn'); if (id === 'fire' || id === 'fireL') fireSrc = Math.max(0, fireSrc - 1); if (id === 'action') actSrc = Math.max(0, actSrc - 1);
+  if (id === 'gadget' && wheel) { const w = wheel; wheel = null; G.hud.gadgetWheel?.(null); if (cancelled) return; if (w.on) { if (w.i != null && w.i !== G.gadgets.active) { G.gadgets.active = w.i; buzz(12); G.audio.play?.('equip', { vol: 0.5 }); } } else if (p.far < 16 * M.s) { input.press('gadget'); buzz(8); } } // tap = use, hold = pick
+}
+
+// hold the gadget button: a small fan opens, slide to one and let go
+function wheelTick() { if (!wheel.on && performance.now() - wheel.t > 260 && (G.gadgets.slots?.length || 0) > 1) { wheel.on = true; buzz(10); const g = geom.gadget; G.hud.gadgetWheel?.({ x: g.x, y: g.y, i: null }); } }
+function wheelMove(x, y) { const g = geom.gadget, n = G.gadgets.slots.length; let best = null, bd = 60 * M.s; for (let i = 0; i < n; i++) { const [ox, oy] = wheelPos(i, n), d = Math.hypot(x - g.x - ox, y - g.y - oy); if (d < bd) { bd = d; best = i; } } if (best !== wheel.i) { wheel.i = best; buzz(5); G.hud.gadgetWheel?.({ x: g.x, y: g.y, i: best }); } }
+export const wheelPos = (i, n) => { const a = Math.PI * (1.04 + 0.34 * i / Math.max(1, n - 1)), R = 84 * M.s; return [Math.cos(a) * R * (lefty() ? -1 : 1), Math.sin(a) * R]; };
+// taps on the look area: next teammate while spectating, ping from the drone, double-tap to ping on foot, or tap-to-fire if enabled
+function tapped(p) {
+  const now = performance.now(); if (now - p.t > 230 || p.far > 10 * M.s) return; if (!G.player.alive) { input.press('fire'); return; } if (inDrone()) { G.hud.ping?.(p.x, p.y); return; }
+  if (settings.tapFire && !isSafe()) { fireLatch = 2; input.press('fire'); return; } if (now - lastTap.t < 330 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 46 * M.s) { lastTap.t = 0; G.hud.ping?.(p.x, p.y); } else lastTap = { t: now, x: p.x, y: p.y };
+}
+
+// ------------------------------------------------------------------ layout editor
+let sel = null;
+function editLayout(onSelect) { releaseAll(); editing = onSelect ? { onSelect } : null; layer.classList.toggle('edit', !!onSelect); if (sel) btnEl[sel].classList.remove('sel'); sel = null; hid = {}; if (onSelect) { for (const id in BUTTONS) { const v = visible(id); hid[id] = v; btnEl[id].style.display = v ? '' : 'none'; btnEl[id].classList.remove('hot', 'empty', 'lit'); btnEl[id]._on = false; } btnEl.action._l.textContent = 'ACTION'; btnEl.action._t = null; } place(); }
+function editDown(e, x, y) { const id = hit(x, y); if (!id) return; const g = geom[id]; ptr.set(e.pointerId, { btn: id, ox: x - g.x, oy: y - g.y }); if (sel) btnEl[sel].classList.remove('sel'); sel = id; btnEl[id].classList.add('sel'); editing.onSelect(BUTTONS[id].name, settings.buttonLayout[id]?.k || 1); }
+function editMove(p, x, y) { const r = geom[p.btn].r, X = clamp(x - p.ox, r + 4, M.w - r - 4), Y = clamp(y - p.oy, r + 4, M.h - r - 4), a = X > M.w / 2 ? 'r' : 'l'; settings.buttonLayout = { ...settings.buttonLayout, [p.btn]: { ...(settings.buttonLayout[p.btn] || {}), a, x: Math.round((a === 'r' ? M.w - M.sr - X : X - M.sl) / M.s), y: Math.round((M.h - M.sb * 0.6 - Y) / M.s) } }; place(); }
+function editSize(k) { if (!sel) return; const b = BUTTONS[sel]; settings.buttonLayout = { ...settings.buttonLayout, [sel]: { x: b.x, y: b.y, a: lefty() ? (b.a === 'r' ? 'l' : 'r') : b.a, ...(PRESETS[settings.layoutPreset]?.[sel] || {}), ...(settings.buttonLayout[sel] || {}), k } }; place(); saveSettings(); }
+
+// ------------------------------------------------------------------ mouse + keyboard
+let noLock = false, mx = 0; Object.defineProperty(input, 'noLock', { get: () => noLock });
+function requestLock() { if (input.device !== 'mouse' || noLock || input.locked) return; const c = G.renderer?.domElement; if (!c?.requestPointerLock) { noLock = true; return; } const plain = () => { try { const q = c.requestPointerLock(); q?.catch?.(() => { noLock = true; }); } catch { noLock = true; } }; try { const r = c.requestPointerLock({ unadjustedMovement: true }); if (r?.catch) r.catch(plain); } catch { plain(); } }
+function edgeTurn(dt) { const u = mx / Math.max(1, M.w), k = u < 0.06 ? 1 - u / 0.06 : u > 0.94 ? -(u - 0.94) / 0.06 : 0; if (k) input.look.x += k * 2.6 * dt; } // pointer lock refused by the embedding page: turn at the screen edges
+function desktop() {
+  document.addEventListener('pointerlockchange', () => { const was = input.locked; input.locked = !!document.pointerLockElement; if (was && !input.locked && isPlay()) G.menu?.pause?.(); });
+  addEventListener('mousemove', e => { mx = e.clientX; if (input.touch || !isPlay() || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return; const k = 0.0021 * settings.mouseSens * adsK(); input.look.x -= e.movementX * k; input.look.y -= e.movementY * k * (settings.invert ? -1 : 1); });
+  addEventListener('mousedown', e => {
+    if (input.touch || !isPlay() || !(e.target === layer || e.target === G.renderer?.domElement || input.locked)) return; if (!input.locked && !noLock) { requestLock(); return; }
+    if (isSafe() && (e.button === 0 || e.button === 2)) { G.hud.safePulse?.(); return; } if (e.button === 0) { fireSrc = 1; fireLatch = 2; input.press('fire'); } else if (e.button === 2) { if (settings.adsHold) { adsMouse = true; input.toggles.ads = true; } else input.toggles.ads = !input.toggles.ads; } else if (e.button === 1) { G.hud.ping?.(M.w / 2, M.h / 2); e.preventDefault(); }
+  });
+  addEventListener('mouseup', e => { if (input.touch) return; if (e.button === 0) fireSrc = 0; if (e.button === 2 && adsMouse) { adsMouse = false; input.toggles.ads = false; } });
+  let wheelT = 0; addEventListener('wheel', () => { if (!isPlay() || clock - wheelT < 0.18) return; wheelT = clock; input.press('swap'); }, { passive: true });
+  addEventListener('keydown', e => {
+    if (/TEXTAREA|SELECT/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type === 'text')) return; if (e.code === 'Escape') { if (!e.repeat) G.menu?.escape?.(); return; } if (e.metaKey) return; setDevice('mouse');
+    if (!isPlay()) { if (e.code === 'Tab' && G.match.phase !== 'menu') e.preventDefault(); return; } if (/^(Space|Tab|Arrow|Key|Digit|Alt)/.test(e.code)) e.preventDefault(); if (e.repeat) return; keys.add(e.code); const T = input.toggles;
+    switch (e.code) { case 'KeyC': case 'ControlLeft': T.crouch = !T.crouch; break; case 'KeyQ': input.leanDir = input.leanDir < 0 ? 0 : -1; break; case 'KeyE': input.leanDir = input.leanDir > 0 ? 0 : 1; break; case 'KeyF': actSrc = 1; actLatch = 2; input.press('action'); break; case 'Tab': G.hud.scoreboard?.(true); input.press('scoreboard'); break; case 'KeyZ': G.hud.ping?.(M.w / 2, M.h / 2); break; case 'KeyH': input.press('alt'); break; case 'KeyR': case 'KeyV': case 'KeyG': case 'KeyX': if (isSafe()) G.hud.safePulse?.(); else input.press(KEYS[e.code]); break; case 'KeyB': G.gun.cycleMode?.(); break; case 'KeyL': G.gun.toggleLight?.(); break; case 'KeyI': G.gun.inspect?.(); break; case 'KeyP': G.menu?.pause?.(); break;
+      case 'Digit1': case 'Digit2': if (G.gun.slot !== (e.code === 'Digit1' ? 'primary' : 'secondary')) input.press('swap'); break; default: if (KEYS[e.code]) input.press(KEYS[e.code]); }
+  });
+  addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyF') actSrc = 0; if (e.code === 'Tab') G.hud.scoreboard?.(false); });
+}
+// ------------------------------------------------------------------ gamepad (standard mapping)
+let padOn = false; const padS = { mx: 0, my: 0, fire: false, action: false, sprint: false, ads: false, sb: false }, pb = [];
+addEventListener('gamepadconnected', () => { padOn = true; }); addEventListener('gamepaddisconnected', () => { padOn = false; padS.fire = padS.action = padS.sprint = false; padS.mx = padS.my = 0; });
+function pad(dt) {
+  if (!padOn) return; let g = null; try { for (const q of navigator.getGamepads()) if (q && q.connected && q.mapping === 'standard') { g = q; break; } } catch { padOn = false; } if (!g) return;
+  const dz = (a, b) => { const l = Math.hypot(a, b); if (l < 0.16) return [0, 0]; const k = Math.min(1, (l - 0.16) / 0.8) / l; return [a * k, b * k]; }, B = i => (g.buttons[i]?.value || 0) > 0.35, E = i => { const n = B(i), was = pb[i]; pb[i] = n; return n && !was; }, [lx, ly] = dz(g.axes[0], g.axes[1]), [rx, ry] = dz(g.axes[2], g.axes[3]);
+  padS.mx = lx; padS.my = -ly; if (lx || ly || rx || ry || g.buttons.some(b => b.pressed)) setDevice('pad'); if (input.device !== 'pad') { padS.fire = padS.action = padS.sprint = false; return; } if (!isPlay()) { if (E(9) || E(1)) G.menu?.escape?.(); return; }
+  const l = Math.hypot(rx, ry), k = (0.35 + 0.65 * l * l) * 3.4 * settings.sens * dt * (1 + (settings.adsSens * 0.6 - 1) * (G.player.ads || 0)), T = input.toggles, f = B(7), a = B(6), sb = B(8); input.look.x -= rx * k; input.look.y -= ry * k * 0.75 * (settings.invert ? -1 : 1);
+  if (f && !padS.fire) { input.press('fire'); fireLatch = 2; } padS.fire = f; if (a !== padS.ads) { padS.ads = a; T.ads = a; } if (E(0)) input.press('jump'); if (E(1)) T.crouch = !T.crouch; if (E(2)) input.press(G.prompt ? 'action' : 'reload'); padS.action = B(2) && !!G.prompt; if (E(3)) input.press('swap'); if (E(4)) input.press('gadget'); if (E(5)) input.press('gadgetNext');
+  if (E(11)) input.press('melee'); if (E(10)) padS.sprint = true; if (padS.my < 0.5) padS.sprint = false; if (E(14)) input.leanDir = input.leanDir < 0 ? 0 : -1; if (E(15)) input.leanDir = input.leanDir > 0 ? 0 : 1; if (E(12)) input.press('drone'); if (E(9)) G.menu?.pause?.(); if (sb !== padS.sb) { padS.sb = sb; G.hud.scoreboard?.(sb); }
+}
+// ------------------------------------------------------------------ gyro aim (off by default; iOS asks for permission from the settings tap)
+let gyroOn = false; function onMotion(e) { if (!settings.gyro || !isPlay() || (settings.gyro === 'ads' && !input.toggles.ads)) return; const r = e.rotationRate; if (!r) return; const a = screen.orientation?.angle ?? window.orientation ?? 90, s = a === 270 || a === -90 ? -1 : 1, dt = (e.interval > 1 ? e.interval / 1000 : e.interval) || 0.016, k = Math.PI / 180 * dt * settings.gyroSens; input.look.x += (r.alpha || 0) * s * k; input.look.y += (r.beta || 0) * -s * k; }
+export async function enableGyro(v) { settings.gyro = v; saveSettings(); if (v && !gyroOn) { try { const D = window.DeviceMotionEvent; if (D?.requestPermission && await D.requestPermission() !== 'granted') return false; addEventListener('devicemotion', onMotion); gyroOn = true; } catch { return false; } } return true; }
+// ------------------------------------------------------------------ haptics driven by events
+const HAP = { pistol: 9, revolver: 20, smg: 6, rifle: 10, dmr: 18, lmg: 12, shotgun: 30, sniper: 36 }; let lastFire = -1;
+G.on('shot', e => { if (!e.own) return; const f = G.arsenal.families?.[G.gun.spec?.family], c = f?.id === 'revolver' ? 'revolver' : f?.cls || 'rifle', big = (e.stats?.caliber || 1) > 1.9; if (G.time - lastFire < (c === 'smg' ? 0.09 : 0.075)) return; lastFire = G.time; buzz(big ? [44, 24, 26] : Math.round((HAP[c] || 10) * (e.stats?.suppressed ? 0.6 : 1))); }); G.on('reload', e => { if (e.own && e.stage !== 'done') buzz(e.stage === 'bolt' ? 14 : 7); });
+G.on('opHit', e => { if (e.own) buzz(e.killed ? [18, 28, 34] : e.zone === 'head' ? 16 : 7); }); G.on('playerHurt', e => buzz(e.amount > 40 ? 70 : 36)); G.on('explosion', e => { const d = G.camera?.position.distanceTo(e.pos) ?? 99; if (d < 14) buzz(d < 6 ? 110 : 50); });
+export const keyHint = n => input.device === 'pad' ? ({ action: 'X', gadget: 'LB', swap: 'Y', reload: 'X', drone: 'UP', pause: 'START' })[n] : ({ action: 'F', gadget: 'G', gadgetNext: 'X', swap: '1/2', reload: 'R', drone: 'T', pause: 'ESC', crouch: 'C', jump: 'SPACE', melee: 'V', ads: 'RMB', lean: 'Q/E', ping: 'Z', alt: 'H' })[n];
+export async function goFullscreen() { try { const d = document.documentElement; if (!document.fullscreenElement) await (d.requestFullscreen?.({ navigationUI: 'hide' }) ?? d.webkitRequestFullscreen?.()); } catch {} try { await screen.orientation?.lock?.('landscape'); } catch {} }

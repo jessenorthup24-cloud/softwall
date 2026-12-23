@@ -1,0 +1,26 @@
+// Loads and decodes the packed gun data. Everything that touches the network goes through loadBin / loadImage.
+import * as THREE from 'three';
+const ROOT = new URL('../../assets/guns/', import.meta.url).href;
+import { loadPacked } from '../core/bin.js';
+export async function loadBin(url) { if (url.endsWith('.bin')) return loadPacked(url + '.json'); const r = await fetch(url); if (!r.ok) throw new Error('gun asset ' + url + ' ' + r.status); return r.arrayBuffer(); }
+export async function loadImage(url) { const im = new Image(); im.src = url; await im.decode(); return im; }
+export const assets = { man: null, common: null, fam: {}, geometryBytes: 0 };
+let cp = null;
+export async function loadManifest() { if (!assets.man) { assets.man = JSON.parse(new TextDecoder().decode(await loadBin(ROOT + 'manifest.json'))); } return assets.man; }
+export const iconSheetUrl = f => ROOT + assets.man.families[f].icons.sheet;
+function decode(buf, e, m) {
+  const n = e.v[1], i16 = new Int16Array(buf, e.v[0], n * 8), u8 = new Uint8Array(buf, e.v[0], n * 16), i8 = new Int8Array(buf, e.v[0], n * 16), u16 = new Uint16Array(buf, e.v[0], n * 8), k = 1 / m.scale, uk = 1 / m.uvScale;
+  const pos = new Float32Array(n * 3), nor = new Int8Array(n * 3), uv = new Float32Array(n * 2), grp = new Uint8Array(n), cls = new Uint8Array(n), gl = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const a = i * 8, b = i * 16; pos[i * 3] = i16[a] * k; pos[i * 3 + 1] = i16[a + 1] * k; pos[i * 3 + 2] = i16[a + 2] * k; grp[i] = u8[b + 6]; cls[i] = u8[b + 7]; nor[i * 3] = i8[b + 8]; nor[i * 3 + 1] = i8[b + 9]; nor[i * 3 + 2] = i8[b + 10]; gl[i] = u8[b + 11]; uv[i * 2] = u16[a + 6] * uk; uv[i * 2 + 1] = u16[a + 7] * uk; }
+  return { n, pos, nor, uv, grp, cls, gl, idx: new Uint16Array(buf, e.i[0], e.i[1]), big: e.i[2] };
+}
+export async function loadFamily(f) {
+  const man = await loadManifest(), F = man.families[f]; if (!F) throw new Error('unknown gun family ' + f);
+  if (assets.fam[f]?.ready) return assets.fam[f]; if (assets.fam[f]) return assets.fam[f].p;
+  const h = assets.fam[f] = { ready: false }; h.p = (async () => {
+    cp ||= loadBin(ROOT + man.common.file); const [c, b, im] = await Promise.all([cp, loadBin(ROOT + F.bin), loadImage(ROOT + F.atlas)]); assets.common = c; h.bin = b; h.parts = new Map();
+    const t = h.tex = new THREE.Texture(im); t.flipY = false; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; h.aw = F.aw; h.ah = F.ah; h.ready = true; return h;
+  })(); h.p.catch(() => { delete assets.fam[f]; }); return h.p;
+}
+export function rec(f, id) { const m = assets.man; return m.families[f]?.parts[id] || m.common.parts[id] || null; }
+export function geo(f, id) { const h = assets.fam[f]; let g = h.parts.get(id); if (!g) { const own = assets.man.families[f].parts[id]; g = decode(own ? h.bin : assets.common, own || assets.man.common.parts[id], assets.man); h.parts.set(id, g); } return g; }

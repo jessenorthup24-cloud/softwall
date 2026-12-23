@@ -1,0 +1,22 @@
+import { G } from '../core/ctx.js'; import { el, settings, setSetting, store } from './settings.js'; import { icon, setIcon } from './icons.js'; import { input, keyHint } from './input.js';
+// First-match prompts. One line at a time, each clears when the player has done it. Skippable, never shown again once finished.
+const T = () => input.touch, A = () => settings.layoutPreset === 'left' ? 'Right' : 'Left', B = () => settings.layoutPreset === 'left' ? 'left' : 'right', k = n => keyHint(n) || ''; let root, card, cur = null, t = 0, moved = 0, looked = 0, yaw0 = 0, hold = 0; const got = new Set(store.get('coach', []));
+const STEPS = [
+  { id: 'drone', ic: 'drone', when: () => G.player.view === 'drone', text: () => T() ? `${A()} thumb drives, ${B()} thumb looks. Roll inside and find them.` : 'WASD drives, the mouse looks. Roll inside and find them.', done: () => moved > 5 },
+  { id: 'ping', ic: 'pin', when: () => G.player.view === 'drone' && got.has('drone'), text: () => T() ? 'Defenders you look at stay marked. Tap to ping a spot.' : `Defenders you look at stay marked. ${k('ping')} pings a spot.`, done: () => t > 7 },
+  { id: 'move', ic: 'move', when: () => live() && !G.player.safe, text: () => T() ? `${A()} thumb moves. Push past the ring to sprint.` : 'WASD moves, Shift sprints.', done: () => moved > 4 },
+  { id: 'look', ic: 'ads', when: () => live() && !G.player.safe && got.has('move'), text: () => T() ? `Drag the ${B()} side to look. Fire keeps aiming while held.` : 'Right mouse aims, left mouse fires.', done: () => looked > 2.5 && t > 1.5 },
+  { id: 'fort', ic: 'reinforce', when: () => live() && G.match.side === 'defend' && G.match.phase === 'prep', text: () => T() ? 'Face a wall or doorway and hold the orange button.' : `Face a wall or doorway and hold ${k('action')}.`, done: () => G.prompt?.progress > 0.5 },
+  { id: 'breach', ic: 'breach', when: () => live() && G.match.side === 'attack' && G.match.phase === 'action' && G.gadgets.slots?.some(s => s.id === 'breach' || s.id === 'hard'), text: () => (T() ? 'Tap the gadget to stick a charge on a wall, step back, tap again.' : `${k('gadget')} sticks a charge on a wall. Step back, press it again.`), done: () => (G.match.stats?.breaches || 0) > 0 },
+  { id: 'plant', ic: 'bomb', when: () => live() && G.match.side === 'attack' && G.match.phase === 'action' && G.prompt?.kind === 'plant', text: () => 'This is the spot. Hold to plant, then guard it.', done: () => G.match.plant?.state === 'planted' },
+];
+const live = () => G.player.alive && G.player.view !== 'drone';
+export const coach = {
+  build(H) { root = el('div', 'coach', H); card = { i: root.appendChild(icon('move', 22)), t: el('span', '', root), s: el('button', '', root, 'Skip tips') }; card.s.addEventListener('pointerdown', e => { e.preventDefault(); setSetting('coach', false); this.clear(); }); },
+  onPhase(e) { this.clear(); if (e.phase === 'menu' && got.size >= STEPS.length) setSetting('coach', false); }, clear() { cur = null; root.classList.remove('on'); }, done() {},
+  reset() { got.clear(); store.set('coach', []); setSetting('coach', true); },
+  update(dt) {
+    if (!settings.coach || G.match.phase === 'end') { if (cur) this.clear(); return; } hold -= dt; if (hold > 0) return; if (cur && !cur.when()) this.clear(); if (!cur) { cur = STEPS.find(s => !got.has(s.id) && s.when()); if (!cur) return; t = moved = looked = 0; yaw0 = G.player.yaw; card.t.textContent = cur.text(); setIcon(card.i, cur.ic); root.classList.add('on'); return; }
+    t += dt; moved += Math.hypot(input.move.x, input.move.y) * dt * 3; const y = G.player.yaw; looked += Math.abs(Math.atan2(Math.sin(y - yaw0), Math.cos(y - yaw0))); yaw0 = y; if ((t > 1.2 && cur.done()) || t > 22) { got.add(cur.id); store.set('coach', [...got]); this.clear(); hold = 1.2; }
+  },
+};
