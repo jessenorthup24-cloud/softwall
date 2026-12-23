@@ -120,7 +120,7 @@ export function createEngine(canvas) {
       last = t;
       if (document.hidden) return;
       dynRes(Math.min(real, 0.2));
-      let dt = Math.min(real, 0.05) * (G.timeScale ?? 1);
+      let dt = Math.min(real, 0.05) * (G.timeScale ?? 1) * (G.slow ?? 1); // slow: the orders wheel is open
       if (G.paused) dt = 0;
       if (G.replay?.active)
         G.replay.frame(G.paused ? 0 : Math.min(real, 0.05)); // playback owns the world, the live match is frozen

@@ -1,0 +1,33 @@
+/* orders wheel */
+.owh{position:absolute;left:0;top:0;z-index:12;pointer-events:none;visibility:hidden;opacity:0;transform:scale(.86);transition:opacity .07s,transform .09s cubic-bezier(.2,1.2,.4,1),visibility 0s .09s}
+.owh.on{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+.owh canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
+.owh .grab{position:absolute;left:50%;top:50%;border-radius:50%;transform:translate(-50%,-50%);touch-action:none}
+.owh .ogc{position:absolute;touch-action:none;display:flex;align-items:center;gap:.6rem;height:max(30px,3rem);padding:0 1.1rem 0 .8rem;background:rgba(20,17,13,.86);box-shadow:inset 0 0 0 .15rem rgba(242,234,217,.55);font-size:var(--t1);font-weight:800;white-space:nowrap}
+.owh .ogc.on{background:var(--or);color:var(--ink);box-shadow:none}.owh .ogc.on .ic{filter:brightness(0) opacity(.88)}
+.owh.on:is(.tap,.hold) :is(.grab,.ogc){pointer-events:auto}
+#ui .owh .ogc kbd{height:1.8rem;min-width:1.8rem}
+.wheeling :is(.coach,.hint,.obj,.ban,.cue){visibility:hidden!important}
+/* what the order is about, named where it stands */
+.otg{position:absolute;left:0;top:0;pointer-events:none;visibility:hidden}
+.otg span{position:absolute;left:0;bottom:.6rem;transform:translateX(-50%)}
+.otg.on{visibility:visible}.otg.sent span{background:var(--or)}
+/* buttons */
+.tb.orders{background:rgba(20,17,13,.55);box-shadow:inset 0 0 0 .22rem var(--paper),0 0 0 .1rem rgba(20,17,13,.4)}
+.tb.orders.dn{background:var(--or)}.tb.orders.armed{box-shadow:inset 0 0 0 .28rem var(--or)}
+.tb.orders .blbl,.tb.go .blbl{left:calc(100% + .3rem);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-start;line-height:1.1}
+.tb.orders .blbl small{font-size:max(10px,1rem);font-weight:700;opacity:.8}
+.lefty .tb:is(.orders,.go) .blbl{left:auto;right:calc(100% + .3rem);align-items:flex-end}
+.tb.go{background:var(--or);opacity:1;box-shadow:0 0 0 .3rem rgba(20,17,13,.55);animation:hotgo 1.1s steps(2) infinite}.tb.go .ic{filter:brightness(0) opacity(.88)}
+.tb.go .blbl{background:rgba(20,17,13,.78);padding:.3rem .7rem;text-shadow:none;border-left:.3rem solid var(--or)}
+.tb.drone .blbl{left:calc(100% + .3rem)!important;top:50%;transform:translateY(-50%)!important}
+.lefty .tb.drone .blbl{left:auto!important;right:calc(100% + .3rem)}
+@keyframes hotgo{50%{background:var(--paper)}}
+.wheeling .tb:is(.orders,.go) .blbl,.lf:not(.edit) .tb.orders .blbl{display:none}
+/* desktop and pad: the same Go call as a line above the weapon card */
+.ogo{position:absolute;left:50%;bottom:calc(6.4rem + var(--sb)*.6);transform:translateX(-50%);display:none;align-items:center;gap:.8rem;background:var(--or);color:var(--ink);padding:.3rem 1.2rem .3rem .5rem;font-size:var(--t2);font-weight:800;white-space:nowrap;clip-path:var(--torn)}
+.desk .ogo.on{display:flex}
+/* helmet cams show who the next order is for */
+.hc.pick{outline:.22rem solid var(--or);outline-offset:-.02rem;z-index:1}
+.hc s{position:absolute;left:.6rem;right:.2rem;top:.75rem;text-decoration:none;font-size:max(9px,.92rem);font-weight:700;line-height:1;color:#ffd9a8;text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap;overflow:hidden}
+.hc:is(.down,.dead) s{display:none}.hc.big s{font-size:1.3rem;top:1.5rem;left:.9rem}
