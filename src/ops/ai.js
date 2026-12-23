@@ -416,6 +416,13 @@ function wallSpot(p, S) {
 // how much the attackers want the device down: base, extra when they are there, less per enemy known in the last `fresh` s
 // who can see the place (`hot`) or is only near it (`warm`). `reach`: that close, a man need not wait for the others
 const PLANT = { want: 0.62, close: 0.36, hot: 0.17, warm: 0.05, near: 7, fresh: 4, reach: 7 };
+// more of us than of them left (the score on the screen says so) and few of them: go and plant, let them come to us
+const ahead = () => {
+  let n = 0,
+    m = 0;
+  for (const o of live()) if (standing(o)) o.team === 'attack' ? n++ : m++;
+  return n > m && m <= 2;
+};
 function squadUpdate(S, P) {
   // squad phase machine: everyone reads it, nobody waits forever
   const al = S.members.filter(o => standing(o) && !bound(o)); // men under somebody's command are his
@@ -434,6 +441,10 @@ function squadUpdate(S, P) {
   if (M.plant.state === 'planted' || M.plant.state === 'done') {
     if (S.phase !== 'post') set('post');
     return;
+  }
+  if (S.phase !== 'assault' && S.phase !== 'post' && ahead() && !standing(S.escort)) {
+    set('assault');
+    bark(al[0], 'go');
   }
   // the scouts say that way in is held: take the other one
   if (S.phase === 'approach' && S.alt && !S.swapped) {
@@ -1100,10 +1111,10 @@ export class Brain {
         adv = clamp(mates + 1 - them, -3, 3),
         rad = radius(con),
         trade = now < this.tradeT && age < 5 && cd < 16;
-      if (trade) add('hunt', 0.99, con, con.op.id);
+      if (trade) add('hunt', o.team === 'attack' && ahead() ? 0.7 : 0.99, con, con.op.id);
       else if (o.team === 'attack' || this.role === 'roam' || cd < 7 || M.plant.state === 'planted') {
         const cr = nav.room(con.pos);
-        if (o.team === 'attack' || (cr && !cr.outdoor)) add('hunt', (o.team === 'attack' && M.plant.state === 'planted' ? 0.2 : 0.44) + this.aggr * 0.2 + adv * 0.07 - age * 0.045 - cd * 0.012 - rad * 0.02 - hurt * 0.3, con, con.op.id);
+        if (o.team === 'attack' || (cr && !cr.outdoor)) add('hunt', (o.team === 'attack' && (M.plant.state === 'planted' || ahead()) ? 0.2 : 0.44) + this.aggr * 0.2 + adv * 0.07 - age * 0.045 - cd * 0.012 - rad * 0.02 - hurt * 0.3, con, con.op.id);
       }
       // hold the way he has to come, but not for ever and not in the middle of a lawn
       if (now > (this.angleCD || 0) && cd < (this.out ? 10 : 15)) add('angle', 0.6 + (1 - this.aggr) * 0.18 - age * 0.05 - rad * 0.02, con, con.op.id);
@@ -1311,8 +1322,9 @@ export class Brain {
         let hot = 0;
         for (const k of this.mem.values())
           if (standing(k.op) && now - k.t < PLANT.fresh && k.pos.distanceTo(at) < 14) hot += G.world.los(a.copy(k.pos).setY(k.pos.y + 1.4), at) ? PLANT.hot : k.pos.distanceTo(at) < PLANT.near ? PLANT.warm : 0;
-        add('plant', clamp(PLANT.want + (D < PLANT.reach ? PLANT.close : 0) + (now - S.t) * 0.01 - hot + rush + (who.job === 'plant' ? 0.12 : 0), 0, 1.3), null);
-      } else if (who && who.brain.goal?.k === 'plant' && D < 8 && who.pos.distanceTo(this.op.pos) < 16) add('post', 0.84); // watch his back
+        add('plant', clamp(PLANT.want + (D < PLANT.reach ? PLANT.close : 0) + (now - S.t) * 0.01 - hot + rush + (ahead() ? 0.3 : 0) + (who.job === 'plant' ? 0.12 : 0), 0, 1.3), null);
+      } else if (who && who.brain.goal?.k === 'plant' && D < 8 && who.pos.distanceTo(this.op.pos) < 16) add('post', 0.84);
+      else if (who && ahead()) add('post', 0.62); // watch his back
     }
   }
   defendGoals(add, P, M) {
