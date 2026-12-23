@@ -67,7 +67,7 @@ let layer,
   hid = {};
 let wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
-const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
+const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !(input.device === 'mouse' && G.menu?.screen === 'roundend') && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
 
 export const input = {
@@ -850,23 +850,29 @@ function editSize(k) {
 
 // ------------------------------------------------------------------ mouse + keyboard
 let noLock = false,
+  hadLock = false,
+  refused = 0,
   mx = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
-  if (input.device !== 'mouse' || noLock || input.locked) return;
+  if (input.device !== 'mouse' || noLock || input.locked || G.replay?.mode === 'viewer') return;
   const c = G.renderer?.domElement;
   if (!c?.requestPointerLock) {
     noLock = true;
     return;
   }
+  // Browsers also refuse for passing reasons: no click yet, or too soon after Escape. Only a page that has never let us, asked twice by a
+  // real click, is taken as one that never will. Until then the "Click to take control" prompt stands and the next click asks again.
+  const clicked = !!navigator.userActivation?.isActive,
+    no = () => {
+      if (clicked && !hadLock && ++refused > 1) noLock = true;
+    };
   const plain = () => {
     try {
       const q = c.requestPointerLock();
-      q?.catch?.(() => {
-        noLock = true;
-      });
+      q?.catch?.(no);
     } catch {
-      noLock = true;
+      no();
     }
   };
   try {
@@ -885,6 +891,7 @@ function desktop() {
   document.addEventListener('pointerlockchange', () => {
     const was = input.locked;
     input.locked = !!document.pointerLockElement;
+    hadLock ||= input.locked;
     if (was && !input.locked && isPlay()) G.menu?.pause?.();
   });
   addEventListener('mousemove', e => {
