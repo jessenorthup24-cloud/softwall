@@ -275,7 +275,7 @@ function plan(t) {
   return P;
 }
 function planAttack(P) {
-  const bots = live().filter(o => o.team === 'attack' && o.brain),
+  const bots = live().filter(o => o.team === 'attack' && o.brain && !o.orders),
     lead = live().find(o => o.team === 'attack' && o.isPlayer),
     s = G.match.site,
     goal = new V(...pick(s.plant));
@@ -492,11 +492,11 @@ function squadUpdate(S, P) {
 }
 const ch0 = S => nav.straight(S.entry.out, S.entry.in); // did the wall really open?
 // one place for charges: ask the world what is under the charge so any surface works, fall back to the panel we planned on
-function charge(o, point, normal, panel) {
+function charge(o, point, normal, panel, more) {
   const n = normal.clone(),
     t = G.world.chargeTarget?.(b2.copy(point).addScaledVector(n, 0.6), c.copy(n).negate(), 1.4);
   const q = t && t.point ? { ...t, point: t.point.clone(), normal: t.normal.clone() } : null;
-  return use(o, 'breach', { panel: q?.panel || panel, point: n.y > 0.7 || !q ? point : q.point, normal: n, target: q });
+  return use(o, 'breach', { panel: q?.panel || panel, point: n.y > 0.7 || !q ? point : q.point, normal: n, target: q, ...more });
 }
 function pickStage(S, P) {
   // a doorway into the site, or a soft wall beside it if we still carry a charge
@@ -778,7 +778,7 @@ export class Brain {
               (1 + this.alert * 0.6) *
               mate *
               (G.time < this.startle ? 0.35 : 1) *
-              (this.arrived && (this.goal?.k === 'hold' || this.goal?.k === 'roam') && o.vel.lengthSq() < 0.3 ? 1.4 : 1) *
+              (this.arrived && (this.goal?.k === 'hold' || this.goal?.k === 'roam' || this.goal?.k === 'order') && o.vel.lengthSq() < 0.3 ? 1.4 : 1) *
               (s.part === 'chest' ? 1 : 0.75);
           }
         }
@@ -879,7 +879,7 @@ export class Brain {
       this.target &&
       o.team === 'attack' &&
       this.out &&
-      this.squad?.phase === 'approach' &&
+      (this.squad?.phase === 'approach' || (o.orders && !o.orders.done)) &&
       this.target.pos.distanceTo(o.pos) > 8 &&
       !(G.time - (this.hurtT || -9) < 1.5);
     if (this.target) add('fight', (far ? 0.42 : 1.12) - (hurt > 0.6 ? 0.2 : 0) - (this.reloadT > 0 ? 0.5 : 0));
@@ -902,7 +902,7 @@ export class Brain {
       }
       add('watchspot', 0.58 + (1 - this.aggr) * 0.22 - age * 0.05 - (cd > 14 ? 0.25 : 0), con, con.op.id);
     }
-    o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M);
+    if (!G.plan?.goal?.(this, add)) o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M); // drawn orders come first
     opt.sort((x, y) => y.u - x.u);
     if (opt.length) this.set(opt[0]);
     else this.set({ k: 'idle', key: 'idle' });
@@ -1069,6 +1069,7 @@ export class Brain {
       return;
     }
     this.relax = false;
+    if (k === 'order') return G.plan.run(this, dt);
     if (k === 'gather') {
       // outside, weapons cold: get low behind something, check kit, watch the windows, fly the drone
       if (!s.p) {
@@ -1756,7 +1757,7 @@ export class Brain {
         }
       }
     }
-    if (this.arrived && !this.target && !o.job && !['stack', 'stage', 'task', 'gather', 'idle'].includes(this.goal?.k) && (this.wallT2 -= dt) < 0) {
+    if (this.arrived && !this.target && !o.job && !['stack', 'stage', 'task', 'gather', 'idle', 'order'].includes(this.goal?.k) && (this.wallT2 -= dt) < 0) {
       // never loiter in a doorway, never study a wall
       this.wallT2 = 0.55;
       const q = nav.doorNear(o.pos, 0.75);
@@ -2113,7 +2114,7 @@ export class Brain {
       else if (G.time < this.glanceT) {
         p = this.glance;
         stiff = sk.stiff * 0.55;
-      } else if (con && con.pos.distanceTo(o.pos) < 15 && this.goal?.k !== 'task' && !(this.path && this.speed > 4)) {
+      } else if (con && !this.lockAim && con.pos.distanceTo(o.pos) < 15 && this.goal?.k !== 'task' && !(this.path && this.speed > 4)) {
         p = e.copy(con.pos);
         p.y += 1.25;
         ads = 0.6;
@@ -2267,5 +2268,12 @@ export function aiTick(dt) {
   }
   if (G.match.phase === 'prep') plan('attack');
   updateDrones(dt, (t, en, p, by) => report(t, en, p, false, by, 0.7));
-  for (const o of live()) if (o.brain && o.alive) o.brain.frame(dt);
+  const mine = G.plan?.open ? G.match.side : null; // your own team stands by while you draw
+  for (const o of live()) if (o.brain && o.alive && o.team !== mine) o.brain.frame(dt);
 }
+// for src/plan: drop the current team plan so it is made again around the men who have orders
+export function replan(t) {
+  team(t).siteId = team(t).squads = null;
+  for (const o of live()) if (o.team === t && o.brain) o.brain.squad = null;
+}
+export { charge, use, known, team, plan };

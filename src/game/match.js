@@ -182,15 +182,10 @@ export const match = {
     this.time = me === 'attack' ? T.prepAttack : T.prepDefend;
     endT = 0;
     pickups.scatter();
-    this.setPhase('prep');
     P.control = true;
-    if (me === 'attack') {
-      const d = L.drone?.[(this.cfg.spawn || 0) % (L.drone.length || 1)] || { pos: mine[0].pos, yaw: mine[0].yaw };
-      gadgets.startPrepDrone(d.pos, d.yaw);
-    }
+    this.setPhase('prep'); // G.plan opens the whiteboard here
   },
   beginAction() {
-    gadgets.leaveDrone();
     P.control = true;
     this.time = T.action;
     this.aiMines();
@@ -213,7 +208,7 @@ export const match = {
         }
     D.sort(() => Math.random() - 0.5);
     for (const op of G.ops.list)
-      if (op.team === 'defend' && op.alive && op.gear?.mine > 0 && D.length) {
+      if (op.team === 'defend' && op.alive && op.gear?.mine > 0 && D.length && !G.plan?.keepsMine?.(op)) {
         const [p, o] = D.pop(),
           k = o.x + 0.06;
         gadgets.rigMine(op, new V(p.origin[0] + p.u[0] * k, p.origin[1] + 0.32, p.origin[2] + p.u[2] * k), new V(...p.u));
@@ -351,6 +346,11 @@ export const match = {
       return n;
     };
     if (this.phase === 'prep') {
+      if (G.plan?.open) {
+        // whiteboard up: your own fortify clock waits, but defenders you attack keep working on the house
+        if (this.side === 'attack') this.time = Math.max(0, this.time - dt);
+        return;
+      }
       this.time -= dt;
       if (this.time <= 0) this.beginAction();
       return;
