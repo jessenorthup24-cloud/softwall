@@ -401,6 +401,7 @@ function raySolid(k, ox, oy, oz, dx, dy, dz) {
 }
 // core: true when something was hit within max. result in R
 export function cast(ox, oy, oz, dx, dy, dz, max, flags = 0) {
+  if (!Number.isFinite(ox + oy + oz + dx + dy + dz)) return false; // a broken position must never hang the grid walk below
   best = max;
   fl = flags;
   R.what = 0;
