@@ -1202,7 +1202,7 @@ export const keyHint = n =>
 export async function goFullscreen() {
   try {
     const d = document.documentElement;
-    if (!document.fullscreenElement) await (d.requestFullscreen?.({ navigationUI: 'hide' }) ?? d.webkitRequestFullscreen?.());
+    if (!document.fullscreenElement && !G.pwa?.isApp?.()) await (d.requestFullscreen?.({ navigationUI: 'hide' }) ?? d.webkitRequestFullscreen?.());
   } catch {}
   try {
     await screen.orientation?.lock?.('landscape');
