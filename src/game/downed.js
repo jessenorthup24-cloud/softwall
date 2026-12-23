@@ -16,6 +16,7 @@ export const RULES = {
   revive: 4.5, // seconds of holding
   reviveHp: 40,
   reach: 1.5, // metres from reviver to body
+  reachMe: 2, // the same for the player, who has no exact feel for distance
   rise: 1.05, // seconds to get back on his feet
   giveUp: 1.6, // seconds of holding to give up
   calledFor: 9, // a shout for help counts this long
@@ -197,7 +198,7 @@ export const downed = {
   tick(op, by, dt) {
     const d = op.dn;
     if (!op.downed || !standing(by) || by.riseT > G.time || G.match.phase !== 'action' || (d.by && d.by !== by)) return false;
-    if (flat(op.pos, by.pos) > RULES.reach + 0.15 || Math.abs(op.pos.y - by.pos.y) > 0.9) return false;
+    if (flat(op.pos, by.pos) > (by.isPlayer ? RULES.reachMe : RULES.reach) + 0.15 || Math.abs(op.pos.y - by.pos.y) > 0.9) return false;
     if (!d.by) {
       d.by = by;
       d.prog = 0;
@@ -235,7 +236,7 @@ export const downed = {
   target() {
     const P = G.player;
     let best = null,
-      bd = RULES.reach;
+      bd = RULES.reachMe;
     if (!P.op || P.downed) return null;
     P.forward(a).setY(0).normalize();
     for (const o of list()) {
