@@ -36,7 +36,7 @@ function go(B, p, sp, x = {}) {
     if (B.hasDest || !B.arrived) B.stop();
     return true;
   }
-  B.move(p, sp, { danger: x.danger ?? 0.1, loose: x.loose ?? 0.03, vault: x.vault ?? 1, drop: x.drop ?? 1.2, noVault: x.noVault });
+  B.move(p, sp, { danger: x.danger ?? 0.1, loose: x.loose ?? 0.03, vault: x.vault ?? 1, drop: x.drop ?? 12, noVault: x.noVault });
   return B.arrived && D < 0.55 && y;
 }
 // eyes on a place, on the move as well. A man running looks where he runs
@@ -46,6 +46,13 @@ function eyes(B, p) {
     B.glance.copy(p);
     B.glanceT = G.time + 0.1;
   }
+}
+// weapon up, sweeping left and right of the way he is going
+function scan(B, p) {
+  const o = B.op,
+    y = Math.atan2(-(p.x - o.pos.x), -(p.z - o.pos.z)) + Math.sin(G.time * 2.4 + o.id * 1.7) * 0.75;
+  B.glance.set(o.pos.x - Math.sin(y) * 6, o.pos.y + 1.3, o.pos.z - Math.cos(y) * 6);
+  B.glanceT = G.time + 0.1;
 }
 // eyes stay on that place unless someone is close or in the same direction
 function lock(B, p) {
@@ -230,7 +237,6 @@ function stand(T, B, o, dt) {
     // once in place a nudge from a neighbour does not send him off again
     at = go(B, d.p, hyp(o.pos, d.p) > 6 ? 4.8 : 3, { danger: 0.05, near: d.here ? 0.6 : 0.24 });
   d.here = at;
-  B.careful = false;
   if (!at) {
     B.wantC = 0;
     if (hyp(o.pos, d.p) < 4) eyes(B, (d.w ||= P.c.clone().setY(P.c.y + 1.3)));
@@ -451,7 +457,7 @@ function clearance(P) {
         b
           .copy(P.a)
           .lerp(P.b, 0.2 + i * 0.1)
-          .setY(P.c.y + 0.1),
+          .setY(P.c.y + 0.43),
         0.27,
         1.6,
       )
@@ -459,8 +465,8 @@ function clearance(P) {
       return false;
   return true;
 }
-const passable = P => {
-  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return clearance(P);
+const passable = (P, blown) => {
+  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return blown || clearance(P);
   if (open(P)) return true;
   if (P.kind !== 'wall') return false;
   const p = nav.path(P.a, P.b, { danger: 0, partial: false, barr: 40 });
@@ -605,7 +611,7 @@ function sweep(T, B, o, dt) {
     B.sweep();
     return true;
   }
-  B.careful = true;
+  scan(B, p);
   const at = go(B, p, 2.7, { near: 0.5, danger: 0.3 });
   if (at || (d.pt = (d.pt || 0) + dt) > 7) {
     B.sweep();
@@ -735,7 +741,7 @@ const ENTRY = {
       return T.how !== 'open' ? T.next(1) : T.nade ? T.next(2) : lineUp(T, up);
     }
     if (T.ph === 1) {
-      const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P) : T.opened;
+      const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P, true) : T.opened;
       if (ok) return T.nade ? T.next(2) : lineUp(T, up);
       if (T.how === 'charge' && T.placed && !T.placed.charge) {
         // it went off and nothing gave: steel buckles first, the second one opens it
@@ -833,7 +839,6 @@ const ENTRY = {
         return;
       }
       // over the threshold first, then along the wall to his corner
-      B.careful = false;
       const V2 = P.kind === 'window' ? { vault: 0.04, near: 0.6 } : P.kind === 'hatch' ? { drop: 0.05, near: 0.9 } : { near: 0.5 };
       if (!d.th) {
         if (go(B, P.b, 4, V2) || (Math.abs(o.pos.y - P.b.y) < 1 && nav.room(o.pos)?.id === P.rb?.id && P.rb)) d.th = true;
@@ -894,7 +899,6 @@ const HOLDING = {
       in2 = inside(o);
     o.orders.u = 0.92;
     const at = go(B, d.p, in2 ? (D > 7 ? 3.6 : 2.8) : D > 5 ? 4.8 : 3.4, { danger: 0.5 });
-    B.careful = in2;
     if (!at && (d.t = (d.t || 0) + dt) > 25 && !d.at) {
       // no way there: make do with where he is
       const q = snap(o.pos, 3);
@@ -914,7 +918,10 @@ const HOLDING = {
         o.wantLean = Math.sin(G.time * 1.3 + B.ex) > 0.5 ? 1 : 0;
       }
       if (o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
-    } else set(o, 'move', 'Moving');
+    } else {
+      set(o, 'move', 'Moving');
+      if (in2) scan(B, d.p);
+    }
   },
 };
 function watchPoint(T, ctx) {
@@ -1039,7 +1046,6 @@ const JOB = kind => ({
     }
     o.job = null;
     set(o, 'move', 'Moving');
-    B.careful = inside(o);
     go(B, T.at, inside(o) ? 3.1 : 4.8, { danger: 0.3 });
   },
 });
@@ -1384,8 +1390,7 @@ function follow(B, dt) {
   o.orders.u = gap > 10 ? 1.16 : 0.86;
   const run = gap > 7.5 || (moving && I.speed > 4.4 && D > 1.2),
     sp = run ? 5.3 : clamp((moving ? I.speed * 0.95 : 1.3) + (D - 0.4) * 1.3, 1.1, low2 && gap < 6 ? 2.4 : 4),
-    at = go(B, s.p, sp, { near: moving ? 0.3 : 0.22, loose: moving ? 0.09 : 0.03, danger: 0.25, vault: 0.7, drop: 0.8 });
-  B.careful = false;
+    at = go(B, s.p, sp, { near: moving ? 0.3 : 0.22, loose: moving ? 0.09 : 0.03, danger: 0.25, vault: 0.7, drop: 9 });
   B.wantC = low2 && gap < 8 ? 1 : 0;
   set(o, 'follow', gap > 9 ? 'Catching up' : LABEL.follow);
   if (run && B.speed > 4.2 && !at) return;
@@ -1455,6 +1460,7 @@ export function run(B, dt) {
   const o = B.op,
     od = o.orders,
     s = B.goal.s;
+  // B.careful stays off: it makes a man creep behind whoever stands in front of him, the player included
   if (!od || od.done) {
     B.rethink = 0;
     return;
@@ -1490,7 +1496,6 @@ export function run(B, dt) {
     if (o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
   } else {
     set(o, 'move', 'Taking post');
-    B.careful = true;
   }
 }
 export function tick(dt) {

@@ -206,6 +206,8 @@ export function stackSpots(P, clear, max = 3) {
         );
         if (!q || hyp(q, a) > 0.36 || nav.room(q)?.id !== P.ra?.id || Math.abs(q.y - P.c.y) > 0.4) continue;
         if (out[s].some(z => hyp(z, q) < 0.6)) continue;
+        // not in front of some other door
+        if (nav.openings.some(z => z !== P.o && z.panel.kind === 'wall' && z.kind !== 'window' && Math.abs(z.panel.O[1] - P.c.y) < 0.5 && hyp(z.center, q) < z.w / 2 + 0.25)) continue;
         // no walking round the corner into another room to get there
         const w = nav.path(prev, q, { danger: 0, noVault: true, partial: false });
         if (!w || pathLen(w) > hyp(prev, q) * 1.6 + 1) continue;
