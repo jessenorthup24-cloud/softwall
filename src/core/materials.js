@@ -132,7 +132,7 @@ G.on('quality', refreshMaterials);
    gloss 0..1 | emissive (float; adds albedo*emissive, or attribute-driven through fragAlbedo) | alphaTest | side | transparent | depthWrite | skinning (auto by SkinnedMesh)
    uniforms, defines
    vertHead, vertBody   (vertBody runs after `vec3 transformed`,`vec3 objNormal` are set, before world transform; you may edit both)
-   fragHead, fragAlbedo (fragAlbedo may edit: vec4 alb, vec3 n (world), float gloss, float ao, float emis ; may `discard`)
+   fragHead, fragLight (after lighting, may edit vec3 c), fragAlbedo (may edit: vec4 alb, vec3 n (world), float gloss, float ao, float emis ; may `discard`)
    noSpec */
 export function litMaterial(o = {}) {
   const uniforms = {
@@ -257,6 +257,7 @@ export function litMaterial(o = {}) {
         #endif
         vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;
         vec3 c = litColor(alb.rgb, vW, n, V, gloss, ao) + alb.rgb*emis;
+        ${o.fragLight || ''}
         c = fogged(c, dist);
         gl_FragColor = vec4(tone(c), alb.a);
       }`,

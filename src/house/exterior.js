@@ -642,9 +642,14 @@ function farAway(g, f) {
     const L = Math.max(w, d),
       n = Math.round(L / 1.6);
     for (let i = 0; i < n; i++) {
-      const o = -L / 2 + ((i + 0.5) * L) / n,
-        k = 0.75 + r() * 0.2;
-      f.blob(x + (w > d ? o : 0), 2.55 + r() * 0.2, z + (w > d ? 0 : o), k, k * 0.5, k, r() < 0.3 ? TINT.green : TINT.deep, 700 + i, 0, 1, 0.1, 0.7);
+      const o = -L / 2 + ((i + 0.5) * L) / n;
+      f.sprays(x + (w > d ? o : 0), 2.6, z + (w > d ? 0 : o), w > d ? 0.95 : 0.6, 0.35, w > d ? 0.6 : 0.95, r() < 0.3 ? TINT.green : TINT.deep, r, 9, 0.75, -0.2);
+      for (let q = 0; q < 9; q++) {
+        const u = o + (r() - 0.5) * 1.8,
+          sd = w > d ? -Math.sign(z) : -Math.sign(x),
+          y = 0.2 + r() * 2.4;
+        f.spray(w > d ? [x + u, y, z + sd * 0.56] : [x + sd * 0.56, y, z + u], w > d ? [0, 0.25, sd] : [sd, 0.25, 0], 0.62, TINT.deep, r, 0.5);
+      }
     }
   };
   bh(-24.5, -5, 1.1, 38);
@@ -736,9 +741,11 @@ function farAway(g, f) {
     if (z > 13 && z < 30) continue;
     g.box(x, 0, z, 0.45, 3.4, 0.45, 'bark');
     const t = TINT[['green', 'deep', 'gold', 'lime', 'rust'][Math.floor(r() * 5)]];
-    f.blob(x, 3.6 + k * 0.6, z, k, k * 0.85, k, t, 500 + i, 1, 1, 0.18, 0.42);
-    f.blob(x + k * 0.75, 3.3 + k * 0.3, z + 0.4, k * 0.62, k * 0.55, k * 0.62, t, 530 + i, 0, 1, 0.15, 0.42);
-    f.blob(x - k * 0.6, 3.4 + k * 0.4, z - 0.6, k * 0.6, k * 0.55, k * 0.6, t, 560 + i, 0, 1, 0.15, 0.42);
+    const rr = rng(500 + i);
+    f.blob(x, 3.6 + k * 0.6, z, k * 0.8, k * 0.66, k * 0.8, t.map(q => q * 0.55), 500 + i, 1, 1, 0.18, 0.42);
+    f.sprays(x, 3.6 + k * 0.6, z, k, k * 0.85, k, t, rr, 40, k * 0.62, -0.7);
+    f.sprays(x + k * 0.75, 3.3 + k * 0.3, z + 0.4, k * 0.62, k * 0.55, k * 0.62, t, rr, 16, k * 0.5, -0.7);
+    f.sprays(x - k * 0.6, 3.4 + k * 0.4, z - 0.6, k * 0.6, k * 0.55, k * 0.6, t, rr, 16, k * 0.5, -0.7);
   }
   for (const x of [-42, -14, 14, 42]) {
     g.box(x, 0, 27.1, 0.22, 8, 0.22, 'bark');
@@ -768,17 +775,17 @@ function grass(layout) {
     idx = [],
     col = [],
     r0 = rng(8);
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 11; k++) {
     const a = k * 2.4,
-      lx = Math.cos(a) * 0.055 * Math.sqrt(k),
-      lz = Math.sin(a) * 0.055 * Math.sqrt(k),
+      lx = Math.cos(a) * 0.075 * Math.sqrt(k),
+      lz = Math.sin(a) * 0.075 * Math.sqrt(k),
       h = 0.6 + r0() * 0.4,
-      w = 0.011,
+      w = 0.0055,
       c = Math.cos(a * 1.7),
       s = Math.sin(a * 1.7),
       i = base.length / 3;
     base.push(lx - c * w, 0, lz - s * w, lx + c * w, 0, lz + s * w, lx + s * 0.035 + Math.cos(a) * 0.03, h, lz - c * 0.035 + Math.sin(a) * 0.03);
-    col.push(0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 1.12, 1.1, 1.0);
+    col.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.1, 1.08, 1.0);
     idx.push(i, i + 1, i + 2);
   }
   {
@@ -848,7 +855,7 @@ function grass(layout) {
     tx = new THREE.DataTexture(mask, GM, GM, THREE.RedFormat);
   tx.magFilter = tx.minFilter = THREE.LinearFilter;
   tx.needsUpdate = true;
-  const MAX = 2200,
+  const MAX = 4200,
     inst = new Float32Array(MAX * 4),
     W = 14;
   for (let i = 0; i < MAX; i++) {
@@ -868,15 +875,15 @@ function grass(layout) {
     uniforms: { gMask: { value: tx } },
     vertHead: `attribute vec4 gi; attribute vec3 color; uniform sampler2D gMask; varying vec3 vT;`,
     fragHead: 'varying vec3 vT;',
-    fragAlbedo: 'alb.rgb*=vT; n=vec3(0.,1.,0.);',
+    fragAlbedo: 'alb.rgb*=vT; n=normalize(vec3(0.,1.,0.)+n*.25); emis+=.35*pow(max(dot(normalize(vW-cameraPosition),uSunDir),0.),4.);',
     vertBody: `{ const float W=${W.toFixed(1)}; vec2 c=cameraPosition.xz; vec2 g=mod(gi.xy-c+W*.5,W)-W*.5+c; float d=length(g-c); float k=textureLod(gMask,g/${(GX * 2).toFixed(1)}+.5,0.).r; k*=1.-smoothstep(W*.36,W*.49,d); if(cameraPosition.y>9.) k=0.;
-      float hh=(.075+.17*k)*(.5+.9*gi.w)*step(.12,k); float cs=cos(gi.z), sn=sin(gi.z); vec3 p=transformed; p.xz=mat2(cs,-sn,sn,cs)*p.xz*(.8+.7*gi.w); float bend=sin(uTime*1.6+g.x*.55+g.y*.4)+.5*sin(uTime*3.+g.x*1.3); p.xz+=vec2(.7,.35)*bend*.09*p.y*(.4+hh); bool fl=color.r>5.; float isF=step(.9,fract(gi.w*7.31)); p.y*=hh; if(fl&&isF<.5) p=vec3(0.); transformed=vec3(g.x+p.x,p.y+.004,g.y+p.z); if(hh<=0.) transformed=vec3(g.x,-1.,g.y);
-      float t=fract(gi.w*3.7); vec3 gc=mix(vec3(.125,.225,.045),vec3(.25,.345,.085),t); gc=mix(gc,vec3(.33,.30,.115),step(.86,fract(gi.w*5.3))*.7); vT=fl?(t<.34?vec3(.86,.80,.62):t<.67?vec3(.78,.55,.12):vec3(.62,.36,.52)):gc*color; }`,
+      float hh=(.055+.085*k)*(.5+.9*gi.w)*step(.12,k); float cs=cos(gi.z), sn=sin(gi.z); vec3 p=transformed; p.xz=mat2(cs,-sn,sn,cs)*p.xz*(.8+.7*gi.w); float bend=sin(uTime*1.6+g.x*.55+g.y*.4)+.5*sin(uTime*3.+g.x*1.3); p.xz+=vec2(.7,.35)*bend*.09*p.y*(.4+hh); bool fl=color.r>5.; float isF=step(.9,fract(gi.w*7.31)); p.y*=hh; if(fl&&isF<.5) p=vec3(0.); transformed=vec3(g.x+p.x,p.y+.004,g.y+p.z); if(hh<=0.) transformed=vec3(g.x,-1.,g.y);
+      float t=fract(gi.w*3.7); vec3 gc=mix(vec3(.085,.135,.036),vec3(.155,.205,.062),t); gc=mix(gc,vec3(.23,.205,.095),step(.88,fract(gi.w*5.3))*.7); vT=fl?(t<.34?vec3(.86,.80,.62):t<.67?vec3(.78,.55,.12):vec3(.62,.36,.52)):gc*color; }`,
   });
   const me = new THREE.Mesh(ig, m);
   me.frustumCulled = false;
   const lim = () => {
-    ig.instanceCount = { low: 850, med: 1500, high: MAX }[G.q?.tier] || 850;
+    ig.instanceCount = { low: 900, med: 2400, high: MAX }[G.q?.tier] || 900;
   };
   lim();
   G.on('quality', lim);
