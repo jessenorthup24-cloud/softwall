@@ -30,6 +30,7 @@ let inside = 0,
   insideNow = false,
   slow = 1,
   dw = false,
+  low = false,
   lastOwn = -9,
   heartT = 0,
   debrisT = 0,
@@ -266,6 +267,13 @@ const REF = {
     reinforce: 0.6,
     sledge: 0.6,
   },
+  // everything that is not a gun, against a shot. The distance between them is what makes a shot loud
+  LEVEL = [
+    [/xplosion|breach|flashbang|crack|ring/, 1],
+    [/^(debris|glass|sledge|reinforce|steelBuckle|launch|flesh|plateHit|helmet|meleeHit|ricochet|gunDrop|bodyfall)$/, 0.7],
+    [/^(drywall|wood|brick|tile|metal|glassTick|dirt|plastic|electronics)$/, 0.6],
+    [/^step/, 0.5],
+  ],
   AIR = 343, // m/s: far shots and blasts are heard late
   SPAN = t => performance.now() - t;
 
@@ -415,6 +423,7 @@ function build() {
   bus.ui = g(1);
   mus = g(0);
   amb = g(0);
+  amb._v = 0;
   ambF = lp(18000);
   room = g(0);
   bus.world.connect(deaf);
@@ -425,7 +434,7 @@ function build() {
   ambF.connect(amb);
   amb.connect(deaf);
   room.connect(deaf);
-  const low = G.q?.tier === 'low';
+  low = G.q?.tier === 'low';
   wet = g(1);
   wet.connect(deaf);
   places.init(ctx, wet, low);
@@ -726,9 +735,10 @@ export const audio = {
     const ui = !o.pos && !o.own && /^(click|back|equip|tick|squelch|bark|win|lose|start|countdown|ping|static|hit|hitarm|head|kill)$/.test(n);
     return start(pick(n), {
       pos: o.own && !boom ? null : o.pos,
-      vol: vol * (VOL[n] ?? 0.6) * (o.vol ?? 1) * (ui ? 1 : rnd(0.88, 1.08)),
+      vol:
+        vol * (VOL[n] ?? 0.6) * (ui || !pack.has(n) ? 1 : (LEVEL.find(q => q[0].test(n))?.[1] ?? 0.42)) * (o.vol ?? 1) * (ui ? 1 : rnd(0.88, 1.08)),
       rate: rt * (o.rate || 1) * (ui ? 1 : rnd(0.96, 1.04)),
-      wet: ui ? 0 : (WET[n] ?? 0.3),
+      wet: ui || (low && (WET[n] ?? 0.3) < 0.5) ? 0 : (WET[n] ?? 0.3),
       air: boom || n === 'flashbang' || n === 'crack',
       up: o.up,
       bus: ui ? bus.ui : boom || n === 'flashbang' ? bus.boom : o.own ? bus.own : bus.world,
@@ -860,10 +870,10 @@ export const audio = {
       const q = insideNow ? 1 : 0;
       if (q !== inside) {
         inside = q;
-        amb._v = q ? 0.34 : 0.62;
+        amb._v = q ? 0.05 : 0.12;
         amb.gain.setTargetAtTime(amb._v, t, 0.4);
         ambF.frequency.setTargetAtTime(q ? 620 : 16000, t, 0.3);
-        room.gain.setTargetAtTime(q ? 0.16 : 0, t, 0.4);
+        room.gain.setTargetAtTime(q ? 0.05 : 0, t, 0.4);
       }
     }
     dogT -= dt;
@@ -1136,8 +1146,8 @@ export async function initAudio() {
       s.connect(d);
       s.start();
     }
-    amb._v = 0.62;
-    amb.gain.setTargetAtTime(0.62, ctx.currentTime, 1);
+    amb._v = 0.12;
+    amb.gain.setTargetAtTime(0.12, ctx.currentTime, 1);
     inside = -1;
   };
   amb0();
@@ -1169,12 +1179,12 @@ export async function initAudio() {
     const n = landing(k.shell ? 'shell_hard' : 'casing_hard', surface);
     start(pick(n), {
       pos,
-      vol: VOL[n] * vol,
+      vol: VOL[n] * 0.6 * vol,
       rate: (k.brass || 1) * rnd(0.94, 1.07),
       bus: pos ? bus.world : bus.own,
       pr: 0,
       delay: delay + rnd(0, 0.1),
-      wet: 0.35,
+      wet: low ? 0 : 0.35,
     });
   };
   G.on('opHit', e => {
