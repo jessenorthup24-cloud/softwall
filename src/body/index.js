@@ -469,7 +469,11 @@ function intent(op, c, dt, now, ticks = 1) {
   d.air = over || (op.grounded === false && (op.pos.y > f + 0.07 || op.pos.y < f - 0.3));
   d.y = op.pos.y;
   d.limpR = op.limp > G.time ? 0.5 : 0;
-  if (G.tps) return void G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
+  if (G.tps) {
+    G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
+    if (!P && I.ready) tuck(op, c);
+    return;
+  }
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
     pit = P || !op.brain ? op.pitch || 0 : (op.aimP ?? 0),
     cp = Math.cos(pit),
@@ -495,6 +499,18 @@ function intent(op, c, dt, now, ticks = 1) {
     } else I.look = null;
   }
   d.limpR = op.limp > G.time ? 0.5 : 0;
+}
+// close to a wall with nobody to shoot at: gun down, instead of its barrel through the plaster
+function tuck(op, c) {
+  if ((G.frame + op.id * 2) % 5 === 0) {
+    const p = c.pose.wp,
+      j = S.J.chest * 3,
+      L = c.tucked ? 1.05 : 0.85;
+    a.set(p[j], p[j + 1] + 0.12, p[j + 2]);
+    b.set(c.intent.aim[0] - a.x, c.intent.aim[1] - a.y, c.intent.aim[2] - a.z).normalize();
+    c.tucked = !!G.world.raycast(a, b, L, { bullet: true });
+  }
+  if (c.tucked && !op.brain?.target) c.intent.ready = c.intent.aiming = false;
 }
 // where the feet stand and what is around: the house has to exist before the body leans on it
 function around(c) {
@@ -661,6 +677,5 @@ export async function initHumans() {
   await humans.init();
 }
 export { HumanRig };
-void b;
 void blood;
 void emit;
