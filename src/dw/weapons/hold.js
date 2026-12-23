@@ -320,7 +320,7 @@ export class Hold {
       this.idle(dt);
       return;
     }
-    if (!this.body && this.op[1]) this.embody();
+    if (!this.body && this.op[1] && !B?.light) this.embody();
     const st = c.state,
       down = DOWN[st],
       gripR = B?.grip ? B.grip.R : 1,

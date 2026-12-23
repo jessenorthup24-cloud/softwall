@@ -157,6 +157,37 @@ export class Loco {
   }
   // ---------------------------------------------------------------- root controller
   control(dt) {
+    if (this.c.drive) this.driven(dt);
+    else this.free(dt);
+  }
+  /** somebody else walks him about (the game's own movement): the root follows that point, the gait covers exactly the ground it covers */
+  driven(dt) {
+    const c = this.c,
+      r = c.root,
+      i = c.intent,
+      d = c.drive,
+      lp = c.body?.limp,
+      L = this.limp;
+    L[0] = damp(L[0], lp ? clamp(lp.L || 0, 0, 1) : d.limpL || 0, 4, dt);
+    L[1] = damp(L[1], lp ? clamp(lp.R || 0, 0, 1) : d.limpR || 0, 4, dt);
+    this.crouch = damp(this.crouch, i.crouch ? 1 : 0, 7, dt);
+    this.aim = damp(this.aim, i.aiming ? 1 : 0, 7, dt);
+    this.ready = damp(this.ready, i.aiming || i.ready ? 1 : 0, 5, dt);
+    const vx = d.vx,
+      vz = d.vz,
+      m = Math.hypot(i.mx, i.mz);
+    this.ax = damp(this.ax, clamp((vx - r.vx) / dt, -9, 9), 9, dt);
+    this.az = damp(this.az, clamp((vz - r.vz) / dt, -9, 9), 9, dt);
+    r.vx = vx;
+    r.vz = vz;
+    // follow the point itself, and give back whatever the body had to give
+    const k = 1 - Math.exp(-(c.state === 'up' ? 9 : 0) * dt);
+    r.x += d.dx + (d.x - r.x - d.dx) * k;
+    r.z += d.dz + (d.z - r.z - d.dz) * k;
+    this.v = Math.hypot(vx, vz);
+    this.head_(dt, m < 0.12 ? 0 : m, i.mx, i.mz, 1.7);
+  }
+  free(dt) {
     const c = this.c,
       r = c.root,
       i = c.intent,
@@ -221,7 +252,13 @@ export class Loco {
     r.x += r.vx * dt;
     r.z += r.vz * dt;
     this.v = Math.hypot(r.vx, r.vz);
-    // pelvis heading
+    this.head_(dt, m, mx, mz, 1);
+  }
+  /** pelvis heading */
+  head_(dt, m, mx, mz, fast) {
+    const c = this.c,
+      r = c.root,
+      i = c.intent;
     const vy = this.v > 0.25 ? Math.atan2(r.vx, r.vz) : m > 0.25 ? Math.atan2(mx, mz) : null;
     let goal = i.yaw,
       rate = 3.2;
@@ -241,9 +278,10 @@ export class Loco {
       if (!this.pivot) goal = r.yaw;
       rate = 2.5;
     }
+    rate *= fast;
     const e = wrap(goal - r.yaw),
       wv = clamp(e * 5.5, -rate, rate);
-    this.yawV += clamp(wv - this.yawV, -16 * dt, 16 * dt);
+    this.yawV += clamp(wv - this.yawV, -16 * fast * dt, 16 * fast * dt);
     if (Math.abs(e) < 0.01 && Math.abs(this.yawV) < 0.1) this.yawV *= 0.7;
     r.yaw = wrap(r.yaw + this.yawV * dt);
     this.effort = damp(this.effort, clamp((this.v - 1.6) / 3.2, 0, 1), this.v > 1.6 ? 0.12 : 0.045, dt);
@@ -451,6 +489,13 @@ export class Loco {
   probe(x, z, f) {
     const W = G.world,
       r = this.c.root;
+    if (G.floor) {
+      // a step up or down is a step; anything deeper is not where he puts his foot
+      const y = G.floor(x, z, r.y + 0.42, r.y);
+      f.gy = y > r.y - 0.5 ? y : r.y;
+      f.nx = f.nz = 0;
+      return;
+    }
     if (!W?.raycast) return;
     RO[0] = x;
     RO[1] = r.y + 0.62;

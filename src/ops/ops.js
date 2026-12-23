@@ -4,7 +4,8 @@ import { G, clamp, damp, lerp, wrapAngle } from '../core/ctx.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { litMaterial, glowMaterial } from '../core/materials.js';
 import { buildModels, LOOKS } from './model.js';
-import { Rig, SkinRig, Ragdoll } from './rig.js';
+import { Rig, SkinRig } from './rig.js';
+import { HumanRig } from '../body/rig.js';
 import { Brain, aiTick, aiReset } from './ai.js';
 const V = THREE.Vector3,
   ZERO = new V(),
@@ -171,24 +172,18 @@ function attachGun(op, g0) {
 // a downed bot lets go of his main weapon and draws the pistol. The main weapon keeps its ammo and lies beside him until he is picked up.
 function drawPistol(op) {
   if (op.main || op.isPlayer) return;
-  const R = op.rig.sock,
-    m = (op.main = { gun: op.gun, spec: op.spec, stats: op.stats, ammo: op.ammo, muzzle: op.muzzle.clone(), sock: { ...R, r: R.r.clone(), l: R.l.clone(), mag: R.mag.clone() } });
-  if (m.gun) op.lay = letGo(op, m.gun, 0.7);
-  op.gun = null;
+  op.main = { spec: op.spec, stats: op.stats, ammo: op.ammo };
   op.spec = side?.spec || { family: 'pistol' };
   op.stats = side?.stats || { ...DEF, name: 'Pistol', cls: 'pistol', damage: 26, auto: false, rpm: 330, mag: 12, reload: 1.9 };
   op.ammo = op.stats.mag || 12;
-  attachGun(op, side?.group || null);
   op.drawT = G.time + 0.5;
+  G.humans.equip(op, op.spec);
 }
 function takeMain(op) {
   const m = op.main;
   if (!m) return;
-  op.gun?.removeFromParent();
-  Object.assign(op, { gun: m.gun, spec: m.spec, stats: m.stats, ammo: m.ammo, main: null, lay: null, drawT: 0 });
-  op.muzzle.copy(m.muzzle);
-  Object.assign(op.rig.sock, m.sock);
-  if (m.gun) op.pick = { t: 0, p: m.gun.position.clone(), q: m.gun.quaternion.clone() };
+  Object.assign(op, { spec: m.spec, stats: m.stats, ammo: m.ammo, main: null, drawT: 0 });
+  G.humans.equip(op, op.spec);
 }
 function makeBody(look) {
   const mesh = meshPool.pop() || new THREE.SkinnedMesh(look.geometry, models.material);
@@ -259,11 +254,7 @@ export const ops = {
   },
   // third-person gun for someone without a drawn body (the player), so the replay can show it
   fitGun(op, spec) {
-    loadGun(spec)
-      .then(g => {
-        if (g && op.root && this.list.includes(op)) attachGun(op, g);
-      })
-      .catch(x => console.warn('ops gun', x));
+    G.humans.equip(op, spec);
   },
   spawn({ team, pos, yaw = 0, name, spec, isPlayer = false, skill = 'veteran', index, look }) {
     const set = models.looks[team],
@@ -311,7 +302,8 @@ export const ops = {
       stunT: 0,
       stagger: 0,
       ammo: stats.mag || 30,
-      rig: new Rig(),
+      rig: null,
+      human: null,
       ragdoll: null,
       muzzle: new V(0, 0.06, -0.6),
       gunW: new V(),
@@ -332,37 +324,22 @@ export const ops = {
       bs: new THREE.Sphere(new V(), 1.35),
     };
     op.eye.copy(op.pos).y += 1.62;
-    op.rig.place(op.pos, yaw);
+    op.rig = new HumanRig(op);
     op.animPos.copy(op.pos);
     op.root = new THREE.Group();
     op.root.matrixAutoUpdate = false;
-    if (!isPlayer) {
-      op.body = makeBody(lk);
-      op.root.add(op.body);
-      op.rig.skel = op.body.skeleton;
-      attachGun(op, null);
-      loadGun(spec)
-        .then(g => {
-          if (g && op.root && !op.main && this.list.includes(op)) attachGun(op, g);
-        })
-        .catch(x => console.warn('ops gun', x));
-      op.brain = new Brain(op);
-      G.scene?.add(op.root);
-    }
+    if (!isPlayer) op.brain = new Brain(op);
+    G.scene?.add(op.root);
     this.list.push(op);
-    this.animate(op, 1 / 60, true);
+    G.humans.spawn(op); // the body, the gun in his hands: src/body
     return op;
   },
   seed: { attack: 0, defend: 0 },
   clear() {
+    G.humans?.clear();
     for (const o of this.list) {
       o.root?.removeFromParent();
-      if (o.body) {
-        o.body.removeFromParent();
-        meshPool.push(o.body);
-        o.body = null;
-      }
-      o.gun = null;
+      o.body = o.gun = null;
     }
     this.list.length = 0;
     magDrops.length = 0;
@@ -374,46 +351,7 @@ export const ops = {
   // ---- hit test. The pose may be a few frames old on distant bodies, so the ray is shifted by how far they moved since.
   hitR: { op: null, zone: '', dist: 0, point: new V(), normal: new V() },
   raycast(o, dir, max = 100, ignore) {
-    let best = max,
-      hit = null,
-      zn = '';
-    const R = this.hitR;
-    for (const op of this.list) {
-      if (op === ignore || !op.alive) continue;
-      const low = op.rig.dn > 0.4;
-      a.set(op.pos.x - o.x, op.pos.y + (low ? 0.25 : op.crouch > 0.5 ? 0.6 : 0.92) - o.y, op.pos.z - o.z);
-      const tc = a.dot(dir),
-        r2 = a.lengthSq() - tc * tc;
-      if (r2 > (low ? 1.9 : 1.32) || tc < -1.4 || tc - 1.4 > best) continue;
-      const P = op.rig.P,
-        sx = o.x - op.pos.x + op.animPos.x,
-        sy = o.y - op.pos.y + op.animPos.y,
-        sz = o.z - op.pos.z + op.animPos.z;
-      e.set(sx, sy, sz);
-      b.set(0, 0.105, -0.012).applyQuaternion(op.rig.Q[4]).add(P[4]);
-      let t = raySphere(e, dir, b, 0.15);
-      if (t >= 0 && t < best) {
-        best = t;
-        hit = op;
-        zn = 'head';
-        R.normal.copy(e).addScaledVector(dir, t).sub(b).normalize();
-      }
-      for (const [i, j, r, z] of CAPS) {
-        t = rayCapsule(e, dir, P[i], P[j], r);
-        if (t >= 0 && t < best) {
-          best = t;
-          hit = op;
-          zn = z;
-          R.normal.copy(capN);
-        }
-      }
-    }
-    if (!hit) return null;
-    R.op = hit;
-    R.zone = zn;
-    R.dist = best;
-    R.point.copy(o).addScaledVector(dir, best);
-    return R;
+    return G.humans.raycast(o, dir, max, { ignore });
   },
   damage(op, h) {
     if (!op || !op.alive || !(h.amount > 0)) return { killed: false };
@@ -431,12 +369,14 @@ export const ops = {
     op.lastHit = { t: G.time, dir: h.dir ? (op.lastHitDir ||= new V()).copy(h.dir) : null, shooter: h.shooter };
     const dir = h.dir || ZERO;
     if (!op.isPlayer) {
-      op.rig.flinch(h.zone, dir, amt);
       if (amt > 45 || h.blast) op.stagger = Math.max(op.stagger, h.blast ? 0.8 : 0.38);
       if (h.zone === 'leg') op.limp = G.time + 2.2;
       op.brain?.onHurt(h, amt);
     } else G.emit('playerHurt', { amount: amt, dir: h.dir, shooter: h.shooter });
-    if (op.hp > 0) return { killed: false };
+    if (op.hp > 0) {
+      G.humans.hit(op, h, amt);
+      return { killed: false };
+    }
     if (!op.downed && G.downed?.take?.(op, h, amt)) return { killed: false, downed: true };
     this.kill(op, h);
     return { killed: true };
@@ -451,21 +391,16 @@ export const ops = {
     op.downed = false;
     op.state = 'dead';
     op.job = null;
-    if (!op.isPlayer) {
-      const st = h.stats || {},
-        pw = h.bled ? 0 : (h.blast ? 5 : h.zone === 'head' ? 3.4 : clamp(2 + (st.damage || 30) * (st.pellets || 1) * 0.02, 2.2, 5)) * (down ? 0.5 : 1);
-      this.animate(op, 1 / 60, true);
-      op.ragdoll = new Ragdoll(op.rig, op.vel, {
-        point: h.point || op.pos,
-        dir: d.copy(dir),
-        power: pw,
-        wide: h.blast || (st.pellets || 1) > 3,
-        head: h.zone === 'head',
-        low: down,
-      });
-      op.dieT = G.time;
-      if (op.gun) op.fall = letGo(op, op.gun, down ? 0.25 : 1, dir);
-    }
+    op.dieT = G.time;
+    G.humans.kill(op, h);
+    op.ragdoll = {
+      get asleep() {
+        return !!op.human?.asleep;
+      },
+      update: () => false,
+      wake: () => G.humans.rouse(op),
+      push: (p, dir, k) => G.humans.toss(op, dir, k),
+    };
     G.emit('opKilled', {
       op,
       shooter: h.shooter,
@@ -561,7 +496,7 @@ export const ops = {
     op.wall = r.wall || null;
     if (r.surface) op.surface = r.surface;
     if (op.grounded && !was && fall < -3.5) {
-      op.rig.land.v -= clamp(-fall * 0.09, 0.2, 1.6);
+      op.human?.body?.buckle?.(null, clamp(-fall * 0.12, 0.3, 1.2), { pitch: 0.2, dur: 0.45, in: 0.08 });
       G.emit('footstep', { op, own: false, pos: op.pos, surface: op.surface, loud: 1, land: true });
       if (fall < -9.5) this.damage(op, { amount: (-fall - 9) * 9, zone: 'leg', dir: ZERO, shooter: null, fall: true });
     }
@@ -584,7 +519,7 @@ export const ops = {
         });
       }
     }
-    if (op.rig.dn > 0.5) {
+    if (low) {
       op.eye.set(op.pos.x - Math.sin(op.yaw) * 0.18, op.pos.y + 0.46, op.pos.z - Math.cos(op.yaw) * 0.18);
       return;
     }
@@ -592,49 +527,7 @@ export const ops = {
       rz = -Math.sin(op.yaw);
     op.eye.set(op.pos.x + rx * op.lean * 0.4, op.pos.y + lerp(1.62, 1.0, op.crouch) - Math.abs(op.lean) * 0.06, op.pos.z + rz * op.lean * 0.4);
   },
-  animate(op, dt, force) {
-    const r = op.rig,
-      i = (op.in ||= {
-        pos: op.pos,
-        vel: op.vel,
-        yaw: 0,
-        pitch: 0,
-        crouch: 0,
-        lean: 0,
-        aim: 1,
-        ads: 0,
-        sprint: false,
-        stun: false,
-        grounded: true,
-        job: null,
-        floor: null,
-      });
-    i.yaw = op.yaw;
-    i.pitch = op.pitch;
-    i.crouch = op.crouch;
-    i.lean = op.lean;
-    i.aim = op.isPlayer ? 1 : op.aimUp;
-    i.ads = op.ads;
-    i.sprint = op.isPlayer ? op.vel.length() > 4.6 : op.sprint;
-    i.stun = op.stunT > 0.15 && !op.downed;
-    i.down = !!op.downed;
-    i.held = !!op.dn?.by;
-    i.high = !!op.high;
-    i.hurt = op.hp < 34 && !op.isPlayer && !op.downed;
-    i.duck = op.duckT > G.time;
-    r.w.ready += ((op.ready ?? 1) - r.w.ready) * Math.min(1, dt * 8);
-    i.grounded = op.grounded;
-    i.job = op.job;
-    i.floor = op.visible && !op.isPlayer ? floorFn : null;
-    i.back = i.floor && backFn;
-    i.lie = op.dn?.lie;
-    r.look.ty = op.lookY || 0;
-    r.look.tp = op.lookP || 0;
-    r.update(dt, i);
-    op.animPos.copy(op.pos);
-    op.gunW.copy(op.muzzle).applyQuaternion(r.gunQ).add(r.gunPos);
-    void force;
-  },
+  animate() {}, // src/body moves the bodies
   _t: 0,
   update(dt) {
     if (!this.list.length) {
@@ -689,12 +582,11 @@ export const ops = {
     const fno = G.frame;
     for (let n = 0; n < this.list.length; n++) {
       const op = this.list[n];
+      op.animPos.copy(op.pos);
       if (op.isPlayer) {
-        if (op.alive) {
-          op.grounded = G.player.grounded;
-          if ((fno + n) % 2 === 0) this.animate(op, dt * 2);
-          else op.animPos.copy(op.animPos);
-        }
+        if (op.alive) op.grounded = G.player.grounded;
+        op.visible = true;
+        if (blob && !op.ragdoll) blob.setMatrixAt(bn++, M.compose(b.set(op.pos.x, op.pos.y + 0.012, op.pos.z), QI, a.set(1, 1, 1)));
         continue;
       }
       if (op.alive) {
@@ -726,46 +618,7 @@ export const ops = {
           vis = G.time < op.visT;
         }
       }
-      const was = op.visible;
       op.visible = vis;
-      op.animDt += dt;
-      const every = vis ? (dd < 13 || (!low && dd < 24) ? 1 : 2) : 4;
-      if (op.ragdoll) {
-        if (op.ragdoll.update(dt) || (vis && !was)) {
-          op.animPos.copy(op.pos);
-          if (vis) op.rig.write();
-        }
-      } else if ((fno + n) % every === 0 || (vis && !was)) {
-        this.animate(op, op.animDt);
-        op.animDt = 0;
-        if (vis) {
-          if (op.body) op.rig.write();
-        }
-      }
-      if (op.body) op.body.visible = vis;
-      const g = op.gun;
-      if (g) {
-        g.visible = vis && !(op.drawT > G.time && op.alive);
-        if (op.fall) physGun(op.fall, dt);
-        else if (vis) {
-          g.position.copy(op.rig.gunPos);
-          g.quaternion.copy(op.rig.gunQ);
-          const k = op.pick; // main weapon coming back off the floor into his hands
-          if (k) {
-            k.t += dt / 0.5;
-            if (k.t >= 1) op.pick = null;
-            else {
-              const u = k.t * k.t * (3 - 2 * k.t);
-              g.position.lerpVectors(k.p, op.rig.gunPos, u);
-              g.quaternion.slerpQuaternions(k.q, op.rig.gunQ, u);
-            }
-          }
-        }
-      }
-      if (op.lay) {
-        op.lay.g.visible = vis;
-        physGun(op.lay, dt);
-      }
       if (blob && vis && bn < 12) {
         const p = op.ragdoll ? op.rig.P[0] : op.pos;
         let fy = p.y;
@@ -784,34 +637,6 @@ export const ops = {
         const k = op.stats.pellets > 1 ? 1.5 : 1;
         flashM.setMatrixAt(fn++, M.compose(op.gunW, fq.copy(op.rig.gunQ).multiply(gq.setFromAxisAngle(FZ, op.flashR)), a.set(k, k, k)));
       }
-      if (magM && op.alive && op.rig.magDrop) {
-        op.rig.magDrop = false;
-        if (vis) {
-          if (magDrops.length > 7) magDrops.shift();
-          const fy = G.world.floorAt(op.rig.magPos.x, op.rig.magPos.z, op.pos.y + 0.6);
-          magDrops.push({
-            p: op.rig.magPos.clone(),
-            q: op.rig.magQ.clone(),
-            v: new V(op.vel.x, -0.4, op.vel.z),
-            fy: isFinite(fy) ? fy : op.pos.y,
-            t: 0,
-            rest: false,
-          });
-        }
-      }
-      if (magM && vis && op.alive && op.rig.magT && !op.rig.sock.shell && mn < 16)
-        magM.setMatrixAt(
-          mn++,
-          M.compose(
-            a
-              .set(0, op.rig.magT === 1 ? -0.03 : 0, 0)
-              .applyQuaternion(op.rig.magQ)
-              .add(op.rig.magPos),
-            op.rig.magQ,
-            S1,
-          ),
-        );
-      if (tool && vis && op.rig.toolOn && op.alive && tn < 10) tool.setMatrixAt(tn++, M.compose(op.rig.P[7], op.rig.Q[7], S1));
       if (op.alive && op.rig.hamHit) {
         op.rig.hamHit = false;
         G.audio.play?.('hammer', { pos: op.eye });
@@ -1005,12 +830,10 @@ function toolGeo() {
 }
 G.on('worldChanged', e2 => {
   for (const o of ops.list) {
-    if (o.lay) o.lay.rest = false;
     if (o.ragdoll?.asleep) {
       const p = o.rig.P[0];
       if (p.x > e2.min[0] - 1 && p.x < e2.max[0] + 1 && p.z > e2.min[2] - 1 && p.z < e2.max[2] + 1 && p.y > e2.min[1] - 1 && p.y < e2.max[1] + 1.5) {
         o.ragdoll.wake();
-        if (o.fall) o.fall.rest = false;
         o.fy = undefined;
       }
     }

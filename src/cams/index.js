@@ -282,27 +282,9 @@ function dress(self) {
       }
     }
     o.body.visible = v;
-    if (o.gun) {
-      o.gun.visible = v;
-      if (v && !o.ragdoll) {
-        o.gun.position.copy(o.rig.gunPos);
-        o.gun.quaternion.copy(o.rig.gunQ);
-      }
-    }
+    if (o.gun) o.gun.visible = v;
     if (!v) continue;
-    if (!o.visible || o === self) o.rig.write(); // bodies out of the player's view keep no current pose on the graphics card
-    if (o === self && !o.ragdoll) {
-      // his own head folds away into the neck, or the lens would look at the inside of the helmet
-      const m = o.rig.skel.boneMatrices,
-        p = o.rig.P[3];
-      for (const b of [3, 4]) {
-        for (let j = 0; j < 12; j++) m[b * 16 + j] = 0;
-        m[b * 16 + 12] = p.x;
-        m[b * 16 + 13] = p.y - 0.1;
-        m[b * 16 + 14] = p.z;
-      }
-      o.rig.skel.dirty = true;
-    }
+    if (!o.visible || o === self) G.humans.show(o, o === self && !o.ragdoll); // unseen ones keep no current pose; his own head folds away, or the lens would look at the inside of the helmet
   }
 }
 function undress(self) {
@@ -311,7 +293,7 @@ function undress(self) {
     o.body.visible = undo[i + 1];
     if (o.gun) o.gun.visible = undo[i + 2];
   }
-  self.rig.write();
+  G.humans.show(self);
 }
 function shoot(t, r) {
   const o = t.op,
