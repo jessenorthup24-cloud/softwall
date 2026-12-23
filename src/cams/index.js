@@ -22,7 +22,20 @@ const cam = new THREE.PerspectiveCamera(80, 1.6, 0.045, 24),
   size = new THREE.Vector2(),
   mates = [],
   undo = [];
-const tiles = Array.from({ length: N }, (_, i) => ({ i, op: null, last: -9, fresh: false, dead: 0, big: 0, el: null, x: 0, y: 0, w: 0, h: 0, fire: 0 }));
+const tiles = Array.from({ length: N }, (_, i) => ({
+  i,
+  op: null,
+  last: -9,
+  fresh: false,
+  dead: 0,
+  big: 0,
+  el: null,
+  x: 0,
+  y: 0,
+  w: 0,
+  h: 0,
+  fire: 0,
+}));
 let box = null,
   rt = null,
   quad = null,
@@ -44,7 +57,7 @@ export const cams = {
   update(dt) {
     if (!box) return;
     const m = G.match,
-      show = settings.helmetCams && m.phase === 'action' && G.player.view !== 'drone' && !G.plan?.open && !G.replay?.active && !G.paused && !G.menu?.blocking;
+      show = wanted();
     mates.length = 0;
     if (show) for (const o of G.ops.list) if (o.team === m.side && !o.isPlayer && mates.length < N) mates.push(o);
     const v = show && mates.length > 0;
@@ -70,6 +83,14 @@ export const cams = {
   // the part of the screen the pictures cover, so that world markers keep out of it
   zone: null,
 };
+const wanted = () =>
+  settings.helmetCams &&
+  G.match.phase === 'action' &&
+  G.player.view !== 'drone' &&
+  !G.plan?.open &&
+  !G.replay?.active &&
+  !G.paused &&
+  !G.menu?.blocking;
 const colorOf = (o, i) => {
   const c = o?.orders?.color;
   return typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c || COLORS[i];
@@ -191,7 +212,12 @@ function target() {
   const [w, h] = RES[G.q.tier] || RES.med;
   if (rt && rt.width === w * 2 && rt.height === h * 4) return;
   rt?.dispose();
-  rt = new THREE.WebGLRenderTarget(w * 2, h * 4, { depthBuffer: true, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.NearestFilter });
+  rt = new THREE.WebGLRenderTarget(w * 2, h * 4, {
+    depthBuffer: true,
+    generateMipmaps: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.NearestFilter,
+  });
   rt.texture.colorSpace = THREE.NoColorSpace;
   for (const t of tiles) t.fresh = false;
   if (quad) quad.material.uniforms.map.value = rt.texture;
@@ -350,6 +376,7 @@ function makeQuad() {
 }
 const col = new THREE.Color();
 function draw(r) {
+  if (on && !wanted()) cams.update(0); // paused and during playback nothing steps, but frames are still drawn
   if (!on || !box) return;
   target();
   // one picture per frame at most, every other frame on low. A tapped tile gets every second turn

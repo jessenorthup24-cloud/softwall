@@ -133,7 +133,23 @@ function mist(p, dir, num, speed, s0, s1, life, alpha) {
 const s_ = { grav: 1.5, drag: 6, rot: 0, vr: 0, glow: 0, str: 0, fade: 4, floor: -1e9, bounce: 0, curl: 0 };
 function splash(p, d, s) {
   s_.rot = rnd() * 6.3;
-  F.add(p.x + d.x * 0.05, p.y + d.y * 0.05, p.z + d.z * 0.05, d.x * 1.1, d.y * 1.1, d.z * 1.1, 0.13, s * 0.35, s, S.splat0 + ((rnd() * 4) | 0), RED[0] * 1.5, RED[1] * 1.5, RED[2] * 1.5, 1, s_);
+  F.add(
+    p.x + d.x * 0.05,
+    p.y + d.y * 0.05,
+    p.z + d.z * 0.05,
+    d.x * 1.1,
+    d.y * 1.1,
+    d.z * 1.1,
+    0.13,
+    s * 0.35,
+    s,
+    S.splat0 + ((rnd() * 4) | 0),
+    RED[0] * 1.5,
+    RED[1] * 1.5,
+    RED[2] * 1.5,
+    1,
+    s_,
+  );
 }
 // ------------------------------------------------------------------ on the house
 // a splat where the spray meets the wall. p is where it left the body, d its direction
@@ -171,7 +187,9 @@ function splat(j) {
     for (let i = 0; i < 5; i++) {
       const a = rnd() * 6.3,
         d = 0.02 + 0.022 * i;
-      ex.copy(pt).addScaledVector(tmp, Math.cos(a) * d).addScaledVector(X, Math.sin(a) * d);
+      ex.copy(pt)
+        .addScaledVector(tmp, Math.cos(a) * d)
+        .addScaledVector(X, Math.sin(a) * d);
       if (!cast(ex.x + nn.x * 0.06, ex.y + nn.y * 0.06, ex.z + nn.z * 0.06, -nn.x, -nn.y, -nn.z, 0.12)) continue;
       pt.copy(ex);
       break;
@@ -251,16 +269,16 @@ function patchBody() {
   if (!m || bodyMat) return;
   bodyMat = m;
   m.uniforms.uWound = { value: EMPTY };
-  m.vertexShader = m.vertexShader.replace('varying vec3 vW, vN;', 'varying vec3 vW, vN; varying vec3 vRest;').replace('vUv = uv;', 'vUv = uv; vRest = position;');
-  m.fragmentShader = m.fragmentShader
-    .replace('varying vec3 vW, vN;', `varying vec3 vW, vN; varying vec3 vRest; uniform vec4 uWound[${NW}];`)
-    .replace(
-      'vec3 V = cameraPosition - vW;',
-      `if(uWound[0].w>0.){ vec3 cb=floor(vRest*72.); float nz=fract(sin(dot(cb,vec3(12.99,78.23,37.72)))*43758.55), wt=0.;
+  m.vertexShader = m.vertexShader
+    .replace('varying vec3 vW, vN;', 'varying vec3 vW, vN; varying vec3 vRest;')
+    .replace('vUv = uv;', 'vUv = uv; vRest = position;');
+  m.fragmentShader = m.fragmentShader.replace('varying vec3 vW, vN;', `varying vec3 vW, vN; varying vec3 vRest; uniform vec4 uWound[${NW}];`).replace(
+    'vec3 V = cameraPosition - vW;',
+    `if(uWound[0].w>0.){ vec3 cb=floor(vRest*72.); float nz=fract(sin(dot(cb,vec3(12.99,78.23,37.72)))*43758.55), wt=0.;
         for(int i=0;i<${NW};i++){ vec3 d=vRest-uWound[i].xyz; d.y*=d.y<0.?.62:1.25; wt=max(wt,uWound[i].w*(.72+.5*nz)-length(d)); }
         if(wt>0.){ alb.rgb=mix(alb.rgb*vec3(.55,.12,.1)+vec3(.05,.001,.001),vec3(.2,.006,.006),step(.012,wt)); emis=0.; } }
         vec3 V = cameraPosition - vW;`,
-    );
+  );
   m.needsUpdate = true;
 }
 function wound(op, p, r) {
@@ -340,7 +358,7 @@ function hit(e) {
         if (arm > 0.5) G.lights.flash(p, [2.2, 1.5, 0.8], 1.4, 0.05, 0.4);
       }
     } else if (!rep) {
-      F.dust(p, back, lv ? 1 : 2.6, [0.56, 0.52, 0.46], lv ? 0.1 : 0.16, 1.2, lv ? 0.32 : 0.5, 0.45);
+      F.dust(p, back, lv ? 1 : 4, [0.62, 0.58, 0.51], lv ? 0.1 : 0.24, 1.3, lv ? 0.32 : 0.7, 0.5);
       if (!lv) F.bits(p, back, 4, S.feather, [0.6, 0.57, 0.5], 0.018, 1.8, 2.4, 1, 0.8);
     }
   }
@@ -371,7 +389,16 @@ function hit(e) {
         jobs.push({ t: 0.32, f: groundFan, x: q.x + o.x * 1.1, y: op.pos.y, z: q.z + o.z * 1.1, o, s: 0.2 * K });
       // the edge of the cone
       for (let i = low || rep ? 0 : full ? 2 : 1; i > 0; i--)
-        wallSplat(q, o.clone().set(o.x + rs() * 0.24, o.y + rs() * 0.2 - 0.05, o.z + rs() * 0.24).normalize(), K * 0.38, false, false);
+        wallSplat(
+          q,
+          o
+            .clone()
+            .set(o.x + rs() * 0.24, o.y + rs() * 0.2 - 0.05, o.z + rs() * 0.24)
+            .normalize(),
+          K * 0.38,
+          false,
+          false,
+        );
     }
   } else if (!me && e.melee) drops(p, UP, 5 * K, 1.5, 3, 0.9, 0.013, 3);
   if (head && e.killed && !me && !rep) {
@@ -387,7 +414,21 @@ function hit(e) {
 function groundFan(j) {
   const f = ground(j.x, j.z, j.y + 0.4);
   if (f < j.y - 0.7) return;
-  jobs.push({ t: 0, f: splat, x: j.x, y: f, z: j.z, nx: 0, ny: 1, nz: 0, ax: j.o.x * 0.9, ay: -0.45, az: j.o.z * 0.9, s: clamp(j.s, 0.12, 0.34), a: 0.95 });
+  jobs.push({
+    t: 0,
+    f: splat,
+    x: j.x,
+    y: f,
+    z: j.z,
+    nx: 0,
+    ny: 1,
+    nz: 0,
+    ax: j.o.x * 0.9,
+    ay: -0.45,
+    az: j.o.z * 0.9,
+    s: clamp(j.s, 0.12, 0.34),
+    a: 0.95,
+  });
 }
 function spurt(j) {
   const P = j.op.rig?.P?.[j.b];
@@ -438,7 +479,8 @@ function follow(dt) {
     t.z = op.pos.z;
     if (m < 0.02) continue;
     for (const p of pools)
-      if (Math.abs(p.y - op.pos.y) < 0.3 && (p.x - op.pos.x) ** 2 + (p.z - op.pos.z) ** 2 < (p.r * Math.min(1, 0.3 + p.t / p.dur) + 0.14) ** 2) t.soak = 7;
+      if (Math.abs(p.y - op.pos.y) < 0.3 && (p.x - op.pos.x) ** 2 + (p.z - op.pos.z) ** 2 < (p.r * Math.min(1, 0.3 + p.t / p.dur) + 0.14) ** 2)
+        t.soak = 7;
     if (op.hp >= 42) continue;
     t.d += m;
     const every = (op.hp < 20 ? 0.55 : 1.1) * (G.q.tier === 'low' ? 2 : 1);

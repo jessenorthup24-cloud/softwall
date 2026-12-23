@@ -64,7 +64,8 @@ function feed(src, wx, wy, wz, t, grav) {
       up.y += (gy / l - up.y) * 0.1;
       up.z += (gz / l - up.z) * 0.1;
     }
-    if (yaw * wz * up.z > 0) yaw = Math.sign(yaw) * Math.hypot(yaw, Math.min(Math.abs(wz), (Math.abs(yaw) * Math.abs(up.z) * 1.15) / Math.max(up.y, 0.4)));
+    if (yaw * wz * up.z > 0)
+      yaw = Math.sign(yaw) * Math.hypot(yaw, Math.min(Math.abs(wz), (Math.abs(yaw) * Math.abs(up.z) * 1.15) / Math.max(up.y, 0.4)));
   }
   // soft dead zone: hand tremor and sensor drift fade out under 1.5 degrees a second, nothing snaps
   const m = Math.hypot(yaw, pitch) / (1.5 * D),
@@ -189,8 +190,10 @@ function fail(code) {
   const f = framed();
   gyro.canOpen = false;
   gyro.why = {
-    insecure: 'This page is not on a secure address (https), and browsers only share the motion sensor with secure pages. Open the https link instead.',
-    blocked: 'The game is running inside another page, and that page does not pass the motion sensor on. The game cannot change that. Gyro needs the game open as its own page in a browser.',
+    insecure:
+      'This page is not on a secure address (https), and browsers only share the motion sensor with secure pages. Open the https link instead.',
+    blocked:
+      'The game is running inside another page, and that page does not pass the motion sensor on. The game cannot change that. Gyro needs the game open as its own page in a browser.',
     denied: f
       ? 'The browser or app refuses to share motion data here. If it has a site setting for motion sensors, allow it and try again.'
       : 'Motion sensors are turned off for this site. Allow them in the browser’s site settings, then try again.',
