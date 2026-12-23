@@ -170,6 +170,50 @@ class Geo {
       this.i.push(f, f + 1, f + 2);
     }
   }
+  // a leafy twig: one card standing roughly across `d` (which way is out), cut out of the 'spray' layer
+  spray(c, d, size, tint, r, lean = 0.7) {
+    const f = this.p.length / 3,
+      n = new THREE.Vector3(d[0] + (r() - 0.5) * lean * 2, d[1] + (r() - 0.5) * lean * 2, d[2] + (r() - 0.5) * lean * 2).normalize(),
+      a = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).cross(n).normalize(),
+      b = n.clone().cross(a),
+      cu = r() < 0.5 ? 0 : 0.5,
+      cv = r() < 0.5 ? 0 : 0.5,
+      s = size * 0.5 * (0.8 + r() * 0.45),
+      k = (0.62 + 0.42 * Math.max(0, Math.min(1, d[1] * 0.6 + 0.5))) * (0.86 + r() * 0.26),
+      l = Math.hypot(d[0], d[1] + 0.25, d[2]) || 1;
+    for (const [x, y] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      const e = 0.10 * size * (x * y > 0 ? -1 : 1); // a little folded, so it never vanishes edge on
+      this.vert(
+        c[0] + (a.x * x + b.x * y) * s + n.x * e,
+        c[1] + (a.y * x + b.y * y) * s + n.y * e,
+        c[2] + (a.z * x + b.z * y) * s + n.z * e,
+        d[0] / l,
+        (d[1] + 0.25) / l,
+        d[2] / l,
+        cu + 0.25 + x * 0.246,
+        cv + 0.25 + y * 0.246,
+        LAYERS.spray,
+        tint.map(q => q * k),
+      );
+    }
+    this.i.push(f, f + 1, f + 2, f, f + 2, f + 3);
+  }
+  // twigs all over an ellipsoid
+  sprays(x, y, z, rx, ry, rz, tint, r, n, size, low = -0.5) {
+    for (let i = 0; i < n; i++) {
+      const v = low + ((i + r()) / n) * (1 - low),
+        a = i * 2.39996 + r() * 0.7,
+        q = Math.sqrt(Math.max(0, 1 - v * v)),
+        d = [Math.cos(a) * q, v, Math.sin(a) * q],
+        k = 0.86 + r() * 0.16;
+      this.spray([x + d[0] * rx * k, y + d[1] * ry * k, z + d[2] * rz * k], d, size, tint, r);
+    }
+  }
   // loose leaves poking out of a mass: small folded quads
   tips(x, y, z, rx, ry, rz, tint, r, n, size = 0.16, up = -0.35) {
     for (let i = 0; i < n; i++) {
@@ -319,7 +363,7 @@ function blobGeo(d) {
     n = g.index ? g.toNonIndexed() : g;
   return (bg[d] = Array.from(n.attributes.position.array));
 }
-const TINT = { green: [1.0, 1.02, 0.92], lime: [1.25, 1.14, 0.74], gold: [2.0, 1.12, 0.5], rust: [2.15, 0.82, 0.46], deep: [0.8, 0.94, 0.86] };
+const TINT = { green: [0.95, 1.0, 0.9], lime: [1.16, 1.1, 0.8], gold: [1.75, 1.12, 0.6], rust: [1.8, 0.78, 0.5], deep: [0.8, 0.92, 0.88] };
 // ───────── ground and street
 const PATHS = [
   [3.4, 6.65, 8.6, 16],
@@ -482,31 +526,24 @@ function foliage(f) {
         D = alongX ? d.d : d.w,
         t = [0.94, 1.0, 0.86];
       f.hedge(d.x, d.z, L, D, d.h, alongX, t, d.end);
-      for (let i = 0; i < 11; i++) {
-        const o = (r() - 0.5) * L,
-          side = r() * 2 - 1,
-          y = d.h * (1.0 - Math.abs(side) ** 3 * 0.55),
-          q = side * D * 0.5;
-        f.tips(d.x + (alongX ? o : q), y - 0.03, d.z + (alongX ? q : o), 0.03, 0.03, 0.03, r() < 0.3 ? TINT.lime : TINT.green, r, 1, 0.085, 0.4);
+      const n = Math.round(30 * L);
+      for (let i = 0; i < n; i++) {
+        const o = ((i + r()) / n - 0.5) * L,
+          a = -0.35 + r() * (Math.PI + 0.7), // round the section, from one foot over the top to the other
+          sx = Math.cos(a),
+          sy = Math.max(-0.2, Math.sin(a)),
+          k = Math.min(1 / Math.max(Math.abs(sx), 0.001), 1 / Math.max(Math.abs(sy), 0.001), 1.22),
+          q = sx * k * D * 0.5,
+          y = Math.max(0.12, d.h * (0.5 + sy * k * 0.5));
+        f.spray([d.x + (alongX ? o : q), y, d.z + (alongX ? q : o)], alongX ? [0, sy, sx] : [sx, sy, 0], 0.30, r() < 0.12 ? TINT.lime : TINT.green, r, 0.55);
       }
     } else if (d.kind === 'tree') {
       const t = TINT[d.tint],
         { x, z, h, R } = d,
         b = (X, Y, Z, k, v, det) => {
           const c = t.map(q => q * v);
-          f.blob(X, Y, Z, k, k * 0.86, k, c, r() * 1e5, det, 1, 0.17, 0.4);
-          f.tips(
-            X,
-            Y,
-            Z,
-            k,
-            k * 0.86,
-            k,
-            c.map(q => q * 1.12),
-            r,
-            det ? 14 : 8,
-            0.17,
-          );
+          f.blob(X, Y, Z, k * 0.74, k * 0.62, k * 0.74, c.map(q => q * 0.5), r() * 1e5, det, 1, 0.17, 0.4);
+          f.sprays(X, Y, Z, k, k * 0.86, k, c, r, det ? 26 : 14, R * 0.36, -0.75);
         };
       for (const [a, l, y0] of [
         [0.5, 0.62, 0.58],
@@ -539,29 +576,19 @@ function foliage(f) {
       }
       b(x + 0.1, h + R * 1.08, z, R * 0.3, 1.16, 0);
     } else if (d.kind === 'creeper') {
-      for (let i = 0; i < 8; i++)
-        f.blob(
-          -10.0 + (i % 3) * 0.05,
-          0.4 + i * 0.5,
-          2.85 + (i % 2) * 0.16,
-          0.16,
-          0.34,
-          0.32,
-          i % 3 ? TINT.green : TINT.rust,
-          300 + i,
-          0,
-          1,
-          0.12,
-          0.6,
-        );
+      for (let i = 0; i < 90; i++) {
+        const y = 0.15 + r() ** 1.3 * 4.1,
+          z = 2.95 + (r() - 0.5) * (0.95 - y * 0.12);
+        f.spray([-10.02 + r() * 0.05, y, z], [-1, 0.2, 0], 0.30 + r() * 0.12, r() < 0.2 ? TINT.rust : TINT.green, r, 0.3);
+      }
     } else {
       const k = d.k,
         t = TINT[d.tint];
       const near = Math.abs(d.x) < 11 && Math.abs(d.z) < 9;
-      f.blob(d.x, k * 0.72, d.z, k * 1.1, k * 0.9, k * 1.0, t, d.s, near ? 1 : 0, 1, 0.1, 0.45);
-      f.tips(d.x, k * 0.75, d.z, k * 1.08, k * 0.88, k, t, r, near ? 7 : 4, 0.09, -0.1);
+      f.blob(d.x, k * 0.62, d.z, k * 0.86, k * 0.7, k * 0.8, t.map(q => q * 0.6), d.s, near ? 1 : 0, 1, 0.1, 0.45);
+      f.sprays(d.x, k * 0.68, d.z, k * 1.08, k * 0.9, k, t, r, near ? 26 : 14, k * 0.78, -0.35);
       if (d.flowers)
-        for (let j = 0; j < (near ? 4 : 2); j++) {
+        for (let j = 0; j < (near ? 9 : 3); j++) {
           const a = r() * 6.283,
             u = 0.25 + r() * 0.6,
             q = Math.sqrt(1 - u * u);
@@ -569,10 +596,10 @@ function foliage(f) {
             d.x + Math.cos(a) * q * k * 1.08,
             k * 0.72 + u * k * 0.88 - 0.02,
             d.z + Math.sin(a) * q * k,
-            0.07,
-            0.06,
-            0.07,
-            ['#rose', '#lemon', '#snow', '#lilac', '#orange'][(d.s + (j >> 1)) % 5],
+            0.045,
+            0.03,
+            0.045,
+            ['#rose', '#lemon', '#snow', '#lilac', '#orange'][d.s % 5],
             { rot: [0.4, a, 0.3], skip: 'bottom' },
           );
         }
@@ -605,9 +632,14 @@ function farAway(g, f) {
     const L = Math.max(w, d),
       n = Math.round(L / 1.6);
     for (let i = 0; i < n; i++) {
-      const o = -L / 2 + ((i + 0.5) * L) / n,
-        k = 0.75 + r() * 0.2;
-      f.blob(x + (w > d ? o : 0), 2.55 + r() * 0.2, z + (w > d ? 0 : o), k, k * 0.5, k, r() < 0.3 ? TINT.green : TINT.deep, 700 + i, 0, 1, 0.1, 0.7);
+      const o = -L / 2 + ((i + 0.5) * L) / n;
+      f.sprays(x + (w > d ? o : 0), 2.6, z + (w > d ? 0 : o), w > d ? 0.95 : 0.6, 0.35, w > d ? 0.6 : 0.95, r() < 0.3 ? TINT.green : TINT.deep, r, 9, 0.75, -0.2);
+      for (let q = 0; q < 9; q++) {
+        const u = o + (r() - 0.5) * 1.8,
+          sd = w > d ? -Math.sign(z) : -Math.sign(x),
+          y = 0.2 + r() * 2.4;
+        f.spray(w > d ? [x + u, y, z + sd * 0.56] : [x + sd * 0.56, y, z + u], w > d ? [0, 0.25, sd] : [sd, 0.25, 0], 0.62, TINT.deep, r, 0.5);
+      }
     }
   };
   bh(-24.5, -5, 1.1, 38);
@@ -699,9 +731,11 @@ function farAway(g, f) {
     if (z > 13 && z < 30) continue;
     g.box(x, 0, z, 0.45, 3.4, 0.45, 'bark');
     const t = TINT[['green', 'deep', 'gold', 'lime', 'rust'][Math.floor(r() * 5)]];
-    f.blob(x, 3.6 + k * 0.6, z, k, k * 0.85, k, t, 500 + i, 1, 1, 0.18, 0.42);
-    f.blob(x + k * 0.75, 3.3 + k * 0.3, z + 0.4, k * 0.62, k * 0.55, k * 0.62, t, 530 + i, 0, 1, 0.15, 0.42);
-    f.blob(x - k * 0.6, 3.4 + k * 0.4, z - 0.6, k * 0.6, k * 0.55, k * 0.6, t, 560 + i, 0, 1, 0.15, 0.42);
+    const rr = rng(500 + i);
+    f.blob(x, 3.6 + k * 0.6, z, k * 0.8, k * 0.66, k * 0.8, t.map(q => q * 0.55), 500 + i, 1, 1, 0.18, 0.42);
+    f.sprays(x, 3.6 + k * 0.6, z, k, k * 0.85, k, t, rr, 40, k * 0.62, -0.7);
+    f.sprays(x + k * 0.75, 3.3 + k * 0.3, z + 0.4, k * 0.62, k * 0.55, k * 0.62, t, rr, 16, k * 0.5, -0.7);
+    f.sprays(x - k * 0.6, 3.4 + k * 0.4, z - 0.6, k * 0.6, k * 0.55, k * 0.6, t, rr, 16, k * 0.5, -0.7);
   }
   for (const x of [-42, -14, 14, 42]) {
     g.box(x, 0, 27.1, 0.22, 8, 0.22, 'bark');
@@ -731,17 +765,17 @@ function grass(layout) {
     idx = [],
     col = [],
     r0 = rng(8);
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 11; k++) {
     const a = k * 2.4,
-      lx = Math.cos(a) * 0.055 * Math.sqrt(k),
-      lz = Math.sin(a) * 0.055 * Math.sqrt(k),
+      lx = Math.cos(a) * 0.075 * Math.sqrt(k),
+      lz = Math.sin(a) * 0.075 * Math.sqrt(k),
       h = 0.6 + r0() * 0.4,
-      w = 0.011,
+      w = 0.0055,
       c = Math.cos(a * 1.7),
       s = Math.sin(a * 1.7),
       i = base.length / 3;
     base.push(lx - c * w, 0, lz - s * w, lx + c * w, 0, lz + s * w, lx + s * 0.035 + Math.cos(a) * 0.03, h, lz - c * 0.035 + Math.sin(a) * 0.03);
-    col.push(0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 1.12, 1.1, 1.0);
+    col.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.1, 1.08, 1.0);
     idx.push(i, i + 1, i + 2);
   }
   {
@@ -811,7 +845,7 @@ function grass(layout) {
     tx = new THREE.DataTexture(mask, GM, GM, THREE.RedFormat);
   tx.magFilter = tx.minFilter = THREE.LinearFilter;
   tx.needsUpdate = true;
-  const MAX = 2200,
+  const MAX = 4200,
     inst = new Float32Array(MAX * 4),
     W = 14;
   for (let i = 0; i < MAX; i++) {
@@ -831,15 +865,15 @@ function grass(layout) {
     uniforms: { gMask: { value: tx } },
     vertHead: `attribute vec4 gi; attribute vec3 color; uniform sampler2D gMask; varying vec3 vT;`,
     fragHead: 'varying vec3 vT;',
-    fragAlbedo: 'alb.rgb*=vT; n=vec3(0.,1.,0.);',
+    fragAlbedo: 'alb.rgb*=vT; n=normalize(vec3(0.,1.,0.)+n*.25); emis+=.35*pow(max(dot(normalize(vW-cameraPosition),uSunDir),0.),4.);',
     vertBody: `{ const float W=${W.toFixed(1)}; vec2 c=cameraPosition.xz; vec2 g=mod(gi.xy-c+W*.5,W)-W*.5+c; float d=length(g-c); float k=textureLod(gMask,g/${(GX * 2).toFixed(1)}+.5,0.).r; k*=1.-smoothstep(W*.36,W*.49,d); if(cameraPosition.y>9.) k=0.;
-      float hh=(.075+.17*k)*(.5+.9*gi.w)*step(.12,k); float cs=cos(gi.z), sn=sin(gi.z); vec3 p=transformed; p.xz=mat2(cs,-sn,sn,cs)*p.xz*(.8+.7*gi.w); float bend=sin(uTime*1.6+g.x*.55+g.y*.4)+.5*sin(uTime*3.+g.x*1.3); p.xz+=vec2(.7,.35)*bend*.09*p.y*(.4+hh); bool fl=color.r>5.; float isF=step(.9,fract(gi.w*7.31)); p.y*=hh; if(fl&&isF<.5) p=vec3(0.); transformed=vec3(g.x+p.x,p.y+.004,g.y+p.z); if(hh<=0.) transformed=vec3(g.x,-1.,g.y);
-      float t=fract(gi.w*3.7); vec3 gc=mix(vec3(.125,.225,.045),vec3(.25,.345,.085),t); gc=mix(gc,vec3(.33,.30,.115),step(.86,fract(gi.w*5.3))*.7); vT=fl?(t<.34?vec3(.86,.80,.62):t<.67?vec3(.78,.55,.12):vec3(.62,.36,.52)):gc*color; }`,
+      float hh=(.055+.085*k)*(.5+.9*gi.w)*step(.12,k); float cs=cos(gi.z), sn=sin(gi.z); vec3 p=transformed; p.xz=mat2(cs,-sn,sn,cs)*p.xz*(.8+.7*gi.w); float bend=sin(uTime*1.6+g.x*.55+g.y*.4)+.5*sin(uTime*3.+g.x*1.3); p.xz+=vec2(.7,.35)*bend*.09*p.y*(.4+hh); bool fl=color.r>5.; float isF=step(.9,fract(gi.w*7.31)); p.y*=hh; if(fl&&isF<.5) p=vec3(0.); transformed=vec3(g.x+p.x,p.y+.004,g.y+p.z); if(hh<=0.) transformed=vec3(g.x,-1.,g.y);
+      float t=fract(gi.w*3.7); vec3 gc=mix(vec3(.085,.135,.036),vec3(.155,.205,.062),t); gc=mix(gc,vec3(.23,.205,.095),step(.88,fract(gi.w*5.3))*.7); vT=fl?(t<.34?vec3(.86,.80,.62):t<.67?vec3(.78,.55,.12):vec3(.62,.36,.52)):gc*color; }`,
   });
   const me = new THREE.Mesh(ig, m);
   me.frustumCulled = false;
   const lim = () => {
-    ig.instanceCount = { low: 850, med: 1500, high: MAX }[G.q?.tier] || 850;
+    ig.instanceCount = { low: 900, med: 2400, high: MAX }[G.q?.tier] || 900;
   };
   lim();
   G.on('quality', lim);
@@ -870,10 +904,10 @@ function grass(layout) {
   return me;
 }
 function skyDome() {
-  const t = new THREE.TextureLoader().load(new URL('../../assets/house/sky.png', import.meta.url).href);
+  const t = new THREE.TextureLoader().load(new URL('../../assets/house/sky.jpg', import.meta.url).href);
   t.colorSpace = THREE.NoColorSpace;
   t.wrapS = THREE.RepeatWrapping;
-  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.magFilter = t.minFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
   const m = new THREE.ShaderMaterial({
     uniforms: { map: { value: t }, uSunDir: U.uSunDir, uFlash: U.uFlash, uTint: U.uTint },
@@ -882,7 +916,7 @@ function skyDome() {
     vertexShader:
       'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
     fragmentShader: `varying vec3 vD; uniform sampler2D map; uniform vec3 uSunDir, uTint; uniform float uFlash; void main(){ vec3 d=normalize(vD); float el=asin(d.y), u=atan(d.x,d.z)/6.2831853; vec2 uv=vec2(u<0.?u+1.:u, clamp((el-(${SKY.el0.toFixed(3)}))/${(SKY.el1 - SKY.el0).toFixed(3)},.004,.996));
-      vec3 c=textureLod(map,uv,0.).rgb; float s=max(dot(d,uSunDir),0.); c+=vec3(1.,.62,.28)*(pow(s,18.)*.20+pow(s,160.)*.35); c=mix(c*uTint,vec3(1.),uFlash); gl_FragColor=vec4(c,1.); }`,
+      vec3 c=textureLod(map,uv,0.).rgb; float s=max(dot(d,uSunDir),0.); c+=vec3(1.,.72,.42)*(pow(s,26.)*.10+pow(s,300.)*.5); c=mix(c*uTint,vec3(1.),uFlash); gl_FragColor=vec4(c,1.); }`,
   });
   const s = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 3), m);
   s.frustumCulled = false;
@@ -921,7 +955,9 @@ export function buildExterior(tex, layout) {
       side: THREE.DoubleSide,
       gloss: 0,
       noSpec: true,
-      fragAlbedo: 'n=normalize(vN);',
+      fragAlbedo: `if(vLayer>${(LAYERS.spray - 0.5).toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.030) discard; alb.rgb*=clamp(.085/m,1.,1.5); }
+        n=normalize(vN + (n-gNg)*.6); gNg=normalize(vN);
+        emis+=.30*pow(max(dot(normalize(vW-cameraPosition),uSunDir),0.),4.);`, // light through the leaves
       vertBody:
         'vE=0.; { float s=sin(uTime*1.1+position.x*.7+position.z*.9)*.5+sin(uTime*2.3+position.x*2.1+position.y*1.7)*.25; transformed+=vec3(.06,.025,.05)*s*smoothstep(.5,4.,position.y); }',
     });
@@ -937,6 +973,12 @@ export function buildExterior(tex, layout) {
   lap('meshes');
   yard.layers.enable(LAYER_CAST);
   leaves.layers.enable(LAYER_CAST);
+  leaves.userData.shadowMat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { mapArr: { value: tex } },
+    vertexShader: 'attribute float layer; varying vec2 u; flat varying float l; void main(){ u=uv; l=layer; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }',
+    fragmentShader: `uniform highp sampler2DArray mapArr; varying vec2 u; flat varying float l; void main(){ if(l>${(LAYERS.spray - 0.5).toFixed(1)}){ vec4 c=texture(mapArr,vec3(u,l)); if(max(c.r,c.g)<.03) discard; } gl_FragColor=vec4(1.); }`,
+  });
   yard.renderOrder = 5;
   leaves.renderOrder = 6;
   far.renderOrder = 8;
