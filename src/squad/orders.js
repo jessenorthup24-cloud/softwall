@@ -458,7 +458,7 @@ function clearance(P) {
           .copy(P.a)
           .lerp(P.b, 0.2 + i * 0.1)
           .setY(P.c.y + 0.43),
-        0.27,
+        0.21,
         1.6,
       )
     )
@@ -466,7 +466,7 @@ function clearance(P) {
   return true;
 }
 const passable = (P, blown) => {
-  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return blown || clearance(P);
+  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return blown || P.rough || clearance(P);
   if (open(P)) return true;
   if (P.kind !== 'wall') return false;
   const p = nav.path(P.a, P.b, { danger: 0, partial: false, barr: 40 });
@@ -521,24 +521,29 @@ function opener(T, B, o, dt) {
   B.watch = d.w1;
   B.lockAim = true;
   if ((d.hit = (d.hit ?? 0.35) - dt) > 0) return '';
-  d.hit = sledge ? 0.72 : 0.62;
+  d.hit = sledge ? 0.6 : 0.62;
   d.n = (d.n || 0) + 1;
   o.rig.play('melee', 0.5);
   let u = 0,
     h = 1.1;
   if (!P.o) {
-    // whatever still stands of a man-sized piece, waist first
-    const w = P.wall,
-      cu = (P.c.x - w.O[0]) * w.u[0] + (P.c.z - w.O[2]) * w.u[2],
-      c = Math.floor(cu / 0.25),
-      L = [];
-    for (const r of [4, 2, 5, 3, 1, 0])
-      for (const k of [0, 1, -1]) if (c + k >= 0 && c + k < w.cols && (w.mask[c + k] >> r) & 1) L.push([(c + k + 0.5) * 0.25 - cu, (r + 0.5) * 0.25]);
-    // then the ragged edges
-    if (!L.length) for (const h2 of [1.1, 0.5, 1.5, 0.2]) for (const k of [0.36, -0.36, 0.2, -0.2]) L.push([k, h2]);
-    const q = L[d.n % Math.min(L.length > 14 ? 16 : 3, L.length)];
-    u = q[0] * (P.r.x * w.u[0] + P.r.z * w.u[2]);
-    h = q[1];
+    // a man-sized piece, waist first; whatever is gone already is skipped
+    const from = b.set(0, 0, 0),
+      was = d.gi;
+    for (let i = 0; i < 18; i++) {
+      const q = (d.gi = ((d.gi ?? -1) + 1) % 18);
+      u = [0, -0.26, 0.26][q % 3];
+      h = [1.1, 0.75, 0.4, 1.45, 0.14, 1.68][(q / 3) | 0];
+      from
+        .copy(P.c)
+        .addScaledVector(P.r, u)
+        .addScaledVector(P.n, 0.8)
+        .setY(P.c.y + h);
+      if (G.world.raycast(from, a.copy(P.n).negate(), 1.05, { ignoreProps: true })) break;
+    }
+    // the same splinter again and again: that will do
+    d.dup = d.gi === was ? (d.dup || 0) + 1 : 0;
+    if (d.dup > 1) P.rough = true;
   }
   a.copy(P.c)
     .addScaledVector(P.r, u)
@@ -558,7 +563,7 @@ function opener(T, B, o, dt) {
       nav.touchOpening(P.o);
       return 'done';
     }
-  } else if (d.n > 22) return 'fail';
+  } else if (d.n > 34) return 'fail';
   return '';
 }
 // ---------------------------------------------------------------- the orders
@@ -1164,14 +1169,15 @@ const WORK = {
     }
   },
 };
+// how far the first man keeps from the edge: a wall will be blown, so more there
+export const clearOf = P => (!P.o && !open(P) ? Math.max(0.45, 1.9 - P.w / 2) : P.kind === 'hatch' ? 1.3 : 0.42);
 export const DEF = {
   stack: {
     stay: true,
     begin(T) {
       const P = (T.P = portal(T.ctx));
       if (!P) return 'No room to stack there';
-      const shut = !open(P);
-      if (!share(T, T.men, P, !P.o && shut ? Math.max(0.45, 1.9 - P.w / 2) : P.kind === 'hatch' ? 1.3 : 0.42)) return 'No room to stack there';
+      if (!share(T, T.men, P, clearOf(P))) return 'No room to stack there';
     },
     tick(T, dt, up) {
       if (!T.set && up.every(o => T.d(o).at)) {

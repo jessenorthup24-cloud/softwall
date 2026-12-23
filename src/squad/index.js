@@ -2,7 +2,7 @@
 import { G, standing } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { team } from '../ops/ai.js';
-import { V, hyp, outside, snap, roomName, open, boarded, steel } from './geo.js';
+import { V, hyp, outside, snap, roomName, open, boarded, steel, stackSpots } from './geo.js';
 import * as orders from './orders.js';
 import { context, forget } from './context.js';
 import { inLane } from './follow.js';
@@ -42,7 +42,11 @@ const WHY = {
     if (c.kind === 'hatch' && c.above) return 'Only from the floor above';
     return orders.portal(c) ? null : c.kind === 'wall' ? 'Too cluttered on one side' : 'No room to stand there';
   },
-  stack: (L, c) => WHY.way(c),
+  stack(L, c) {
+    const w = WHY.way(c),
+      P = w ? null : orders.portal(c);
+    return w || (P.fits ??= stackSpots(P, orders.clearOf(P)).flat().length > 0) ? w : 'No room to stack there';
+  },
   breach(L, c, sub) {
     const w = WHY.way(c);
     if (w) return w;
