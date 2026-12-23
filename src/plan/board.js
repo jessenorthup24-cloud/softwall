@@ -54,9 +54,10 @@ const K = () => S.k * S.zoom,
   PX = p => SX(bx(p.x)),
   PY = p => SY(bz(p.z)),
   toWorld = (x, y) => ({ x: clamp(UX(x), CORE.x0, CORE.x1), z: clamp(UY(y), CORE.z0, CORE.z1), l: S.level });
+const chief = () => !!G.brief?.open; // he stands at the top of the board while he reports
 function fit(keep) {
   const s = M.s,
-    r = (S.rect = { x0: M.sl + 142 * s, x1: M.w - M.sr - 104 * s, y0: 27 * s + M.st, y1: M.h - 58 * s - M.sb * 0.5 });
+    r = (S.rect = { x0: M.sl + 142 * s, x1: M.w - M.sr - 104 * s, y0: (chief() ? 76 : 27) * s + M.st, y1: M.h - 58 * s - M.sb * 0.5 });
   // leave room in the yard only on the side the magnets start from
   const p = S.you.pos,
     ns = Math.abs(p.z) >= Math.abs(p.x),
@@ -927,7 +928,7 @@ function picker(st) {
     bs = 1e9;
   for (const [x0, y0] of spots) {
     const cx = clamp(x0, r.x0 - 4 * s, r.x1 - w + 8 * s),
-      cy = clamp(y0, 27 * s, r.y1 - hgt + 4 * s),
+      cy = clamp(y0, (chief() ? 74 : 27) * s, r.y1 - hgt + 4 * s),
       hit = (a, b, q) => (a > cx - q && a < cx + w + q && b > cy - q && b < cy + hgt + q ? 1 : 0),
       sc = Math.abs(cx - x0) + Math.abs(cy - y0) + hit(X, Y, 16 * s) * 900 + (aim ? hit(ax, SY(aim[1]), 14 * s) * 500 : 0);
     if (sc < bs) {
@@ -1445,6 +1446,7 @@ export const board = {
     }
     ctl.gt.textContent = side === 'attack' ? 'Go' : 'Ready';
     ctl.go.disabled = false;
+    ctl.none.firstChild.textContent = side === 'attack' ? 'Skip, follow me' : 'Skip the plan';
     G.input.releaseAll?.();
     this.layout();
     tabs();
@@ -1468,6 +1470,11 @@ export const board = {
   // the game loop calls this while the board is open. Only what changed is painted.
   update() {
     if (!S) return;
+    if (S.chf !== chief() && !ptr.size) {
+      S.chf = chief();
+      this.layout();
+      if (S.pick) picker(S.pick);
+    }
     if (S.mw !== M.w + '|' + M.h + '|' + M.s + M.sideways + M.sl) this.layout();
     const D = S.draw;
     if (D?.hatch) {
