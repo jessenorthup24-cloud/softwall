@@ -217,6 +217,15 @@ export const ops = {
     flashM.frustumCulled = false;
     flashM.visible = false;
     G.scene.add(flashM);
+    this.extra = { blob, tool, magM, flashM }; // shared little meshes, also used by the replay
+  },
+  // third-person gun for someone without a drawn body (the player), so the replay can show it
+  fitGun(op, spec) {
+    loadGun(spec)
+      .then(g => {
+        if (g && op.root && this.list.includes(op)) attachGun(op, g);
+      })
+      .catch(x => console.warn('ops gun', x));
   },
   spawn({ team, pos, yaw = 0, name, spec, isPlayer = false, skill = 'veteran', index, look }) {
     const set = models.looks[team],

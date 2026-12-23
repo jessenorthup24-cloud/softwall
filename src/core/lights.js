@@ -3,6 +3,7 @@ import { U, MAX_DYN } from './materials.js';
 // Pool of short-lived point lights (muzzle flash, explosions, sparks). No scene lights exist; shader reads uniforms.
 const pool = [];
 export const lights = {
+  pool,
   // color [r,g,b] linear, can exceed 1. radius metres. ttl seconds. returns the light so persistent ones can be moved (ttl=Infinity)
   flash(pos, color = [6, 4, 2], radius = 6, ttl = 0.05, prio = 1) {
     const l = { x: pos.x, y: pos.y, z: pos.z, c: color, r: radius, ttl, age: 0, prio };

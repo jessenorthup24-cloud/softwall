@@ -1264,3 +1264,30 @@ function motes(dt) {
   }
   if (mt > 4) mt = 0;
 }
+// the replay (src/replay) swaps particles and decals out while it plays and puts them back afterwards
+fx.rec = {
+  P,
+  jets,
+  grow,
+  smokes,
+  fallen,
+  get decals() {
+    return darr;
+  },
+  get decalBuf() {
+    return dib;
+  },
+  dpart,
+  get() {
+    return { n, dn, di, veil, shockT };
+  },
+  set(s) {
+    if (s.n !== undefined) n = s.n;
+    if (s.dn !== undefined) dn = s.dn;
+    if (s.di !== undefined) di = s.di;
+    if (s.veil !== undefined) veil = s.veil;
+    if (s.shockT !== undefined) shockT = s.shockT;
+    lastN = 0;
+    ddirty = true;
+  },
+};

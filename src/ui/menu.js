@@ -115,7 +115,7 @@ export const menu = {
     else this.resume();
   },
   pause() {
-    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking) return;
+    if (G.match.phase === 'menu' || G.match.phase === 'over' || this.blocking || G.replay?.active) return;
     G.paused = true;
     this.show('pause');
     G.audio.duck?.(true);
@@ -136,6 +136,11 @@ export const menu = {
   },
   layout() {
     S[cur]?.layout?.();
+  },
+  // a replay was watched for ms: every running countdown waited
+  shift(ms) {
+    if (roundT) roundT += ms;
+    if (S.redeploy.t) S.redeploy.t += ms;
   },
   update() {
     S[cur]?.update?.();
@@ -166,8 +171,12 @@ export function buildMenu(r) {
   root.id = 'menu';
   loadLoadouts();
   G.on('roundEnd', e => {
-    menu.show('roundend', { back: true, e });
-    roundT = performance.now() + 2600;
+    const show = () => {
+      if (G.match.phase !== 'end') return;
+      menu.show('roundend', { back: true, e });
+      roundT = performance.now() + 2600;
+    };
+    if (!G.replay?.finale?.(e, show)) show(); // the deciding kill plays first
   });
   G.on('matchEnd', e => {
     roundT = 0;
@@ -432,6 +441,7 @@ S.redeploy = {
     $('h2', '', h).textContent = 'Next: ' + (side === 'attack' ? 'Attack' : 'Defend');
     $('span', 'sub', h).textContent = 'Round ' + (G.match.round + 1);
     this.c = $('span', 'cd', h);
+    watchBtn(p, h);
     this.t = performance.now() + 3400;
     const apply = () => {
       const c = G.match.cfg;
@@ -455,6 +465,14 @@ S.redeploy = {
     rePick = null;
   },
 };
+// "Watch replay" for the round just played
+function watchBtn(p, at, c = 'sm') {
+  const r = G.replay?.rounds?.at(-1);
+  if (!r || r.round !== G.match.round) return;
+  const b = btn(at, 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
+  void p;
+  return b;
+}
 // ------------------------------------------------------------------ round end (does not block the game)
 const WHY = {
   eliminated: ['Every defender down', 'Every attacker down'],
@@ -474,6 +492,7 @@ S.roundend = {
     $('b', 'us', s).textContent = G.match.score[0];
     $('i', '', s);
     $('b', 'th', s).textContent = G.match.score[1];
+    watchBtn(p, b, 'hot');
   },
 };
 // ------------------------------------------------------------------ match end
@@ -513,6 +532,16 @@ S.matchend = {
     const bd = $('div', 'sb on in', r);
     drawBoard(bd);
     bd.querySelector('.sbh').remove();
+    const rs = G.replay?.rounds || [];
+    if (rs.length) {
+      const w = $('div', 'wrs', r);
+      $('b', '', w).textContent = 'Watch replay';
+      for (const q of rs) {
+        const b = btn(w, 'Round ' + q.round, () => G.replay.watch(q), 'sm ' + (q.result?.winner === 'us' ? 'won' : 'lost'));
+        b.setAttribute('aria-label', 'Watch replay of round ' + q.round);
+      }
+      if (G.replay.dropped) $('span', '', w).textContent = 'Earlier rounds were cleared to save memory';
+    }
     const f = $('footer', 'mf', p);
     btn(
       f,
@@ -781,6 +810,7 @@ S.settings = {
         sw('Crosshair color', 'xhColor', XH);
         slide('Crosshair size', 'xhSize', 0.7, 1.6, 0.1);
         if (t) slide('Button opacity', 'opacity', 0.25, 1, 0.05, pct, '', () => input.place());
+        tog('Kill cam', 'killCam', 'How you died, seen by whoever did it. Tap to skip');
         tog('Show frame rate', 'showFps');
         if (document.documentElement.requestFullscreen) btn(row('Full screen'), 'Go full screen', goFullscreen, 'sm');
       }

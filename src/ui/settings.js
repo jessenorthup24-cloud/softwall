@@ -59,6 +59,7 @@ export const DEFAULTS = {
   blood: 'full',
   helmetCams: true,
   camSize: 1,
+  killCam: true,
 };
 export const ENEMY = { red: '#ff5140', yellow: '#ffd83a', magenta: '#ff5ad6', cyan: '#3fe6e0' },
   XH = { paper: '#f2ead9', green: '#7dff6a', cyan: '#5ff0ff', yellow: '#ffe24a', magenta: '#ff7ae0' };

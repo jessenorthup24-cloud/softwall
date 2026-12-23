@@ -90,6 +90,7 @@ export function createEngine(canvas) {
     for (const f of G.postRender) f(r); // extra views drawn over the frame (helmet cams)
   };
   G.step = dt => {
+    if (G.replay?.active) return G.replay.frame(dt); // whoever drives the loop, a replay freezes the match
     G.dt = dt;
     G.time += dt;
     G.frame++;
