@@ -56,7 +56,7 @@ vec3 litColor(vec3 alb, vec3 p, vec3 n, vec3 v, float gloss, float ao){
   vec3 ng = dot(gNg,gNg) > .5 ? gNg : n; vec3 amb = gridLight(p, ng);
   #ifdef BUMP
   // relief under lamps and windows: look where the light grows along the tilt
-  { vec3 a2 = gridLight(p + (n-ng)*1.3, ng); amb = max(amb*.25, amb + (a2-amb)*1.5); amb *= 1. + .55*(dot(n,v)-dot(ng,v)) + .30*(n.y-ng.y); }
+  if(dot(p-cameraPosition,p-cameraPosition) < 100.){ vec3 a2 = gridLight(p + (n-ng)*1.3, ng); amb = max(amb*.25, amb + (a2-amb)*1.5); amb *= 1. + .55*(dot(n,v)-dot(ng,v)) + .30*(n.y-ng.y); }
   #endif
   float hemi = .84 + .16*n.y; vec3 L = amb*hemi*ao;
   float nl = max(dot(n,uSunDir),0.), nv = max(dot(n,v),.02); vec3 sp = vec3(0.);
@@ -74,7 +74,7 @@ vec3 litColor(vec3 alb, vec3 p, vec3 n, vec3 v, float gloss, float ao){
   #endif
   } }
   #ifdef SPEC
-  { // what the surface mirrors: the light of the place it looks towards, brighter above than below
+  if(gloss > .16){ // what the surface mirrors: the light of the place it looks towards, brighter above than below
     vec3 rf = reflect(-v,n); vec3 e = gridLight(p + rf*mix(.35,1.6,gloss), ng); float up = smoothstep(-.5,.9,rf.y); e *= mix(.55,1.5,up);
     sp += e*fr*mix(.35,1.,gloss)*ao; }
   alb *= 1. - .85*gMetal;
@@ -102,9 +102,7 @@ vec3 relief(vec3 n, vec2 uv, vec4 f){ if(f.x < -.5) return n; vec3 q0=dFdx(vW), 
 #else
 vec3 relief(vec3 n, vec2 uv, vec4 f){ return n; }
 #endif
-float bh(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
-float bn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(bh(i),bh(i+vec3(1,0,0)),f.x),mix(bh(i+vec3(0,1,0)),bh(i+vec3(1,1,0)),f.x),f.y),mix(mix(bh(i+vec3(0,0,1)),bh(i+vec3(1,0,1)),f.x),mix(bh(i+vec3(0,1,1)),bh(i+vec3(1,1,1)),f.x),f.y),f.z); }
-vec3 broad(vec3 p){ float a = bn(p*.62+7.); return vec3(.88+.24*a, .885+.23*a, .90+.20*a); }
+vec3 broad(vec3 p){ float a = .5+.25*(sin(p.x*1.31+1.7*sin(p.z*.83+p.y*1.1))+sin(p.z*1.13+p.y*1.7+1.9*sin(p.x*.71+2.))); return vec3(.89+.22*a, .895+.21*a, .905+.19*a); }
 #endif
 `;
 const all = new Set();

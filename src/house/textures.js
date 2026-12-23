@@ -71,7 +71,7 @@ export function buildTextures() {
     N = tier === 'low' ? 256 : 512,
     data = new Uint8Array(N * N * 4 * n).fill(150);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
-  tex = arr(data, N, n, THREE.RGBAFormat, tier === 'low' ? 1 : tier === 'high' ? 8 : 4);
+  tex = arr(data, N, n, THREE.RGBAFormat, tier === 'low' ? 1 : tier === 'high' ? 8 : 2);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.feel = LAYER_NAMES.map(k => new THREE.Vector4(-1, ...(FEEL[k] || [0.12, 0, 1])));
   tex.bump = null;
@@ -116,7 +116,7 @@ async function load(data, N, tier) {
     const m = Math.max(...J.bump) + 1,
       M = tier === 'high' ? 512 : 256,
       nd = new Uint8Array(M * M * 2 * m).fill(128);
-    tex.bump = arr(nd, M, m, THREE.RGFormat, tier === 'high' ? 4 : 2);
+    tex.bump = arr(nd, M, m, THREE.RGFormat, tier === 'high' ? 4 : 1);
     J.bump.forEach((b, i) => (tex.feel[i].x = b));
     for (let s = 0; s * J.cols < m; s++)
       jobs.push(() =>
