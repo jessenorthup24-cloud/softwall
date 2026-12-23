@@ -1,4 +1,5 @@
 import { G, clamp } from '../core/ctx.js';
+import { kitText } from '../body/dress.js';
 import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
 import { icon, setIcon } from './icons.js';
 import { gyroPanel } from './gyropanel.js';
@@ -1117,17 +1118,6 @@ S.career = {
   },
 };
 // ------------------------------------------------------------------ operators
-const HEAD = {
-    highcut: 'High-cut helmet',
-    heavy: 'Heavy helmet',
-    cap: 'Ball cap',
-    hood: 'Hood',
-    gasmask: 'Gas mask',
-    faceshield: 'Face shield',
-    beanie: 'Beanie',
-    boonie: 'Boonie hat',
-  },
-  TORSO = { carrier: 'plate carrier', heavy: 'heavy plates', rig: 'chest rig', hoodie: 'hoodie', plaid: 'work shirt', coat: 'long coat' };
 S.operators = {
   side: 'attack',
   build(p, o) {
@@ -1156,7 +1146,7 @@ S.operators = {
       const L = lookOf(this.side);
       if (!L) return;
       nm.textContent = cap(L.name);
-      ds.textContent = (HEAD[L.head] || 'Bare head') + ', ' + (TORSO[L.torso] || 'light kit');
+      ds.textContent = kitText(this.side, L.id);
       stand.set(this.side, L.id, lo.list[lo[this.side]].primary);
     };
     const fill = () => {

@@ -203,9 +203,13 @@ class Body {
       this.clutch = null;
     } else {
       // muscles from exactly this pose, at once: what woke him is about to push
+      const t = this.c.target,
+        r = this.c.root;
+      this.fresh = true;
+      if (Math.hypot(t.wp[0] - r.x, t.wp[2] - r.z) > 0.6) return; // he has just been put somewhere else: the next tick knows the pose
       this.fresh = false;
-      this.h.place(this.c.target, this.c.root.vx, this.c.root.vz);
-      this.track(this.c.target, 1 / 60, true);
+      this.h.place(t, r.vx, r.vz);
+      this.track(t, 1 / 60, true);
     }
   }
   /** the tick of a light one, instead of pre */

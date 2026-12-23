@@ -222,7 +222,7 @@ export class Cast {
     const x = G.ops.extra;
     if (x) {
       x.blob.count = 0;
-      x.tool.visible = x.magM.visible = x.flashM.visible = false;
+      x.tool.visible = x.flashM.visible = false;
     }
   }
   frame(n, i) {

@@ -1,29 +1,68 @@
 // Who wears what. Attackers: dark grey-blue, helmets and packs. Defenders: tan, caps, beards and scarves. Told apart by colour, outline and rim light.
+// The operator chosen in the menu decides the kit, so the man there is the man in the house.
+import { LOOKS } from '../ops/looks.js';
 const HELM = ['core', 'enemy'],
-  CAP = ['core', 'player'];
-const rnd = s => {
-  s = Math.imul(s ^ 0x9e3779b9, 0x85ebca6b);
-  return () => {
-    s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
-    return ((s ^ (s >>> 14)) >>> 0) / 4294967296;
-  };
+  CAP = ['core', 'player'],
+  KNEES = ['-kneeL', '-kneeR', '-kstrap0L', '-kstrap0R', '-kstrap1L', '-kstrap1R'];
+// one line per operator, in the order of LOOKS: goggles or shades, small pack, large pack, scarf, aerial, strobe, knee pads, pouches
+const KIT = {
+  attack: ['gakn', 'gplnu', 'kas', 'gpnsu', 'plu', 'gpans'],
+  defend: ['csn', 'lkuc', 'cla', 'lnua', 'sc', 'slkn'],
 };
+const TINT = {
+  attack: [
+    [0.5, 0.6, 0.8],
+    [0.56, 0.59, 0.66],
+    [0.44, 0.58, 0.88],
+    [0.42, 0.5, 0.62],
+    [0.6, 0.64, 0.78],
+    [0.46, 0.6, 0.7],
+  ],
+  defend: [
+    [1.05, 0.97, 0.82],
+    [1.12, 0.88, 0.68],
+    [0.98, 0.98, 0.78],
+    [1.12, 1.03, 0.92],
+    [0.92, 0.9, 0.7],
+    [1.02, 0.86, 0.74],
+  ],
+};
+const index = (team, look) =>
+  Math.max(
+    0,
+    LOOKS[team].findIndex(l => l.id === look),
+  );
 export function dress(op) {
   const at = op.team === 'attack',
-    r = rnd(op.id * 131 + (at ? 7 : 3)),
+    n = index(op.team, op.look) % 6,
+    k = KIT[op.team][n],
+    has = c => k.includes(c),
     sets = [...(at ? HELM : CAP)];
-  if (r() < 0.6) sets.push('antenna');
-  if (at && r() < 0.6) sets.push('strobe');
-  if (r() < 0.35) sets.push('-util');
-  if (r() < 0.3) sets.push('-dump');
-  if (r() < 0.35) sets.push(...['-kneeL', '-kneeR', '-kstrap0L', '-kstrap0R', '-kstrap1L', '-kstrap1R']);
+  if (has('a')) sets.push('antenna');
+  if (at && has('s')) sets.push('strobe');
+  if (!has('u')) sets.push('-util');
+  if (!has('k')) sets.push('-dump');
+  if (!has('n')) sets.push(...KNEES);
   if (at) {
-    if (r() < 0.4) sets.push('-gogframe', '-goglens', '-gogstrap');
-    if (r() < 0.3) sets.push('-pack_s', '-handle');
+    if (!has('g')) sets.push('-gogframe', '-goglens', '-gogstrap');
+    if (!has('p')) sets.push('-pack_s', '-handle');
   } else {
-    if (r() < 0.45) sets.push('-pack_l', '-pack_l2');
-    if (r() < 0.45) sets.push('-scarf');
-    if (r() < 0.5) sets.push('-shades', '-shadef');
+    if (!has('l')) sets.push('-pack_l', '-pack_l2');
+    if (!has('c')) sets.push('-scarf');
+    if (!has('s')) sets.push('-shades', '-shadef');
   }
-  return { dark: at, sets, camo: at ? [0.5, 0.6, 0.8] : [1.05, 0.97, 0.82], rim: at ? [0.1, 0.24, 0.42] : [0.4, 0.2, 0.06] };
+  return { dark: at, sets, camo: TINT[op.team][n], rim: at ? [0.1, 0.24, 0.42] : [0.4, 0.2, 0.06] };
+}
+/** the same kit in words, for the operators screen */
+export function kitText(team, look) {
+  const at = team === 'attack',
+    k = KIT[team][index(team, look) % 6],
+    L = [at ? 'Helmet' : 'Cap and ear defenders'];
+  if (at && k.includes('g')) L.push('goggles');
+  if (!at && k.includes('s')) L.push('shades');
+  if (!at && k.includes('c')) L.push('scarf');
+  if (k.includes(at ? 'p' : 'l')) L.push('pack');
+  if (k.includes('n')) L.push('knee pads');
+  if (k.includes('a')) L.push('radio aerial');
+  return L.join(', ');
 }

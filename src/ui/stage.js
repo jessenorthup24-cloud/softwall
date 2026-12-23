@@ -103,25 +103,17 @@ function light(on, team) {
   }
 }
 export const stand = {
-  async set(team, look, spec) {
+  set(team, look, spec) {
     if (!scene) init();
     const k = team + look + spec?.family;
     if (k === key) return;
     key = k;
-    let gun = null;
-    try {
-      await G.arsenal.load?.(spec.family);
-      gun = await G.arsenal.buildGun(spec, { lod: 0 });
-    } catch {}
-    if (k !== key) return;
     if (fig) {
       turn.remove(fig);
-      fig.userData.gun?.userData.dispose?.();
+      fig.userData.dispose?.();
     }
     try {
-      fig = G.ops.buildPreview(team, look, { aim: 0 });
-      if (gun) fig.userData.setGun(gun);
-      fig.userData.gun = gun;
+      fig = G.ops.buildPreview(team, look, spec);
       fig.userData.team = team;
       turn.add(fig);
     } catch (e) {
@@ -166,7 +158,7 @@ export const stand = {
     key = '';
     if (fig) {
       turn.remove(fig);
-      fig.userData.gun?.userData.dispose?.();
+      fig.userData.dispose?.();
       fig = null;
     }
   },
