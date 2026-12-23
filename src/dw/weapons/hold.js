@@ -110,6 +110,7 @@ export class Hold {
     this.over = null; // what the hands do instead of holding the gun (src/tps/acts.js)
     this.sl = 0;
     this.slung = false; // gun on the back
+    this.tk = 0; // 0..1 how far a wall in front makes him pull it in (src/tps/hands.js)
   }
   // ── inventory ──
   equip(id, now = false, ammo = null) {
@@ -319,7 +320,7 @@ export class Hold {
       O = this.job(dt, down && st !== 'crawl'),
       busyR = this.slung ? 1 : B?.handsBusy ? B.handsBusy.R : 0,
       busyL = this.slung ? 1 : Math.max(O ? O.wl : 0, B?.handsBusy ? B.handsBusy.L : 0);
-    if (gripR < 0.25 || st === 'dead') {
+    if ((gripR < 0.25 && !this.ext) || st === 'dead') { // in Softwall a bad arm holds it badly, only the dead let go
       this.drop();
       return;
     }
@@ -497,6 +498,15 @@ export class Hold {
       qm(gq, gq, q0);
       qv(t1, gq, [1, 0, 0]);
       ax(q0, t1[0], t1[1], t1[2], (g.act === 'break' ? 0.28 : this.long ? -0.2 : -0.35) * k);
+      qm(gq, q0, gq);
+    }
+    if (this.tk > 0.01 && this.long) {
+      // no room for the barrel: pulled in under the shoulder first, then the muzzle goes down
+      const k = this.tk * (1 - stow);
+      qv(t0, gq, set3(t1, 0, 0, 1));
+      for (let i = 0; i < 3; i++) gp[i] -= t0[i] * 0.2 * k;
+      qv(t1, gq, set3(t1, 1, 0, 0));
+      ax(q0, t1[0], t1[1], t1[2], (this.td < 0 ? 0.85 : 1.25) * Math.sign(this.td || 1) * Math.max(0, (k - 0.35) / 0.65));
       qm(gq, q0, gq);
     }
     if (this.lw > 0.5 && !this.rl) {
@@ -846,7 +856,7 @@ export class Hold {
     const W = G.world,
       b = this.body,
       g = this.gun,
-      k = Math.min(1, this.c.body.grip.R * 1.2) * wr * (DOWN[this.c.state] ? 0.35 : 1),
+      k = Math.min(1, Math.max(this.c.body.grip.R, this.ext ? 0.45 : 0) * 1.2) * wr * (DOWN[this.c.state] ? 0.35 : 1),
       dx = this.dx_;
     const imp = (this.imp ||= [0, 0, 0]),
       ang = (this.ang ||= [0, 0, 0]),
@@ -1110,7 +1120,7 @@ export class Hold {
       k = clamp(1.6 - e / 0.16, 0, 1) * (0.55 + 0.45 * this.up);
     }
     this.sk = (this.sk || 0) + (k - (this.sk || 0)) * Math.min(1, dt * (k < (this.sk || 0) ? 25 : 8));
-    if (this.sk < 0.01 || !ok) return;
+    if (this.sk < 0.01 || !n) return; // knocked off balance it fades within a few frames, a hand must not jump
     k = this.sk;
     const ch = S.J.chest * 3;
     for (let i = 0; i < 3; i++) {

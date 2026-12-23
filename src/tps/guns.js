@@ -150,7 +150,8 @@ function define(spec, U) {
   m.sight = flip(va.copy(U.sight.pos).add(O));
   const M = model(U, O);
   m.parts = { ...e.parts };
-  for (const n in M.idx) m.parts[n] = M.pivot(n);
+  // hinges stay where Deadweight has them, whatever is carried in the hand turns about its own origin
+  for (const n in M.idx) if (!m.parts[n] || ['mag', 'cyl', 'crane'].includes(n)) m.parts[n] = M.pivot(n);
   if (M.idx.mag && act !== 'pump') {
     const b = box(U.boneIndex[M.idx.mag]);
     if (b) {
@@ -259,9 +260,19 @@ export class HeldGun {
     const b = this.U.bones[k],
       r = this.rest[n],
       a = Math.hypot(ax, ay, az);
-    b.position.set(r.x - x, r.y + y, r.z - z);
-    if (a > 1e-5) b.quaternion.setFromAxisAngle(va.set(-ax / a, ay / a, -az / a), a);
-    else b.quaternion.set(0, 0, 0, 1);
+    b.position.copy(r);
+    if (a > 1e-5) {
+      b.quaternion.setFromAxisAngle(va.set(-ax / a, ay / a, -az / a), a);
+      const h = n !== 'cyl' && n !== 'crane' && this.data.def.m.parts[n],
+        O = this.U.grip;
+      if (h && b.parent === this.root) {
+        va.set(-h[0] - O.x, h[1] - O.y, -h[2] - O.z); // the hinge, which is not where the part was put on
+        b.position.sub(va).applyQuaternion(b.quaternion).add(va);
+      }
+    } else b.quaternion.set(0, 0, 0, 1);
+    b.position.x -= x;
+    b.position.y += y;
+    b.position.z -= z;
     b.visible = s > 0.01;
     this.dirty = true;
   }

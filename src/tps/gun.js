@@ -76,6 +76,7 @@ export const gun = {
   get current() {
     return cur();
   },
+  specs: () => [slots.primary?.spec, slots.secondary?.spec],
   get def() {
     return cur()?.def || null;
   },
@@ -114,7 +115,6 @@ export const gun = {
     this.zoom = g.st.zoom;
     burst = 0;
     wantRl = 0;
-    if (!instant) G.audio.play('swap', { own: true, vol: 0.5 });
     G.emit('equip', { spec: g.spec, slot: k, own: true });
   },
   reload() {
@@ -132,6 +132,7 @@ export const gun = {
     const P = G.player;
     if (!cur() || P.safe || P.busy || acts.busy(P.op)) return;
     hold()?.stopReload();
+    readyT = Math.max(readyT, 1.2);
     acts.play(P.op, 'melee', 0.56, { ev: [[0.36, doMelee]] });
     cam3.kick(-0.012, 0.012);
     G.audio.play('swing', { own: true, vol: 0.7 });
@@ -232,6 +233,32 @@ export const gun = {
     });
   },
   /** a gun off the floor takes the place of the one in hand */
+  /** a gun lying within reach that he looks at */
+  near() {
+    const P = G.player;
+    if (!cur() || acts.busy(P.op)) return null;
+    P.forward(b);
+    let r = null,
+      best = 1.5;
+    for (const d of G.humans?.D.arsenal.dropped || []) {
+      if (!d.def?.spec || d.t < 0.6) continue;
+      a.set(d.pos[0], d.pos[1], d.pos[2]);
+      const l = Math.hypot(a.x - P.pos.x, a.z - P.pos.z);
+      if (l < best && Math.abs(a.y - P.pos.y) < 1.1 && a.sub(P.eye).normalize().dot(b) > 0.72) {
+        best = l;
+        r = d;
+      }
+    }
+    return r;
+  },
+  pick(d) {
+    if (!d?.def?.spec) return;
+    const n = d.ammo?.ammo;
+    d.remove();
+    hold()?.stopReload();
+    this.take(d.def.spec, Math.max(1, n ?? 1));
+    G.audio.play('draw', { own: true });
+  },
   async take(spec, ammo) {
     const k = this.slot,
       t = ++token,
@@ -240,6 +267,8 @@ export const gun = {
     g.ammo = Math.min(g.st.mag, ammo ?? g.st.mag);
     g.reserve = g.st.mag * 2;
     slots[k] = g;
+    const h = hold();
+    if (h?.gun && !h.slung) h.drop(); // his own goes down in its place
     this.slot = '';
     this.equip(k);
   },
@@ -291,7 +320,7 @@ export function playerFire(h) {
   if (close) a.copy(aim.dir);
   a.normalize();
   b.copy(aim.point).sub(mz).normalize();
-  const free = 0.09 + 0.03 * h.ads + 1.3 * a.angleTo(b),
+  const free = 0.09 + 0.03 * h.ads + 1.3 * a.angleTo(b) + h.tk * 1.2,
     off = Math.acos(clamp(b.x * bx + b.y * by + b.z * bz, -1, 1)),
     k = off > free ? Math.min(0.8, (off - free) / off) : 0;
   if (k > 0) a.add(c.set(bx, by, bz).sub(b).multiplyScalar(k)).normalize();
@@ -403,7 +432,19 @@ function step(me, dt) {
   me.ammo.mag = g.ammo;
   me.ammo.reserve = g.reserve;
   if (!h) return;
+  if (!P.alive) {
+    me.busy = me.ready = false;
+    me.ads = P.ads = 0;
+    prev = false;
+    return; // what fell from his hands stays on the floor
+  }
   h.ext = true;
+  if (h.over?.loop && !h.over.job && !P.busy) h.over.end = true; // the work is done, hands back to the gun
+  if (P.op.spec !== g.spec) {
+    // what others, the sounds and the recorder see in his hands
+    P.op.spec = g.spec;
+    P.op.stats = g.st;
+  }
   // ---- the right gun in the right hands
   if (h.gun?.id !== g.def.id && (!h.sw || h.sw.id !== g.def.id) && (!acts.busy(P.op) || fresh)) h.equip(g.def.id, fresh || !h.gun, g);
   if (h.gun && h.inv[h.gun.id] !== g && h.gun.id === g.def.id) {

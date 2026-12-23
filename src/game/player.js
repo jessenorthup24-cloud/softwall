@@ -366,6 +366,8 @@ export const player = {
     if (I.pressed('fire') || I.pressed('swap') || !standing(spect)) {
       if (standing(spect)) spectI++;
       spect = mates[spectI % mates.length];
+      this.viewYaw = spect.yaw;
+      this.viewPitch = -0.08;
     }
     this.spectating = spect;
     const [lx, ly] = this.readLook();

@@ -184,8 +184,19 @@ export const cam3 = {
       }
     }
     this.shown = pref;
-    want = Math.min(want + Math.abs(lean) * 0.2, Math.max(0.04, here)) * pref;
-    s = damp(s, want, Math.abs(want) < Math.abs(s) && want * s > 0 ? 24 : 7.5, dt);
+    // a door frame he is about to pass, or a wall that is about to swing in beside him, is felt a moment before
+    let soon = here;
+    for (const [q, m] of [
+      [0, 0.22],
+      [0.38, 0.08],
+      [-0.38, 0.08],
+    ]) {
+      o.copy(piv).addScaledVector(t2.set(vel.x, 0, vel.z), m);
+      const w = ray(o, t1.copy(r).multiplyScalar(pref).applyAxisAngle(UP, q), want + R);
+      if (w) soon = Math.min(soon, Math.max(0.12, w.dist - R));
+    }
+    want = Math.min(want + Math.abs(lean) * 0.2, Math.max(0.04, here), soon + 0.06) * pref;
+    s = damp(s, want, Math.abs(want) < Math.abs(s) && want * s > 0 ? 17 : 6.5, dt);
     // never let the easing stand inside a wall while it crosses over
     {
       const w = ray(piv, t1.copy(r).multiplyScalar(Math.sign(s) || 1), Math.abs(s) + R);
@@ -199,22 +210,45 @@ export const cam3 = {
     t1.copy(f).negate();
     const mid = ray(piv, t1, d + R);
     let hard = mid ? Math.max(0.12, mid.dist - R) / d : 1,
-      soft = hard;
+      soft = 1,
+      nh = 0;
     for (let i = 0; i < 4; i++) {
       o.copy(piv)
         .addScaledVector(r, (i < 2 ? 1 : -1) * R * 0.85)
         .addScaledVector(u, (i % 2 ? 1 : -1) * R * 0.7);
       const w = ray(o, t1, d + 0.05);
-      if (w) soft = Math.min(soft, Math.max(0.12, w.dist - 0.05) / d);
+      if (w) {
+        soft = Math.min(soft, Math.max(0.12, w.dist - 0.05) / d);
+        nh++;
+      }
     }
-    if (hard < hit) hit = damp(hit, hard, 45, dt);
+    // a stud, a shelf post, a lamp cord: nothing but the middle ray meets it, so the camera may stay behind it
+    if (nh < 2) hard = soft = nh ? Math.max(soft, 0.75) : 1;
+    else soft = Math.min(soft, hard);
+    // feelers to both sides: what is about to swing in behind him pulls the camera in early instead of all at once
+    let early = 1;
+    for (const q of [-0.42, 0.42]) {
+      const w = ray(piv, t2.copy(t1).applyAxisAngle(UP, q), d + R);
+      if (w) early = Math.min(early, lerp(1, Math.max(0.2, w.dist - R) / d, 0.5));
+    }
+    if (hard < hit) hit = damp(hit, hard, 30, dt);
     if (soft < hit) hit = damp(hit, soft, 16, dt);
-    else hit = damp(hit, soft, 4.5, dt);
-    if (hit * d > hard * d + 0.1) hit = hard + 0.1 / d; // half the margin is the most the easing may borrow
+    else hit = damp(hit, Math.min(soft, Math.max(early, hit > early ? early : 0)), early < hit ? 6 : 4, dt);
+    if (hit * d > hard * d + 0.1) hit = hard + 0.1 / d; // most of the margin is the most the easing may borrow
     const back = (this.dist = d * hit);
     o.copy(piv).addScaledVector(t1, back);
     const fl = ray(t2.copy(o).setY(o.y + 0.25), t2.clone().set(0, -1, 0), 0.25 + 0.14);
     if (fl) o.y += 0.39 - fl.dist;
+    // elbow room: whatever is still right beside the lens pushes it off
+    for (const [x, k] of [
+      [r, 1],
+      [r, -1],
+      [u, 1],
+      [u, -1],
+    ]) {
+      const w = ray(o, t2.copy(x).multiplyScalar(k), 0.11);
+      if (w) o.addScaledVector(x, -k * (0.11 - w.dist));
+    }
     // ---- life: breath, shake, recoil
     const T = trauma * trauma,
       n = (x, y) => Math.sin(t * x + y) * 0.6 + Math.sin(t * x * 1.73 + y * 2.1) * 0.4,
@@ -299,7 +333,7 @@ export const cam3 = {
   update(dt) {
     const P = G.player,
       op = P.op;
-    if (G.match.phase === 'menu' || !op || G.replay?.active || P.view === 'drone') return; // the drone and the replay place the camera themselves
+    if (G.match.phase === 'menu' || !op || G.replay?.active || G.plan?.open || P.view === 'drone') return; // the drone and the replay place the camera themselves
     if (P.alive) {
       deadY = 0;
       this.follow(dt, op, P.viewYaw, P.viewPitch);

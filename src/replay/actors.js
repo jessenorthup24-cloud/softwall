@@ -336,9 +336,16 @@ export class Cast {
     q2.set(d[e + 4], d[e + 5], d[e + 6], d[e + 7]);
     w.o.quaternion.copy(q.slerp(q2, k));
   }
-  shot(i, t, big) {
+  shot(i, t, big, quiet) {
     const a = this.a[i];
     if (!a) return;
+    const def = a.guns[a.gi]?.def;
+    if (G.tps && def) {
+      // the same flash and smoke as in the live match
+      const z = def.m.muzzle;
+      G.tps.fx.shot(p.set(z[0], z[1], z[2]).applyQuaternion(a.gunQ).add(a.gunP).clone(), new V(0, 0, 1).applyQuaternion(a.gunQ), { ...def.st, suppressed: !!quiet }, def);
+      return;
+    }
     a.flash = t;
     a.big = big;
     a.flashR = Math.random() * 6;
