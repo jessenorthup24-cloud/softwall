@@ -384,7 +384,9 @@ function planDefend(P) {
     const side = s[0] ? 0 : s[1] ? 1 : o.rooms[0] && !nav.roomById(o.rooms[0])?.outdoor ? 0 : 1;
     if (n === 1 && !(o.outside ? rnd() < 0.95 : rnd() < 0.55)) continue;
     if (n === 0 && !(o.outside && rnd() < 0.45)) continue;
-    tasks.push({ kind: 'barricade', o, pos: o.sides[side], at: o.center, pr: n ? (o.outside ? 7 : 4) : 2, dur: R(1.4, 1.9) });
+    const i = nav.cell(o.sides[side], 1.5);
+    if (i < 0 || hyp(nav.pos(i, b2), o.sides[side]) > 0.6 || Math.abs(b2.y - o.sides[side].y) > 0.5) continue; // over the stairwell: nobody can stand there
+    tasks.push({ kind: 'barricade', o, pos: o.sides[side], at: o.center, pr: n ? (o.outside ? 8.4 : 4) : 2, away: !n, dur: R(1.4, 1.9) });
   }
   P.tasks = tasks;
   const n = bots.length,
@@ -805,7 +807,7 @@ export class Brain {
       danger: o.danger ?? 1,
       barr: this.op.team === 'defend' ? (G.match.phase === 'prep' ? 70 : 16) : 7,
       vault: o.vault ?? (this.op.team === 'defend' ? 2.5 : 1),
-      yard: this.op.team === 'defend' ? 5 : 0,
+      yard: this.op.team === 'defend' ? (G.match.phase === 'prep' ? 60 : 5) : 0, // nobody cuts across the garden while the house is being closed
       drop: o.drop ?? 1.2,
       noVault: o.noVault,
     });
@@ -1307,14 +1309,15 @@ export class Brain {
     else add('hold', 0.5);
   }
   claim(P) {
-    if (!P.tasks || G.match.time < 3.5) return null;
+    if (!P.tasks || G.match.time < 4.5) return null;
     let best = null,
       bs = -1e9;
     for (const t of P.tasks) {
       if (t.done || t.by) continue;
       if (t.kind === 'reinforce' && (G.match.reinforceLeft?.defend ?? 9) <= 0) continue;
       const D = hyp(t.pos, this.op.pos) + Math.abs(t.pos.y - this.op.pos.y) * 3;
-      if (D / 4.5 + t.dur > G.match.time - 1) continue;
+      const back = t.away ? hyp(t.pos, a.set(...G.match.site.defend[0])) + Math.abs(t.pos.y - G.match.site.defend[0][1]) * 3 : 0;
+      if ((D + back) / 3.3 + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
       const s = t.pr * 0.8 - D * 0.55;
       if (s > bs) {
         bs = s;
@@ -1389,7 +1392,7 @@ export class Brain {
           });
         s.p = cv ? cv.pos : o.pos.clone();
         s.low = cv ? cv.low : rnd() < 0.4;
-        s.fly = (this.slot === 0 && this.squad?.id !== 0) || rnd() < 0.3;
+        s.fly = false; // no drones before the clock ends, for nobody
         s.go = G.time + R(0.4, 2.5);
         s.th = th;
       }

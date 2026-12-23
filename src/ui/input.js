@@ -20,16 +20,19 @@ export const BUTTONS = {
   leanL: { a: 'r', x: 130, y: 189, r: 20, ic: 'leanl', name: 'Lean left' },
   leanR: { a: 'r', x: 83, y: 210, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
   action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
-  drone: { a: 'l', x: 48, y: 236, r: 25, ic: 'drone', name: 'Drone' },
-  fireL: { a: 'l', x: 52, y: 184, r: 29, ic: 'bullet', name: 'Left fire', opt: 1, gun: 1 },
+  orders: { a: 'l', x: 58, y: 188, r: 31, ic: 'orders', name: 'Squad orders' },
+  go: { a: 'l', x: 198, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
+  drone: { a: 'l', x: 46, y: 248, r: 22, ic: 'drone', name: 'Drone' },
+  fireL: { a: 'l', x: 126, y: 210, r: 28, ic: 'bullet', name: 'Left fire', opt: 1, gun: 1 },
 };
 // thumb layouts. claw: index fingers rest on the top corners. left: everything mirrored.
 export const PRESETS = {
   thumbs: {},
   left: {},
   claw: {
-    fireL: { a: 'l', x: 58, y: 268 },
+    fireL: { a: 'l', x: 58, y: 246 },
     drone: { a: 'l', x: 132, y: 236 },
+    go: { a: 'l', x: 200, y: 176 },
     ads: { a: 'r', x: 62, y: 258, k: 1.12 },
     leanL: { a: 'r', x: 134, y: 200 },
     leanR: { a: 'r', x: 86, y: 200 },
@@ -42,7 +45,8 @@ const lefty = () => settings.layoutPreset === 'left',
 export const isSafe = () => !!G.player.safe && G.player.view !== 'drone';
 const STICK = { x: 128, y: 104, R: 50 },
   PRESS_TTL = 0.28;
-const KEYS = { KeyR: 'reload', Space: 'jump', KeyV: 'melee', KeyG: 'gadget', KeyX: 'gadgetNext', KeyT: 'drone', KeyM: 'map' };
+const KEYS = { KeyR: 'reload', Space: 'jump', KeyV: 'melee', KeyG: 'gadget', KeyX: 'gadgetNext', KeyT: 'drone', KeyM: 'map' },
+  ORDER_KEYS = { Digit3: 'follow', Digit4: 'hold', Digit5: 'stack', Digit6: 'breach', Digit7: 'clear', Digit8: 'move', Digit9: 'regroup' };
 const presses = {},
   ptr = new Map(),
   keys = new Set(),
@@ -63,7 +67,7 @@ let layer,
   hid = {};
 let wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
-const isPlay = () => !editing && !G.paused && !G.menu?.blocking && G.match.phase !== 'menu',
+const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
 
 export const input = {
@@ -78,6 +82,8 @@ export const input = {
   settings,
   locked: false,
   zones: [],
+  spot: id => geom[id], // where a button sits, layout px
+  feed: e => down(e), // a finger that landed on the open orders wheel
   pressed(n) {
     const t = presses[n];
     if (t === undefined) return false;
@@ -168,6 +174,7 @@ function releaseAll() {
   fireSrc = actSrc = fireLatch = actLatch = 0;
   stickPtr = null;
   autorun = false;
+  G.wheel?.close(true);
   if (adsMouse) {
     adsMouse = false;
     input.toggles.ads = false;
@@ -214,7 +221,7 @@ export function buildInput(root) {
       e._l = el('span', 'glbl', e);
     }
     if (id === 'alt') e._n = el('b', 'cnt', e, '');
-    if (id === 'jump' || id === 'drone') e._l = el('span', 'blbl', e);
+    if (id === 'jump' || id === 'drone' || id === 'orders' || id === 'go') e._l = el('span', 'blbl', e);
     if (id === 'action') {
       e.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29.5"/></svg>');
       e._c = e.querySelector('circle');
@@ -290,6 +297,7 @@ export function place() {
   }
   layer.style.setProperty('--op', settings.opacity);
   layer.classList.toggle('lefty', lefty());
+  layer.classList.toggle('lf', leftFire() && settings.layoutPreset !== 'claw');
   homeStick();
   zones();
 }
@@ -324,6 +332,8 @@ function visible(id) {
   const b = BUTTONS[id];
   if (editing) return !b.opt || leftFire();
   if (G.match.phase === 'end') return false;
+  if (id === 'orders') return !!G.wheel?.can?.();
+  if (id === 'go') return !!G.wheel?.waiters?.length && !G.wheel.open;
   if (b.ctx) return !!G.prompt && (G.player.alive || inDrone());
   if (id === 'drone') return inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && !G.player.downed && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
   if (inDrone()) return id === 'jump';
@@ -341,6 +351,24 @@ export const activeSlot = () => {
   return g.slots?.[typeof a === 'number' ? a : 0] || null;
 };
 export const gadgetIcon = id => ({ hard: 'reinforce', hammer: 'hammer', mine: 'trap', impact: 'frag', stun: 'flash' })[id] || id;
+function syncOrders() {
+  const w = G.wheel,
+    o = btnEl.orders,
+    k = (w.hint() || '') + '|' + w.wait;
+  if (o._k !== k) {
+    o._k = k;
+    o._l.innerHTML = '';
+    if (w.hint()) {
+      el('small', '', o._l, 'Double tap');
+      el('span', '', o._l).textContent = w.hint();
+    }
+    o.classList.toggle('armed', w.wait);
+  }
+  if (hid.go) {
+    const t = w.setText(w.waiters);
+    if (btnEl.go._k !== t) btnEl.go._k = btnEl.go._l.textContent = t;
+  }
+}
 function syncButtons() {
   if (!input.touch) return;
   const T = input.toggles;
@@ -352,6 +380,7 @@ function syncButtons() {
     }
   }
   cls('ads', T.ads);
+  if (hid.orders || hid.go) syncOrders();
   cls('crouch', T.crouch);
   cls('leanL', input.leanDir < 0);
   cls('leanR', input.leanDir > 0);
@@ -491,6 +520,10 @@ function down(e) {
     y = py(e);
   if (editing) return editDown(e, x, y);
   if (!isPlay()) return;
+  if (G.wheel?.open && hit(x, y) !== 'orders' && G.wheel.down(x, y)) {
+    ptr.set(e.pointerId, { type: e.pointerType, role: 'wheel', x, y });
+    return grabPtr(e);
+  }
   const id = hit(x, y),
     p = {
       type: e.pointerType,
@@ -506,9 +539,7 @@ function down(e) {
       my: 0,
     };
   ptr.set(e.pointerId, p);
-  try {
-    layer.setPointerCapture(e.pointerId);
-  } catch {}
+  grabPtr(e);
   if (p.role === 'stick') {
     autorun = false;
     stickPtr = p;
@@ -518,7 +549,31 @@ function down(e) {
     stick.style.transform = `translate(${p.cx}px,${p.cy}px)`;
     stick.className = 'stick on';
     stickMove(p, x, y);
+  } else if (id === 'orders') {
+    btnEl.orders.classList.add('dn');
+    ordersDown(p);
   } else if (id) btnDown(id);
+}
+const grabPtr = e => {
+  try {
+    layer.setPointerCapture(e.pointerId);
+  } catch {}
+};
+// Orders: slide and let go for one motion, a tap leaves the wheel open, a second tap right after gives the order written beside the button
+let ordT = 0;
+function ordersDown(p) {
+  const w = G.wheel,
+    t = performance.now(),
+    again = t - ordT < 330;
+  ordT = t;
+  if (w.open) {
+    w.close(again);
+    if (again) w.quick();
+    ordT = 0;
+    p.role = 'none';
+    return;
+  }
+  w.begin('hold') ? (p.role = 'orders') : (p.role = 'none');
 }
 function btnDown(id) {
   if (isSafe() && BUTTONS[id].gun) {
@@ -541,6 +596,9 @@ function btnDown(id) {
       actLatch = 2;
       input.press('action');
       buzz(8);
+      break;
+    case 'go':
+      G.wheel.go();
       break;
     case 'ads':
       T.ads = !T.ads;
@@ -582,6 +640,8 @@ function move(e) {
   p.y = y;
   p.far = Math.max(p.far, Math.hypot(x - p.sx, y - p.sy));
   if (p.role === 'stick') return stickMove(p, x, y);
+  if (p.role === 'orders') return G.wheel.drag(x - p.sx, y - p.sy);
+  if (p.role === 'wheel') return G.wheel.slide(x, y);
   if (wheel?.on && p.btn === 'gadget') return wheelMove(x, y);
   if (p.role === 'btn' && BUTTONS[p.btn].a === 'l' && p.btn !== 'fireL') return;
   if (p.role === 'btn' && !BUTTONS[p.btn].big && p.far < 7 * M.s) return; // small dead zone so a tap never nudges the view
@@ -637,6 +697,9 @@ function end(p, cancelled) {
     if (!cancelled) tapped(p);
     return;
   }
+  if (p.btn === 'orders') btnEl.orders.classList.remove('dn');
+  if (p.role === 'wheel') cancelled ? G.wheel.close() : G.wheel.up(p.x, p.y);
+  if (p.role === 'orders') cancelled ? G.wheel.close() : G.wheel.release();
   if (p.role !== 'btn') return;
   const id = p.btn;
   btnEl[id].classList.remove('dn');
@@ -735,6 +798,9 @@ function editLayout(onSelect) {
     }
     btnEl.action._l.textContent = 'ACTION';
     btnEl.action._t = null;
+    btnEl.go._l.textContent = 'Go';
+    btnEl.go._k = btnEl.orders._k = null;
+    btnEl.orders._l.textContent = 'Orders';
   }
   place();
 }
@@ -824,6 +890,7 @@ function desktop() {
   addEventListener('mousemove', e => {
     mx = e.clientX;
     if (input.touch || !isPlay() || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    if (G.wheel?.mode === 'mouse') return G.wheel.nudge(e.movementX, e.movementY);
     const k = 0.0021 * settings.mouseSens * adsK();
     input.look.x -= e.movementX * k;
     input.look.y -= e.movementY * k * (settings.invert ? -1 : 1);
@@ -832,6 +899,10 @@ function desktop() {
     if (input.touch || !isPlay() || !(e.target === layer || e.target === G.renderer?.domElement || input.locked)) return;
     if (!input.locked && !noLock) {
       requestLock();
+      return;
+    }
+    if (G.wheel?.open && (e.button === 0 || e.button === 2)) {
+      e.button ? G.wheel.close() : G.wheel.done();
       return;
     }
     if (isSafe() && (e.button === 0 || e.button === 2)) {
@@ -848,13 +919,14 @@ function desktop() {
         input.toggles.ads = true;
       } else input.toggles.ads = !input.toggles.ads;
     } else if (e.button === 1) {
-      G.hud.ping?.(M.w / 2, M.h / 2);
+      if (!G.wheel?.begin('mouse')) G.hud.ping?.(M.w / 2, M.h / 2);
       e.preventDefault();
     }
   });
   addEventListener('mouseup', e => {
     if (input.touch) return;
     if (e.button === 0) fireSrc = 0;
+    if (e.button === 1 && G.wheel?.mode === 'mouse') G.wheel.done();
     if (e.button === 2 && adsMouse) {
       adsMouse = false;
       input.toggles.ads = false;
@@ -863,9 +935,10 @@ function desktop() {
   let wheelT = 0;
   addEventListener(
     'wheel',
-    () => {
-      if (!isPlay() || clock - wheelT < 0.18) return;
+    e => {
+      if (!isPlay() || clock - wheelT < (G.wheel?.open ? 0.05 : 0.18)) return;
       wheelT = clock;
+      if (G.wheel?.open) return G.wheel.cycle(e.deltaY < 0 ? -1 : 1);
       input.press('swap');
     },
     { passive: true },
@@ -873,6 +946,7 @@ function desktop() {
   addEventListener('keydown', e => {
     if (/TEXTAREA|SELECT/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type === 'text')) return;
     if (e.code === 'Escape') {
+      if (G.wheel?.open) return G.wheel.close();
       if (!e.repeat) G.menu?.escape?.();
       return;
     }
@@ -886,7 +960,21 @@ function desktop() {
     if (e.repeat) return;
     keys.add(e.code);
     const T = input.toggles;
+    if (G.wheel?.open && /^Digit[1-9]$/.test(e.code)) return G.wheel.number(+e.code[5] - 1);
+    if (ORDER_KEYS[e.code]) return void G.wheel?.quick(ORDER_KEYS[e.code]);
     switch (e.code) {
+      case 'KeyY':
+        G.wheel?.begin('mouse');
+        break;
+      case 'KeyU':
+        G.wheel?.can() && G.wheel.cycle();
+        break;
+      case 'KeyO':
+        G.wheel?.can() && G.wheel.toggleWait();
+        break;
+      case 'KeyN':
+        G.wheel?.go();
+        break;
       case 'KeyC':
       case 'ControlLeft':
         T.crouch = !T.crouch;
@@ -942,6 +1030,7 @@ function desktop() {
   addEventListener('keyup', e => {
     keys.delete(e.code);
     if (e.code === 'KeyF') actSrc = 0;
+    if (e.code === 'KeyY' && G.wheel?.mode === 'mouse') G.wheel.done();
     if (e.code === 'Tab') G.hud.scoreboard?.(false);
   });
 }
@@ -1002,6 +1091,28 @@ function pad(dt) {
     f = B(7),
     a = B(6),
     sb = B(8);
+  // right bumper: hold for the orders wheel, a short press is the other gadget
+  const rb = B(5),
+    W = G.wheel;
+  if (rb !== padS.rb) {
+    padS.rb = rb;
+    if (rb) {
+      padS.rbT = performance.now();
+      W?.begin('pad');
+    } else if (performance.now() - padS.rbT < 200 && !(W?.held > padS.rbT)) {
+      W?.close(true);
+      input.press('gadgetNext');
+    } else W?.done();
+  }
+  if (W?.mode === 'pad') {
+    W.stick(rx, ry);
+    if (E(14)) W.cycle(-1);
+    if (E(15)) W.cycle(1);
+    if (E(0)) W.toggleWait();
+    if (E(12)) W.special();
+    if (E(1)) W.close();
+    return;
+  }
   input.look.x -= rx * k;
   input.look.y -= ry * k * 0.75 * (settings.invert ? -1 : 1);
   if (f && !padS.fire) {
@@ -1019,7 +1130,7 @@ function pad(dt) {
   padS.action = B(2) && !!G.prompt;
   if (E(3)) input.press('swap');
   if (E(4)) input.press('gadget');
-  if (E(5)) input.press('gadgetNext');
+  if (E(13)) W?.go();
   if (E(11)) input.press('melee');
   if (E(10)) padS.sprint = true;
   if (padS.my < 0.5) padS.sprint = false;
@@ -1068,7 +1179,7 @@ G.on('explosion', e => {
 });
 export const keyHint = n =>
   input.device === 'pad'
-    ? { action: 'X', gadget: 'LB', swap: 'Y', reload: 'X', drone: 'UP', pause: 'START' }[n]
+    ? { action: 'X', gadget: 'LB', gadgetNext: 'RB', swap: 'Y', reload: 'X', drone: 'UP', pause: 'START', orders: 'RB', go: 'DOWN', orderWait: 'A' }[n]
     : {
         action: 'F',
         gadget: 'G',
@@ -1084,11 +1195,15 @@ export const keyHint = n =>
         lean: 'Q/E',
         ping: 'Z',
         alt: 'H',
+        orders: 'Y',
+        orderWho: 'U',
+        orderWait: 'O',
+        go: 'N',
       }[n];
 export async function goFullscreen() {
   try {
     const d = document.documentElement;
-    if (!document.fullscreenElement) await (d.requestFullscreen?.({ navigationUI: 'hide' }) ?? d.webkitRequestFullscreen?.());
+    if (!document.fullscreenElement && !G.pwa?.isApp?.()) await (d.requestFullscreen?.({ navigationUI: 'hide' }) ?? d.webkitRequestFullscreen?.());
   } catch {}
   try {
     await screen.orientation?.lock?.('landscape');

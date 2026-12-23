@@ -70,6 +70,11 @@ export const cams = {
       input.place?.();
     }
     if (!v) return;
+    if (hold && performance.now() - hold.at > 380) {
+      const t = hold.t;
+      hold = null;
+      if (t.op) enlarge(t);
+    }
     layout();
     for (let i = 0; i < N; i++) sync(tiles[i], mates[i] || null, dt);
   },
@@ -94,6 +99,12 @@ const colorOf = (o, i) => {
   const c = G.squad?.colorOf?.(o) || o?.orders?.color; // his squad colour
   return typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c || COLORS[i];
 };
+let hold = null; // finger resting on a tile
+function enlarge(t) {
+  open = open >= 0 ? -1 : t.i;
+  layoutKey = '';
+  G.audio.play?.('static', { vol: 0.35 });
+}
 function build() {
   const css = document.createElement('link');
   css.rel = 'stylesheet';
@@ -106,16 +117,25 @@ function build() {
     const d = (t.el = el('div', 'hc', box));
     t.name = el('b', '', d);
     t.tag = el('em', '', d);
+    t.doing = el('s', '', d);
     t.bar = el('i', '', el('u', '', d));
     d.addEventListener('pointerdown', ev => {
       ev.preventDefault();
       ev.stopPropagation();
       if (!t.op) return;
-      open = open === t.i ? -1 : t.i;
-      layoutKey = '';
-      G.audio.play?.('static', { vol: 0.35 });
+      if (open >= 0 || !G.wheel?.can?.()) return enlarge(t);
+      hold = { t, id: ev.pointerId, at: performance.now() };
     });
   }
+  // tap: the next order is for him (again: for everyone). Hold: a closer look, a tap puts it back
+  const lift = ev => {
+    if (!hold || ev.pointerId !== hold.id) return;
+    const o = hold.t.op;
+    hold = null;
+    if (ev.type === 'pointerup' && o) G.wheel.pick(G.squad.sel === o.id ? 'all' : o.id);
+  };
+  addEventListener('pointerup', lift);
+  addEventListener('pointercancel', lift);
   G.on('settings', () => (layoutKey = ''));
   G.on('shot', s => {
     if (!on || s.own) return;
@@ -200,6 +220,11 @@ function sync(t, o, dt) {
     t._s = st;
   }
   txt(t.tag, st === 'dead' ? 'Signal lost' : st === 'down' ? 'Down' : '');
+  const S = G.squad,
+    sel = S?.sel;
+  txt(t.doing, S?.statusOf?.(o) || '');
+  const pick = !!sel && sel !== 'all' && G.wheel?.can?.() && (sel === o.id || sel === (t.i < 2 ? 'red' : 'blue'));
+  if (t._p !== pick) t.el.classList.toggle('pick', (t._p = pick));
   const hp = Math.round(clamp(o.alive ? o.hp / (o.maxHp || 100) : 0, 0, 1) * 50) / 50;
   if (t._hp !== hp) {
     t._hp = hp;

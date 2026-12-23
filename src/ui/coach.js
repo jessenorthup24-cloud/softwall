@@ -7,6 +7,10 @@ const T = () => input.touch,
   A = () => (settings.layoutPreset === 'left' ? 'Right' : 'Left'),
   B = () => (settings.layoutPreset === 'left' ? 'left' : 'right'),
   k = n => keyHint(n) || '';
+// the orders wheel and the Go: input.js names the keys
+export const ordersKey = () => keyHint('orders') || keyHint('wheel') || 'V',
+  goKey = () => keyHint('go') || 'N';
+const mates = () => G.wheel && G.squad?.mates?.().some(o => o.alive);
 let root,
   card,
   cur = null,
@@ -14,7 +18,8 @@ let root,
   moved = 0,
   looked = 0,
   yaw0 = 0,
-  hold = 0;
+  hold = 0,
+  given = {}; // orders given since the tips started
 const got = new Set(store.get('coach', []));
 const STEPS = [
   {
@@ -33,6 +38,13 @@ const STEPS = [
     done: () => t > 7,
   },
   {
+    id: 'fort',
+    ic: 'reinforce',
+    when: () => live() && G.match.side === 'defend' && G.match.phase === 'prep',
+    text: () => (T() ? 'Face a wall or doorway and hold the orange button.' : `Face a wall or doorway and hold ${k('action')}.`),
+    done: () => G.prompt?.progress > 0.5,
+  },
+  {
     id: 'move',
     ic: 'move',
     when: () => live() && !G.player.safe,
@@ -47,18 +59,25 @@ const STEPS = [
     done: () => looked > 2.5 && t > 1.5,
   },
   {
-    id: 'go',
-    ic: 'chev',
-    when: () => live() && G.squad?.waiting().length > 0,
-    text: () => (T() ? 'Your people are set and waiting. Tap Go when you are ready.' : 'Your people are set and waiting. Press N when you are ready.'),
-    done: () => !G.squad.waiting().length,
+    id: 'orders',
+    ic: 'hand',
+    when: () => live() && !G.player.safe && got.has('move') && mates(),
+    text: () => (T() ? 'Your squad follows you. Open Orders to tell them what to do.' : `Your squad follows you. Hold ${ordersKey()} to give an order.`),
+    done: () => given.any || G.wheel?.open,
   },
   {
-    id: 'fort',
-    ic: 'reinforce',
-    when: () => live() && G.match.side === 'defend' && G.match.phase === 'prep',
-    text: () => (T() ? 'Face a wall or doorway and hold the orange button.' : `Face a wall or doorway and hold ${k('action')}.`),
-    done: () => G.prompt?.progress > 0.5,
+    id: 'stack',
+    ic: 'helmet',
+    when: () => live() && G.match.phase === 'action' && got.has('orders') && mates(),
+    text: () => (T() ? 'Look at a door, open Orders, pick Stack up.' : `Look at a door, hold ${ordersKey()}, pick Stack up.`),
+    done: () => given.stack,
+  },
+  {
+    id: 'go',
+    ic: 'chev',
+    when: () => live() && G.squad?.waiting?.().length > 0,
+    text: () => (T() ? 'Your squad is set and waiting. Tap Go when you are ready.' : `Your squad is set and waiting. Press ${goKey()} when you are ready.`),
+    done: () => !G.squad.waiting().length,
   },
   {
     id: 'breach',
@@ -81,6 +100,9 @@ const STEPS = [
 const live = () => G.player.alive && !G.player.downed && G.player.view !== 'drone';
 export const coach = {
   build(H) {
+    G.on('squadOrder', e => {
+      if (e?.ok !== false) given.any = given[e.id] = true;
+    });
     root = el('div', 'coach', H);
     card = { i: root.appendChild(icon('move', 22)), t: el('span', '', root), s: el('button', '', root, 'Skip tips') };
     card.s.addEventListener('pointerdown', e => {
@@ -91,6 +113,7 @@ export const coach = {
   },
   onPhase(e) {
     this.clear();
+    if (e.phase === 'action') hold = 3.4; // the start banner has that spot first
     if (e.phase === 'menu' && got.size >= STEPS.length) setSetting('coach', false);
   },
   clear() {

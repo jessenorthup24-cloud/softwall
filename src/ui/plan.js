@@ -12,7 +12,8 @@ const img = n => {
   }
   return imgs[n];
 };
-export function drawPlan(cv, { side, level, spawn, site }) {
+// mini: the chief's little plan. No room for choices, labels only in the target rooms, orange marks on the ways in
+export function drawPlan(cv, { side, level, spawn, site, mini }) {
   const L = G.world.layout,
     W = cv.clientWidth,
     H = cv.clientHeight,
@@ -55,14 +56,16 @@ export function drawPlan(cv, { side, level, spawn, site }) {
   x1 += pad * 1.35;
   z0 -= pad;
   z1 += pad;
-  const RW = W - 78 * s0;
+  const RW = mini ? W : W - 78 * s0;
   const k = Math.min(RW / (x1 - x0), H / (z1 - z0)),
-    ox = (RW - (x1 - x0) * k) / 2 + 6 * s0 - x0 * k,
+    ox = (RW - (x1 - x0) * k) / 2 + (mini ? 0 : 6 * s0) - x0 * k,
     oz = (H - (z1 - z0) * k) / 2 - z0 * k,
     X = x => x * k + ox,
     Z = z => z * k + oz;
-  map = { side };
-  tags = [];
+  if (!mini) {
+    map = { side };
+    tags = [];
+  }
   for (let x = Math.ceil(-ox / k); x * k + ox < W; x++) {
     g.beginPath();
     g.moveTo(X(x), 0);
@@ -83,7 +86,12 @@ export function drawPlan(cv, { side, level, spawn, site }) {
   for (const r of L.rooms || []) {
     if (r.level !== lv.id) continue;
     const inS = ss.find(q => q.rooms?.includes(r.id));
-    if (side === 'defend' && inS) {
+    if (mini) {
+      if (inS && inS === sel) {
+        g.fillStyle = '#ff7a14';
+        g.fillRect(X(r.min[0]), Z(r.min[2]), (r.max[0] - r.min[0]) * k, (r.max[2] - r.min[2]) * k);
+      }
+    } else if (side === 'defend' && inS) {
       g.fillStyle = sel === inS ? '#ff7a14' : 'rgba(255,122,20,.2)';
       g.fillRect(X(r.min[0]), Z(r.min[2]), (r.max[0] - r.min[0]) * k, (r.max[2] - r.min[2]) * k);
       tags.push({
@@ -114,7 +122,7 @@ export function drawPlan(cv, { side, level, spawn, site }) {
       g.lineTo(X(a[0] + u[0] * e), Z(a[1] + u[1] * e));
       g.stroke();
     };
-    const w = (p.type === 'exterior' || p.type === 'concrete' ? 3.4 : 1.8) * s0;
+    const w = (p.type === 'exterior' || p.type === 'concrete' ? 3.4 : 1.8) * s0 * (mini ? 0.62 : 1);
     for (const [s, e, kd] of gaps) {
       seg(c, s, w, ink);
       if (kd === 'window') seg(s, e, 1.2 * s0, '#4a86b5');
@@ -125,6 +133,7 @@ export function drawPlan(cv, { side, level, spawn, site }) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = `700 ${Math.max(10.5, 10 * s0)}px SWText,sans-serif`;
+  if (mini) return ways(g, L, lv, sel, X, Z, side, sp[spawn], W, H, s0);
   for (const r of L.rooms || []) {
     if (r.level !== lv.id) continue;
     const w = (r.max[0] - r.min[0]) * k,
@@ -178,6 +187,47 @@ export function drawPlan(cv, { side, level, spawn, site }) {
       g.restore();
       tags.push({ v: i, x, y, rx: 26 * s0, ry: 26 * s0 });
     });
+}
+// arrows on every door and window that leads into the target rooms from elsewhere, and where the squad waits
+function ways(g, L, lv, sel, X, Z, side, from, W, H, s0) {
+  const S = (L.rooms || []).filter(r => sel?.rooms.includes(r.id)),
+    inn = (x, z) => S.some(r => x > r.min[0] && x < r.max[0] && z > r.min[2] && z < r.max[2]),
+    tri = (x, y, a, q, col) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(a);
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(q, 0);
+      g.lineTo(-q * 0.7, -q * 0.85);
+      g.lineTo(-q * 0.7, q * 0.85);
+      g.fill();
+      g.restore();
+    };
+  for (const p of L.panels) {
+    if (p.kind !== 'wall' || Math.abs(p.origin[1] - lv.y) > 0.9) continue;
+    for (const o of p.openings || []) {
+      const c = o.x + o.w / 2,
+        x = p.origin[0] + p.u[0] * c,
+        z = p.origin[2] + p.u[2] * c,
+        nx = -p.u[2],
+        nz = p.u[0],
+        a = inn(x + nx * 0.5, z + nz * 0.5),
+        b = inn(x - nx * 0.5, z - nz * 0.5);
+      if (a === b) continue;
+      const d = a ? 1 : -1;
+      tri(X(x) - nx * d * 4.4 * s0, Z(z) - nz * d * 4.4 * s0, Math.atan2(nz * d, nx * d), 4.2 * s0, o.kind === 'window' ? '#4a86b5' : '#b23a08');
+    }
+  }
+  if (side === 'attack' && from) {
+    const x = Math.max(7 * s0, Math.min(W - 7 * s0, X(from.pos[0]))),
+      y = Math.max(7 * s0, Math.min(H - 7 * s0, Z(from.pos[2])));
+    g.fillStyle = '#15130f';
+    g.beginPath();
+    g.arc(x, y, 5.6 * s0, 0, 7);
+    g.fill();
+    tri(x, y, Math.atan2(Z(0) - y, X(0) - x), 3.4 * s0, '#ff7a14');
+  }
 }
 export function planHit(cv, e, side) {
   let x, y;

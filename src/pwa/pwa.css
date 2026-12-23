@@ -1,0 +1,11 @@
+/* install and update, on the title screen */
+.pwn{position:absolute;right:calc(1.6rem + var(--sr));top:calc(6.4rem + var(--st));display:flex;flex-direction:column;align-items:flex-end;gap:.7rem}
+.pwn .off{display:flex;align-items:center;gap:.8rem;font-size:var(--t1);font-weight:700;background:rgba(20,17,13,.6);padding:.4rem 1rem}
+.pwn .off u{width:8rem;height:.6rem;background:rgba(242,234,217,.2);text-decoration:none}
+.pwn .off u i{display:block;height:100%;background:var(--or);transform-origin:0 50%}
+.pwn .off.ok{border-left:.3rem solid var(--good)}
+.pwi{position:absolute;inset:0;display:grid;place-items:center;background:rgba(20,17,13,.82);z-index:3}
+.pwi>div{width:min(44rem,88%);background:var(--paper);color:var(--ink);padding:1.8rem 2.2rem 2rem;clip-path:var(--torn)}
+.pwi b{font:400 2.4rem/1.1 SWDisplay,Impact;display:block;margin-bottom:1rem}
+#ui .pwi li{font-size:var(--t3);font-weight:600;line-height:1.35;margin-bottom:.5rem;display:flex;gap:1rem}.pwi li s{text-decoration:none;font-weight:800;color:#c4500a}
+#ui .pwi .btn{margin-top:1rem;background:var(--ink);color:var(--paper)}

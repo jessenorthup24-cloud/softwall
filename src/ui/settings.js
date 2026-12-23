@@ -60,6 +60,8 @@ export const DEFAULTS = {
   helmetCams: true,
   camSize: 1,
   killCam: true,
+  chiefVoice: false,
+  orderSlow: !!globalThis.matchMedia?.('(pointer:coarse)').matches, // time slows a little while the orders wheel is open
 };
 export const ENEMY = { red: '#ff5140', yellow: '#ffd83a', magenta: '#ff5ad6', cyan: '#3fe6e0' },
   XH = { paper: '#f2ead9', green: '#7dff6a', cyan: '#5ff0ff', yellow: '#ffe24a', magenta: '#ff7ae0' };
@@ -84,6 +86,7 @@ export function measure(root) {
   M.h = M.sideways ? iw : ih;
   const touch = G.input?.touch !== false;
   M.s = clamp(Math.min(M.w / 844, M.h / 390), 0.78, touch ? 1.45 : 1.3);
+  M.s0 = M.s;
   if (G.match && G.match.phase !== 'menu' && !G.menu?.blocking) M.s *= settings.hudScale;
   S.fontSize = 10 * M.s + 'px';
   document.documentElement.classList.toggle('sideways', M.sideways);
