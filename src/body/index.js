@@ -341,7 +341,18 @@ export const humans = {
       house.tick(H);
       D.world.dyn.length;
     }
-    for (const c of D.chars) follow(c, dt);
+    for (const c of D.chars) {
+      const k = c.anim.loco?.contact || c.anim.contact;
+      if (k) {
+        const l = k.L > 0.5,
+          r = k.R > 0.5;
+        c.step = (l && !c.stL) || (r && !c.stR) || (c.step && D.time - c.stepT < 0.1);
+        if ((l && !c.stL) || (r && !c.stR)) c.stepT = D.time;
+        c.stL = l;
+        c.stR = r;
+      }
+      follow(c, dt);
+    }
     const t1 = performance.now();
     this.draw(acc / H, dt);
     const T = this.timing,

@@ -386,7 +386,9 @@ export const ops = {
     if (op.grounded && sp > (low ? 0.25 : 0.5)) {
       op.stride += sp * dt;
       const L = sp > 4 ? 1.3 : op.crouch > 0.5 ? 0.8 : 0.95;
-      if (op.stride > L) {
+      // heard when the boot comes down, not when a distance is full
+      if (op.stride > L * 1.4 || (op.stride > L * 0.45 && op.human?.step)) {
+        if (op.human) op.human.step = false;
         op.stride = 0;
         G.emit('footstep', {
           op,
