@@ -1334,7 +1334,7 @@ class Body {
     h.goals(p);
     this.move(h.o[0] - c.target.wp[0], h.o[2] - c.target.wp[2]);
     // ── outcome: a stumble is over within a second and a half, one way or the other ──
-    if (this.t > 1.5) {
+    if (this.t > (this.player && !this.pinned ? 0.55 : 1.5)) {
       if (b.tilt < 0.7 && b.hipTilt < 0.6 && h.o[1] > Y0 + 0.74 && out < 0.3) this.recovered();
       else this.fall();
       return;
@@ -1649,6 +1649,7 @@ class Body {
   // ───────────────────────── FALLING: protect yourself ─────────────────────────
   fall() {
     if (this.st === 'falling') return;
+    if (this.player && !this.pinned && !this.dying) return this.stagger(); // whoever holds the controls keeps his feet
     const { h } = this;
     this.soft.fill(0);
     h.damp.fill(1);
@@ -1673,6 +1674,22 @@ class Body {
     this.collapse = 0;
     this.weak = 0;
     this.set('falling', this.dying ? 'dead' : 'falling');
+  }
+  /** the player's worst case short of going down: a deep dip and a scramble, over in half a second */
+  stagger() {
+    this.offT = this.lowT = 0;
+    this.trip = 0;
+    this.collapse = 0;
+    this.weak = 0;
+    for (const s of SIDES) for (const n of LEGB[s]) this.inh[n] = Math.min(this.inh[n], 0.45);
+    if (this.st !== 'up') {
+      this.from.copy(this.c.pose);
+      this.blend = 1;
+      this.gs = [this.h.vel[0], this.h.vel[2]];
+      this.set('up');
+    }
+    this.grace = 0.9;
+    this.buckle(null, 1.5, { pitch: 0.4, dur: 0.6, in: 0.1 });
   }
   fwdXZ() {
     qrot(TV, 0, this.h.q, 0, 0, 0, 1);
@@ -1887,7 +1904,7 @@ class Body {
     const l = this.vitals.leg,
       a = Math.max(l.L, l.R),
       b = Math.min(l.L, l.R);
-    return !this.dying && a > 0.3 && (this.player || this.vitals.blood > TUNE.faintDown + 0.03) && (this.player ? a + b > 0.7 : a > TUNE.legGone);
+    return !this.dying && !this.pinned && a > 0.3 && (this.player || this.vitals.blood > TUNE.faintDown + 0.03) && (this.player ? a + b > 0.7 : a > TUNE.legGone);
   }
   s_down(dt) {
     const Y0 = this.gy;
@@ -2014,7 +2031,7 @@ class Body {
     }
     if (this.canStand()) {
       if (this.t > this.downFor && Math.hypot(...h.vel) < 0.5) this.getup();
-    } else if (this.t > (this.player ? 0.8 : 2.6) && (this.player || this.vitals.blood > 0.46)) this.crawl();
+    } else if (this.t > (this.player || this.pinned ? 0.45 : 2.6) && (this.player || this.vitals.blood > 0.46)) this.crawl();
   }
   crawl() {
     const a = this.c.anim;

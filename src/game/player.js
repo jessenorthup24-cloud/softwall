@@ -90,6 +90,9 @@ export const player = {
   slowMul: 1,
   plate: 0,
   safe: false,
+  get vaulting() {
+    return !!vaulting;
+  },
   edge: 0,
   home: null,
   stepOff: 0,
@@ -220,7 +223,7 @@ export const player = {
     P.crouch = damp(P.crouch, wantC, 13, dt);
     if (P.crouch < 0.004) P.crouch = 0;
     height = dn ? LOW : lerp(STAND, CROUCH, P.crouch);
-    const mv = P.control && !P.busy ? I.move : { x: 0, y: 0 },
+    const mv = P.control && !P.busy && !P.op?.upset ? I.move : { x: 0, y: 0 },
       mag = Math.min(1, Math.hypot(mv.x, mv.y));
     P.sprint =
       !!(I.held?.sprint && mv.y > 0.55 && !dn && P.crouch < 0.3 && P.grounded && !I.held.fire && G.time > sprintLock && P.stunned <= 0) ||
@@ -232,7 +235,7 @@ export const player = {
       mm = stats.moveMul ?? 1;
     let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch);
     sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
-    if (dn) sp = 0.85 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
+    if (dn) sp = 0.55 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
     if (mv.y < -0.2) sp *= 0.85;
     f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
     r.set(-f.z, 0, f.x);

@@ -491,8 +491,9 @@ export class Loco {
       r = this.c.root;
     if (G.floor) {
       // a step up or down is a step; anything deeper is not where he puts his foot
-      const y = G.floor(x, z, r.y + 0.42, r.y);
-      f.gy = y > r.y - 0.5 ? y : r.y;
+      const b = this.c.drive ? this.c.drive.y : r.y,
+        y = G.floor(x, z, b + 0.48, b);
+      f.gy = y > b - 0.5 ? y : b;
       f.nx = f.nz = 0;
       return;
     }
@@ -514,7 +515,26 @@ export class Loco {
   ground(dt) {
     // the root rides on the ground between the feet; each foot has its own ground height, looked up where it is going to land
     const r = this.c.root,
-      F = this.feet;
+      F = this.feet,
+      d = this.c.drive;
+    if (d?.air) {
+      // in the air: no floor to look for, feet and all go with him
+      const k = Math.min(1, dt * 30);
+      r.y += (d.y - r.y) * k;
+      for (let n = 0; n < 2; n++) {
+        const f = F[LR[n]];
+        f.gy = f.y0 = r.y;
+        f.sx = f.sz = 0;
+      }
+      this.inAir = true;
+      return;
+    }
+    if (this.inAir) {
+      this.inAir = false;
+      this.first = true;
+      this.moving = false;
+      this.g = 0;
+    }
     if (this.first) {
       this.probe(r.x, r.z, F.L);
       F.R.gy = F.L.gy;
@@ -540,7 +560,10 @@ export class Loco {
     }
     const lo = Math.min(F.L.gy, F.R.gy),
       hi = Math.max(F.L.gy, F.R.gy);
-    r.y = damp(r.y, lo + (hi - lo) * 0.4, this.moving ? 5 + this.v * 2 : 5, dt);
+    let y = lo + (hi - lo) * 0.4;
+    if (d) y = clamp(y, d.y - 0.2, d.y + 0.2); // the game knows how high he stands; the feet only say the rest
+    r.y = damp(r.y, y, this.moving ? 5 + this.v * 3 : 7, dt);
+    if (d) r.y = clamp(r.y, d.y - 0.3, d.y + 0.3);
   }
   pose(dt) {
     const c = this.c,

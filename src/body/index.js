@@ -20,6 +20,7 @@ import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
 import { fallcam } from './fallcam.js';
+import { goDown, getUp, follow, extra, hands } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
   H = 1 / 60,
@@ -66,10 +67,7 @@ export const humans = {
     D.camera = G.camera;
     D.renderer = G.renderer;
     D.skin = litSkin;
-    D.floor = (x, z, y, ref) => {
-      const f = G.world.floorAt(x, z, y);
-      return Number.isFinite(f) && f > ref - 3.4 ? f : ref;
-    };
+    D.floor = house.floor;
     await initSim();
     if (!headless) await loadBody();
     house.init();
@@ -81,6 +79,8 @@ export const humans = {
       Object.assign(D.q, { name: t.name, substeps: t.substeps });
       D.world.substeps = t.substeps === 1 ? 1 : 2;
     });
+    G.on('opDowned', e => goDown(e.op, e, (c, s) => this.wake(c, s)));
+    G.on('opRevived', e => getUp(e.op));
     ready = true;
   },
   // ---------------------------------------------------------------- coming and going
@@ -110,7 +110,8 @@ export const humans = {
       },
     };
     c.hot = 0;
-    c.acts = null;
+    c.extra = h => extra(c, h);
+    c.hands = () => hands(c);
     attachAnim(c);
     attachBody(c);
     attachHold(c, gunFor(op, op.spec));
@@ -307,8 +308,10 @@ export const humans = {
           if (c.skip && (D.tick + c.id) % c.skip) continue; // far or unseen: fewer, longer ticks
           const h = H * (c.skip || 1);
           c.anim.update(h);
+          c.extra(h);
           c.body.shape(h);
           c.hold.pre(h);
+          c.hands();
           c.body.lightPre(h);
         } else {
           if ((D.tick + c.id) % 6 === 0) around(c);
@@ -333,6 +336,7 @@ export const humans = {
       house.tick(H);
       D.world.dyn.length;
     }
+    for (const c of D.chars) follow(c, dt);
     const t1 = performance.now();
     this.draw(acc / H, dt);
     const T = this.timing,
@@ -423,7 +427,13 @@ function intent(op, c, dt, now, ticks = 1) {
   I.mx = v > 0.12 ? d.vx : 0;
   I.mz = v > 0.12 ? d.vz : 0;
   I.yaw = wrapAngle(op.yaw + PI);
-  I.crouch = op.crouch > 0.5;
+  I.crouch = op.crouch > 0.5 || op.job === 'revive' || op.job === 'plant' || op.job === 'defuse';
+  // off the floor: the whole man goes with the point, his legs follow in states.js
+  const f = c.root.y,
+    over = !!op.vault || (P && P.vaulting);
+  d.over = over;
+  d.air = over || (op.grounded === false && (op.pos.y > f + 0.07 || op.pos.y < f - 0.3));
+  d.y = op.pos.y;
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
     pit = P || !op.brain ? op.pitch || 0 : (op.aimP ?? 0),
     cp = Math.cos(pit),
@@ -486,7 +496,7 @@ function levels() {
   for (const c of L) {
     const op = c.op;
     c.dist = cam ? cam.distanceTo(op.pos) : 99;
-    c.want = op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive;
+    c.want = (op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive) && !(c.drive.over && c.state === 'up');
   }
   if (left) {
     const near = L.filter(c => !c.want && c.op.visible && c.dist < DIST[T]).sort((p, q) => p.dist - q.dist);
@@ -497,7 +507,7 @@ function levels() {
       c.body.setLight(false);
       first(c);
       c.back = D.time + 0.8;
-    } else if (!c.want && !c.body.light && D.time > (c.back || 0) && c.state === 'up' && calm(c)) c.body.setLight(true);
+    } else if (!c.want && !c.body.light && c.state === 'up' && (c.drive.over || (D.time > (c.back || 0) && calm(c)))) c.body.setLight(true);
     c.skip = c.body.light ? (c.op.visible ? (c.dist > 22 || (T === 'low' && c.dist > 12) ? 2 : 0) : 3) : 0;
   }
 }
