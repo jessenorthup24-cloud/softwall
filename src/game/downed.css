@@ -1,5 +1,5 @@
 /* downed state: loaded by downed-hud.js */
-.dnv{inset:-12%;opacity:0;visibility:hidden;will-change:transform,opacity;background:radial-gradient(ellipse at center,transparent 24%,rgba(88,8,2,.42) 38%,rgba(52,5,2,.86) 52%,rgba(24,3,1,.98) 64%)}
+.dnw{inset:0;overflow:hidden}.dnv{position:absolute;inset:-12%;opacity:0;visibility:hidden;will-change:transform,opacity;background:radial-gradient(ellipse at center,transparent 24%,rgba(88,8,2,.42) 38%,rgba(52,5,2,.86) 52%,rgba(24,3,1,.98) 64%)}
 .dnv.on{visibility:visible}
 #hud.isdown .ov.low,#hud.isdown .hp,#hud.isdown .gl,#hud.isdown .coach,#hud.isdown .cue{display:none!important}
 .dnb{display:none;width:16.5rem;height:4.6rem;padding:.6rem .9rem;background:rgba(74,12,4,.86);border-left:.3rem solid var(--or);grid-template:2.2rem 1fr/auto auto 1fr;align-items:center;column-gap:.6rem}
@@ -12,7 +12,7 @@
 .dnp>span{font-size:var(--t2);font-weight:800;text-shadow:0 .1rem .2rem #000,0 0 .5rem rgba(0,0,0,.8)}
 #hud.isdown .obj,#hud.isdown .ban{display:none}
 /* shout button: above the stick thumb, or under the crosshair on a desk */
-#ui .btn.dnc{position:absolute;display:none;left:calc(12.8rem + var(--sl));bottom:calc(17.4rem + var(--sb)*.6);transform:translateX(-50%);pointer-events:auto;background:rgba(20,17,13,.82);box-shadow:inset 0 0 0 .2rem var(--paper);font-size:var(--t2);padding:0 1.4rem;gap:.8rem}
+#ui .btn.dnc{position:absolute;display:none;left:calc(12.8rem + var(--sl));bottom:calc(16.1rem + var(--sb)*.6);transform:translateX(-50%);pointer-events:auto;background:rgba(20,17,13,.82);box-shadow:inset 0 0 0 .2rem var(--paper);font-size:var(--t2);padding:0 1.4rem;gap:.8rem}
 .lefty~#hud .btn.dnc{left:auto!important;right:calc(12.8rem + var(--sr));transform:translateX(50%)!important}.desk #ui .btn.dnc{left:50%;bottom:auto;top:calc(50% + 9rem)}
 #ui .btn.dnc.on{display:inline-flex}#ui .btn.dnc.wait{opacity:.45}#ui .btn.dnc:active{background:var(--or)}#ui .dnc kbd:empty{display:none}
 .dnr{left:50%;top:50%;width:8.4rem;height:8.4rem;margin:-4.2rem;display:none;place-items:center}

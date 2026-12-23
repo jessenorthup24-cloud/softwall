@@ -325,7 +325,7 @@ function visible(id) {
   if (editing) return !b.opt || leftFire();
   if (G.match.phase === 'end') return false;
   if (b.ctx) return !!G.prompt && (G.player.alive || inDrone());
-  if (id === 'drone') return inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
+  if (id === 'drone') return inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && !G.player.downed && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
   if (inDrone()) return id === 'jump';
   if (!G.player.alive) return false;
   if (G.player.downed && !['fire', 'fireL', 'ads', 'reload'].includes(id)) return false;
