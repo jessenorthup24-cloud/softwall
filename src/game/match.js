@@ -24,6 +24,7 @@ export const match = {
   cfg: null,
   maxRounds: 5,
   winsNeeded: 3,
+  staged: { us: -1, them: [] }, // spawn numbers: where the attackers wait this round
   reinforcements: 2,
   reinforceLeft: { defend: 10 },
   plant: { state: 'none', pos: new V(), timer: 0, progress: 0, by: null },
@@ -33,7 +34,7 @@ export const match = {
     return !(this.phase === 'prep' && op && op.team === 'attack') && this.phase !== 'menu';
   },
   setPhase(p) {
-    this.phase = p;
+    this.phase = p; // 'prep' is the first 20 seconds of a round
     P.safe = p === 'prep' && this.side === 'attack';
     G.emit('phase', { phase: p, side: this.side, round: this.round });
   },
@@ -119,8 +120,11 @@ export const match = {
     const spots = team => {
       if (team === 'defend') return this.site.defend.map(p => ({ pos: p, yaw: Math.random() * 6.28 }));
       const S = L.spawns.attack,
-        base = S[(this.cfg.spawn || 0) % S.length],
-        alt = S[((this.cfg.spawn || 0) + 1 + Math.floor(Math.random() * (S.length - 1))) % S.length];
+        i0 = (team === me ? this.cfg.spawn || 0 : Math.floor(Math.random() * S.length)) % S.length,
+        i1 = (i0 + 1 + Math.floor(Math.random() * (S.length - 1))) % S.length,
+        base = S[i0],
+        alt = S[i1];
+      this.staged = team === me ? { us: i0, them: [] } : { us: -1, them: n > 3 ? [i0, i1] : [i0] };
       const out = [];
       for (let i = 0; i < 6; i++) {
         const s = team === me ? base : i < 3 ? base : alt;
@@ -184,11 +188,12 @@ export const match = {
     endT = 0;
     pickups.scatter();
     P.control = true;
-    this.setPhase('prep'); // 20 seconds: defenders fortify, attackers stage outside, the chief talks
+    this.setPhase('prep');
   },
   beginAction() {
     P.control = true;
     this.time = T.action;
+    P.edge = 0;
     this.aiMines();
     this.setPhase('action');
   },

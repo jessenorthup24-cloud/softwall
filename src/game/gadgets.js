@@ -520,7 +520,7 @@ function interactions(dt) {
     act = I.held.action && !latch;
   if (!I.held.action) latch = false;
   G.prompt = null; // after finishing a hold the button must be released before the next one
-  if (!P.alive || P.view !== 'player' || !(M.phase === 'prep' || M.phase === 'action')) {
+  if (!P.alive || P.view !== 'player' || P.safe || !(M.phase === 'prep' || M.phase === 'action')) {
     cancelHold();
     return;
   }
@@ -725,6 +725,21 @@ export const gadgets = {
       .filter(i => defs[i] && defs[i].side === side)
       .map(i => ({ id: i, name: defs[i].name, count: defs[i].count, max: defs[i].count, armed: false, label: '' }));
     this.active = 0;
+  },
+  // what of this kind has left the hand this round: thrown, or stuck somewhere
+  used(id) {
+    const s = this.slots.find(q => q.id === id);
+    return !!s && (s.count < s.max || list.some(e => e.owner === P.op && e.kind === id));
+  },
+  // another kit in the first 20 seconds. A kind that was already used keeps its slot and its count, so nothing is refunded or doubled
+  swapSlots(ids, side) {
+    const keep = this.slots.filter(s => this.used(s.id)),
+      want = ids.filter(i => defs[i]?.side === side && !keep.some(s => s.id === i)).slice(0, Math.max(0, 2 - keep.length)),
+      old = this.slots;
+    this.slots = [...keep, ...want.map(i => old.find(s => s.id === i) || { id: i, name: defs[i].name, count: defs[i].count, max: defs[i].count, armed: false, label: '' })];
+    this.slots.sort((x, y) => (ids.indexOf(x.id) + 9) % 9 - (ids.indexOf(y.id) + 9) % 9);
+    this.active = 0;
+    return this.slots.map(s => s.id);
   },
   giveBot(op) {
     const at = op.team === 'attack',

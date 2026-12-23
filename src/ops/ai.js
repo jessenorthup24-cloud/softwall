@@ -665,7 +665,7 @@ export class Brain {
       danger: o.danger ?? 1,
       barr: this.op.team === 'defend' ? (G.match.phase === 'prep' ? 70 : 16) : 7,
       vault: o.vault ?? (this.op.team === 'defend' ? 2.5 : 1),
-      yard: this.op.team === 'defend' ? 5 : 0,
+      yard: this.op.team === 'defend' ? (G.match.phase === 'prep' ? 60 : 5) : 0, // nobody cuts across the garden while the house is being closed
       drop: o.drop ?? 1.2,
       noVault: o.noVault,
     });
@@ -1012,14 +1012,14 @@ export class Brain {
     else add('hold', 0.5);
   }
   claim(P) {
-    if (!P.tasks || G.match.time < 3.5) return null;
+    if (!P.tasks || G.match.time < 4.5) return null;
     let best = null,
       bs = -1e9;
     for (const t of P.tasks) {
       if (t.done || t.by) continue;
       if (t.kind === 'reinforce' && (G.match.reinforceLeft?.defend ?? 9) <= 0) continue;
       const D = hyp(t.pos, this.op.pos) + Math.abs(t.pos.y - this.op.pos.y) * 3;
-      if (D / 4.5 + t.dur > G.match.time - 1) continue;
+      if (D / 4 + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
       const s = t.pr * 0.8 - D * 0.55;
       if (s > bs) {
         bs = s;
@@ -1094,7 +1094,7 @@ export class Brain {
           });
         s.p = cv ? cv.pos : o.pos.clone();
         s.low = cv ? cv.low : rnd() < 0.4;
-        s.fly = (this.slot === 0 && this.squad?.id !== 0) || rnd() < 0.3;
+        s.fly = false; // no drones before the clock ends, for nobody
         s.go = G.time + R(0.4, 2.5);
         s.th = th;
       }
