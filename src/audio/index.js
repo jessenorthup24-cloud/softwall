@@ -541,7 +541,7 @@ function start(b, o) {
     // the place it is in answers, and what comes through to us fills ours; through a closed wall the wall itself hums
     const same = from === places.here,
       A = places.input(from),
-      B = same ? null : places.input(q < 0.3 ? 'wall' : places.here);
+      B = same || o.wet < 0.5 ? null : places.input(q < 0.3 ? 'wall' : places.here);
     if (A) {
       v.a.disconnect();
       v.a.connect(A);
