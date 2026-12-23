@@ -1,0 +1,84 @@
+// Third person: camera, aim, guns in hand, everything hands do. Installs G.tps, G.gun, G.cam3, G.aim, G.hands, G.acts.
+import { G } from '../core/ctx.js';
+import { G as D } from '../dw/core/ctx.js';
+import { S } from '../dw/core/pose.js';
+import { cam3 } from './camera.js';
+import { aim } from './aim.js';
+import { gun } from './gun.js';
+import { acts } from './acts.js';
+import { hands, armory } from './hands.js';
+import { gunFx } from './fx.js';
+import { hud3 } from './hud.js';
+import { keys } from './keys.js';
+import { arc } from './arc.js';
+import { defOf, store } from './guns.js';
+import * as THREE from 'three';
+G.view = 'third';
+G.gun = gun;
+G.cam3 = cam3;
+G.aim = aim;
+G.hands = hands;
+G.acts = acts;
+D.armory = armory; // before the simulation is built: loadArsenal() asks for it
+/** everything a round will need for the first time in the middle of a fight, made while the board is up or the first 20 seconds run */
+let warming = false;
+async function warm() {
+  if (warming || !G.renderer) return;
+  warming = true;
+  const rest = () => new Promise(r => setTimeout(r, 30));
+  try {
+    const specs = [...G.ops.list.map(o => o.spec), G.arsenal.defaultSpec('pistol'), ...gun.specs()].filter(Boolean),
+      box = new THREE.Group(),
+      done = new Set();
+    for (const sp of specs) {
+      const d = await defOf(sp),
+        m = store.ready(d.id);
+      if (!m || done.has(d.id)) continue;
+      done.add(d.id);
+      m.spare ||= m.make(); // the next one who takes it does not wait
+      G.renderer.initTexture(m.fam.tex);
+      if (done.size === 1) box.add(m.spare);
+      const p = store.magProp(m);
+      if (p) box.add(p);
+      await rest();
+    }
+    box.add(...acts.warm());
+    arc.warm(box);
+    G.renderer.compile(box, G.camera, G.scene);
+    for (const o of [...box.children]) o.removeFromParent();
+  } catch (e) {
+    console.warn('warm', e);
+  }
+  warming = false;
+}
+export const tps = {
+  cam3,
+  aim,
+  gun,
+  acts,
+  hands,
+  fx: gunFx,
+  hud: hud3,
+  intent: (op, c) => hands.intent(op, c),
+  update(dt) {
+    gunFx.update(dt);
+    cam3.update(dt);
+    hud3.update(dt);
+    keys.update(dt);
+  },
+};
+export function initTps() {
+  cam3.J = S.J;
+  cam3.init();
+  gunFx.init();
+  G.keys = keys;
+  G.arc = arc;
+  G.on('phase', e => {
+    if ((e.phase || G.match.phase) === 'prep') {
+      gunFx.reset();
+      setTimeout(warm, 400);
+    }
+  });
+  G.tps = tps;
+  G.vmVisible = false;
+}

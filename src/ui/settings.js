@@ -30,6 +30,7 @@ export const DEFAULTS = {
   sens: 1,
   adsSens: 0.8,
   accel: 0.35,
+  whiteboard: true, // the plan before every round
   mouseSens: 1,
   aimAssist: true,
   invert: false,
@@ -56,6 +57,9 @@ export const DEFAULTS = {
   xhColor: 'paper',
   xhSize: 1,
   coach: true,
+  keyHints: 'all', // key caps and the context strip on mouse and keyboard, or a pad: all, min, off
+  camDist: 1,
+  shoulder: 1, // 1 right, -1 left
   blood: 'full',
   helmetCams: true,
   camSize: 1,

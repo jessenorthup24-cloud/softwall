@@ -49,7 +49,7 @@ const FA = `{
   if(cl!=2 && cl!=3 && cl!=4){ float fr = 1.-max(dot(n,normalize(cameraPosition-vW)),0.); alb.rgb = alb.rgb*(1.+.75*uVm) + vec3(.80,.90,1.)*uVm*(.010 + .055*fr*fr + .030*max(n.y,0.)); }
 }`;
 const BC = new THREE.Color();
-export function gunMaterial(f, fam, finish, bones) {
+export function gunMaterial(f, fam, finish, bones, world = false) {
   const F = FINISHES.find(x => x.id === finish) || FINISHES[0],
     c = i => {
       const h = F.c ? F.c[i] : i === 1 ? F.b : F.a;
@@ -64,7 +64,7 @@ export function gunMaterial(f, fam, finish, bones) {
     uC3: { value: c(3) },
     uGlow: { value: new THREE.Vector2(0, 0) },
     ...lensUniforms(),
-    uVm: { value: bones ? 1 : 0.35 },
+    uVm: { value: bones && !world ? 1 : 0.35 },
     uFade: { value: new V3(0, 0, 0) },
     uLum: { value: Math.max(0.012, fam.lum) },
   };
@@ -86,7 +86,8 @@ const tv = new V3(),
   m2 = new M4();
 const PARTBONE = { mag: 'mag', slide: 'slide', lever: 'lever', cylinder: 'cylinder' };
 /* Assemble placed parts. Returns {pos,nor,uv,aux,idx, bones:[{n,p,o}], hands, marks} in source gun space. */
-function assemble(spec, lod) {
+function assemble(spec, lod, cut = lod) {
+  // cut: only the big triangles of every part (they come first in the index)
   const f = spec.family,
     P = place(spec),
     D = FAMILIES[f],
@@ -132,9 +133,9 @@ function assemble(spec, lod) {
     map.push(L);
     p.bones = L;
     p.g = geo(f, p.id);
-    if (!lod) nv += p.g.n;
+    if (!cut) nv += p.g.n;
   }
-  if (lod) {
+  if (cut) {
     for (const p of P.list) {
       const g = p.g,
         m = (p.map1 = new Int32Array(g.n).fill(-1));
@@ -162,7 +163,7 @@ function assemble(spec, lod) {
       fl = ACC.test(p.id) ? 2 : FURN.test(p.id) ? 1 : 0;
     nm.setFromMatrix4(p.M);
     for (let i = 0; i < g.n; i++) {
-      const j = lod ? p.map1[i] : i;
+      const j = cut ? p.map1[i] : i;
       if (j < 0) continue;
       const w = v0 + j,
         x = g.pos[i * 3],
@@ -184,10 +185,10 @@ function assemble(spec, lod) {
       aux[w * 4 + 2] = g.gl[i];
       aux[w * 4 + 3] = fl;
     }
-    const n = lod ? g.big : g.idx.length;
-    for (let i = 0; i < n; i++) idx[i0 + i] = v0 + (lod ? p.map1[g.idx[i]] : g.idx[i]);
+    const n = cut ? g.big : g.idx.length;
+    for (let i = 0; i < n; i++) idx[i0 + i] = v0 + (cut ? p.map1[g.idx[i]] : g.idx[i]);
     p.v0 = v0;
-    v0 += lod ? p.n1 : g.n;
+    v0 += cut ? p.n1 : g.n;
     i0 += n;
   }
   return { f, P, bones, pos, nor, uv, aux, idx };
@@ -325,9 +326,17 @@ const EJ = {
   revolver: [0.02, 0.01, -0.03],
 };
 export const geometryBudget = { lod0: {}, lod1: {}, drawCalls: { lod0: 1, lod1: 1, fpArms: 1, fpOverlay: 2 } };
-const lod1 = new Map(),
+const heldC = new Map(), // geometry of guns in somebody's hands, shared by everybody who carries the same build
+  lod1 = new Map(),
   mats = new Map();
-export async function buildGun(spec, { lod = 0 } = {}) {
+/** the two hand sockets of a build without its geometry. M in source gun space */
+export const handSockets = spec => {
+  const P = place(spec);
+  for (const p of P.list) p.bones = [0];
+  return hands({ P });
+};
+// held: moving parts, but the geometry is shared and stays cached. low: with held, only the big triangles
+export async function buildGun(spec, { lod = 0, held = false, low = false } = {}) {
   const F = await loadFamily(spec.family),
     M = (await import('./assets.js')).assets.man.families[spec.family];
   F.lum = M.lum;
@@ -335,7 +344,14 @@ export async function buildGun(spec, { lod = 0 } = {}) {
   const st = stats(spec),
     k = key(spec);
   if (lod && lod1.has(k)) return instance1(lod1.get(k));
-  const A = assemble(spec, lod),
+  const hk = held ? k + (low ? '|l' : '') : null,
+    hc = hk && heldC.get(hk);
+  if (hc) {
+    heldC.delete(hk);
+    heldC.set(hk, hc);
+    return instance0(hc, F);
+  }
+  const A = assemble(spec, lod, lod || low),
     H = hands(A),
     g = new THREE.BufferGeometry();
   const O = H.r ? new V3().setFromMatrixPosition(H.r.M) : new V3(0, -0.08, 0);
@@ -382,6 +398,19 @@ export async function buildGun(spec, { lod = 0 } = {}) {
     }
     return instance1(e);
   }
+  const core = { A, H, O, g, muz, S, ej, st, lampPos, spec, held };
+  if (held) {
+    heldC.set(hk, core);
+    if (heldC.size > 26) {
+      const [a, b] = heldC.entries().next().value;
+      b.g.dispose();
+      heldC.delete(a);
+    }
+  }
+  return instance0(core, F);
+}
+function instance0(core, F) {
+  const { A, H, O, g, muz, S, ej, st, lampPos, spec, held } = core;
   // bones as Object3D so anything can be parented to them; matrices go to the shader
   const root = new THREE.Group();
   root.name = 'gun:' + spec.family;
@@ -401,7 +430,7 @@ export async function buildGun(spec, { lod = 0 } = {}) {
     nodes[i] = n;
     inv[i] = new M4().makeTranslation(-o.x, -o.y, -o.z);
   });
-  const mat = gunMaterial(spec.family, F, spec.finish, mb),
+  const mat = gunMaterial(spec.family, F, spec.finish, mb, held),
     mesh = new THREE.Mesh(g, mat);
   mesh.frustumCulled = false;
   mesh.name = 'gunmesh';
@@ -464,8 +493,9 @@ export async function buildGun(spec, { lod = 0 } = {}) {
     tris: A.idx.length / 3,
     family: spec.family,
     grip: O,
+    again: () => instance0(core, F), // one more of the same, geometry shared
     dispose() {
-      g.dispose();
+      if (!held) g.dispose();
       mat.dispose();
       root.removeFromParent();
     },

@@ -61,6 +61,10 @@ const show = (e, frames, ms, ease = 'ease-in') => {
     e.animate(frames, { duration: ms, easing: ease, fill: 'both' });
   } catch {}
 };
+// drawing the splats takes a tenth of a second: do it while the round is being prepared, not at the first hit
+G.on('phase', e => {
+  if (e.phase === 'prep' && !box) setTimeout(() => box || build(), 700);
+});
 G.on('playerHurt', e => {
   if (!box && !build()) return;
   const P = G.player,

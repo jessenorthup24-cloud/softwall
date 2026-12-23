@@ -19,8 +19,7 @@ export const STAND = 1.74,
 const SPEED = { walk: 3.5, sprint: 5.7, crouch: 1.75, ads: 2.1 };
 const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9 },
   land = { x: 0, v: 0 },
-  roll = { x: 0, v: 0 },
-  trauma = { t: 0 };
+  roll = { x: 0, v: 0 };
 let stride = 0,
   vaulting = null,
   airT = 0,
@@ -32,6 +31,7 @@ let stride = 0,
   height = STAND,
   bobT = 0,
   lastTouchAim = 0;
+const LOW_WORK = { revive: 1, plant: 1, defuse: 1 };
 const DOWN_KEYS = ['jump', 'swap', 'melee', 'gadget', 'gadgetNext', 'drone', 'alt'];
 
 // The first 20 seconds. Attackers stay in a small circle at the staging point, defenders at the house. Both edges are soft: steps outward
@@ -90,6 +90,9 @@ export const player = {
   slowMul: 1,
   plate: 0,
   safe: false,
+  get vaulting() {
+    return !!vaulting;
+  },
   edge: 0,
   home: null,
   stepOff: 0,
@@ -110,9 +113,12 @@ export const player = {
     kick.last = G.time;
   },
   shake(a) {
-    trauma.t = Math.min(1, trauma.t + a);
+    G.cam3.shake(a * 0.8);
   },
+  /** from his eyes to what the dot is on */
   forward(out = new V()) {
+    const A = G.aim;
+    if (A && this.alive && this.view === 'player' && this.op && out.copy(A.exact).sub(this.eye).lengthSq() > 0.09) return out.normalize();
     const cp = Math.cos(this.viewPitch),
       sp = Math.sin(this.viewPitch);
     return out.set(-Math.sin(this.viewYaw) * cp, sp, -Math.cos(this.viewYaw) * cp);
@@ -142,7 +148,8 @@ export const player = {
     spect = null;
     kick.p = kick.y = kick.tp = kick.ty = 0;
     height = STAND;
-    trauma.t = 0;
+    G.cam3?.snap();
+    G.aim?.reset();
     const I = G.input;
     if (I.toggles) {
       I.toggles.crouch = false;
@@ -198,7 +205,7 @@ export const player = {
       kick.p -= Math.min(kick.p, eat);
       ly += eat;
     }
-    P.pitch = clamp(P.pitch + ly, -1.48, 1.48);
+    P.pitch = clamp(P.pitch + ly, -1.32, 1.15);
     const idle = G.time - kick.last;
     if (idle > 0.09) {
       const k = Math.exp(-dt * 7.5);
@@ -207,8 +214,8 @@ export const player = {
     }
     kick.p = damp(kick.p, kick.tp, 38, dt);
     kick.y = damp(kick.y, kick.ty, 38, dt);
-    P.viewYaw = P.yaw + kick.y;
-    P.viewPitch = clamp(P.pitch + kick.p, -1.5, 1.5);
+    P.viewYaw = P.yaw + kick.y + (P.swayX || 0);
+    P.viewPitch = clamp(P.pitch + kick.p + (P.swayY || 0), -1.35, 1.2);
     if (dn) {
       // one shaking hand
       P.viewYaw += (Math.sin(G.time * 1.3) + Math.sin(G.time * 3.1 + 1) * 0.35) * 0.011 * P.low;
@@ -216,11 +223,11 @@ export const player = {
     }
     // ---- stance
     const canStand = !blockedAbove(P);
-    const wantC = T.crouch || dn || P.busy === 'revive' || (P.crouch > 0.5 && !canStand) ? 1 : 0;
+    const wantC = T.crouch || dn || LOW_WORK[P.busy] || (P.crouch > 0.5 && !canStand) ? 1 : 0;
     P.crouch = damp(P.crouch, wantC, 13, dt);
     if (P.crouch < 0.004) P.crouch = 0;
     height = dn ? LOW : lerp(STAND, CROUCH, P.crouch);
-    const mv = P.control && !P.busy ? I.move : { x: 0, y: 0 },
+    const mv = P.control && !P.busy && !P.op?.upset ? I.move : { x: 0, y: 0 },
       mag = Math.min(1, Math.hypot(mv.x, mv.y));
     P.sprint =
       !!(I.held?.sprint && mv.y > 0.55 && !dn && P.crouch < 0.3 && P.grounded && !I.held.fire && G.time > sprintLock && P.stunned <= 0) ||
@@ -232,7 +239,7 @@ export const player = {
       mm = stats.moveMul ?? 1;
     let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch);
     sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
-    if (dn) sp = 0.85 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
+    if (dn) sp = 0.55 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
     if (mv.y < -0.2) sp *= 0.85;
     f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
     r.set(-f.z, 0, f.x);
@@ -304,7 +311,9 @@ export const player = {
       stride += P.speed * dt;
       const len = dn ? 0.55 : P.sprint ? 1.35 : P.crouch > 0.5 ? 0.85 : 1.0;
       bobT += ((P.speed * dt) / len) * Math.PI;
-      if (stride > len) {
+      const hm = P.op?.human;
+      if (stride > len * 1.4 || (stride > len * 0.45 && hm?.step)) {
+        if (hm) hm.step = false;
         stride = 0;
         G.emit('footstep', {
           op: P.op,
@@ -328,23 +337,10 @@ export const player = {
     P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.012 * P.bob);
     P.eye.y -= Math.abs(P.lean) * 0.07;
     if (P.op) copyOp(P);
-    this.applyCamera(dt, P.eye, P.viewYaw, P.viewPitch, -P.lean * 0.2 + roll.x + lw * 0.085 + Math.sin(bobT) * 0.035 * crawl + Math.sin(P.low * Math.PI) * 0.09);
   },
+  /** a camera of its own (drone). Everything with a body in it is src/tps/camera.js */
   applyCamera(dt, eye, yaw, pitch, rl) {
-    trauma.t = Math.max(0, trauma.t - dt * 1.5);
-    const s = trauma.t * trauma.t,
-      t = G.time * 31,
-      n = (a, b) => Math.sin(t * a + b) * 0.6 + Math.sin(t * a * 1.93 + b * 2.7) * 0.4;
-    G.camera.position.copy(eye);
-    if (s > 0) {
-      G.camera.position.x += n(1.1, 1) * 0.03 * s;
-      G.camera.position.y += n(1.3, 4) * 0.03 * s;
-    }
-    G.camera.rotation.set(pitch + n(1, 0) * 0.045 * s, yaw + n(1.17, 2) * 0.045 * s, rl + n(0.9, 5) * 0.06 * s, 'YXZ');
-    const fov = this.baseFov * (this.fovMul || 1) * (this.sprint ? 1.05 : 1);
-    G.camera.fov = Math.abs(G.camera.fov - fov) < 0.01 ? G.camera.fov : damp(G.camera.fov, fov, 22, dt);
-    G.camera.updateProjectionMatrix();
-    G.camera.updateMatrixWorld();
+    G.cam3.free(dt, eye, yaw, pitch, rl, this.baseFov);
   },
   die(e) {
     this.alive = false;
@@ -352,42 +348,31 @@ export const player = {
     this.view = 'player';
     this.deadDir = e?.dir ? Math.atan2(-e.dir.x, -e.dir.z) : this.yaw;
     this.killer = e?.shooter || null;
-    this.deathEye = this.eye.clone();
     G.gun.hide?.(true);
   },
   spectate(dt) {
     deadT += dt;
     const I = G.input;
-    const floor = G.world.floorAt?.(this.pos.x, this.pos.z, this.pos.y + 0.5) ?? 0;
     if (deadT < 2.2 && !this.skipFall) {
-      const k = Math.min(1, deadT / 0.5),
-        y = lerp(this.deathEye.y, (isFinite(floor) ? floor : 0) + 0.28, k * k);
-      tmp.copy(this.deathEye);
-      tmp.y = y;
-      this.applyCamera(dt, tmp, this.viewYaw, lerp(this.viewPitch, 0.12, k), k * 1.1);
+      this.spectating = null; // the camera stays with his own body
       I.look.x = I.look.y = 0;
       return;
     }
     const mates = G.ops.list.filter(o => o.team === this.op?.team && standing(o) && !o.isPlayer);
     if (!mates.length) {
-      this.applyCamera(dt, G.camera.position.clone(), this.viewYaw, 0.1, 0);
+      this.spectating = null;
       return;
     }
     if (I.pressed('fire') || I.pressed('swap') || !standing(spect)) {
       if (standing(spect)) spectI++;
       spect = mates[spectI % mates.length];
+      this.viewYaw = spect.yaw;
+      this.viewPitch = -0.08;
     }
     this.spectating = spect;
     const [lx, ly] = this.readLook();
     this.viewYaw += lx;
     this.viewPitch = clamp(this.viewPitch + ly, -1.2, 1.0);
-    // over-the-shoulder follow that pulls in at walls
-    dirv.set(Math.sin(this.viewYaw) * Math.cos(this.viewPitch), -Math.sin(this.viewPitch), Math.cos(this.viewYaw) * Math.cos(this.viewPitch));
-    tmp.copy(spect.pos);
-    tmp.y += 1.65;
-    const h = G.world.raycast(tmp, dirv, 2.6, {});
-    tmp.addScaledVector(dirv, h ? Math.max(0.3, h.dist - 0.2) : 2.4);
-    this.applyCamera(dt, tmp, this.viewYaw, this.viewPitch, 0);
   },
 };
 function copyOp(P) {
@@ -444,14 +429,14 @@ function aimAssist(dt, I) {
   const set = I.settings || {};
   if (!I.touch || set.aimAssist === false || !G.ops.list) return 1;
   const P = player;
-  P.forward(aim);
+  aim.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
   let best = null,
     bs = 0.13; // ~7.5 degrees
   for (const o of G.ops.list) {
     if (!o.alive || o.team === P.op?.team || o === P.op) continue;
     toT.copy(o.pos);
     toT.y += o.downed ? 0.28 : o.crouch > 0.5 ? 0.75 : 1.2;
-    toT.sub(P.eye);
+    toT.sub(G.camera.position);
     const d = toT.length();
     if (d > 28) continue;
     toT.divideScalar(d);
@@ -477,7 +462,7 @@ function aimAssist(dt, I) {
   if (active) {
     toT.copy(best.pos);
     toT.y += best.downed ? 0.28 : 1.18;
-    toT.sub(P.eye);
+    toT.sub(G.camera.position);
     const ty = Math.atan2(-toT.x, -toT.z),
       tp = Math.atan2(toT.y, Math.hypot(toT.x, toT.z));
     let dy = ty - P.viewYaw;

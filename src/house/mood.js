@@ -5,10 +5,10 @@ const n = v => {
 };
 export const MOOD = {
   sun: n([-0.74, 0.37, 0.56]),
-  sunCol: [3.1, 1.78, 0.8],
-  fogCol: [0.62, 0.4, 0.3],
-  fogDen: 0.0065,
+  sunCol: [3.3, 2.25, 1.38],
+  fogCol: [0.40, 0.335, 0.29],
+  fogDen: 0.0055,
   exposure: 1.02,
   tint: [1.02, 1.0, 0.98],
 };
-export const SKY = { w: 1024, h: 256, el0: -0.12, el1: 1.5 }; // equirect: u = azimuth/2pi (atan2(x,z)), v = elevation el0..el1
+export const SKY = { w: 2048, h: 512, el0: -0.12, el1: 1.5 }; // equirect: u = azimuth/2pi (atan2(x,z)), v = elevation el0..el1

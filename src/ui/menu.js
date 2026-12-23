@@ -1,4 +1,5 @@
 import { G, clamp } from '../core/ctx.js';
+import { kitText } from '../body/dress.js';
 import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
 import { icon, setIcon } from './icons.js';
 import { gyroPanel } from './gyropanel.js';
@@ -748,6 +749,7 @@ S.settings = {
         rl = () => menu.relayout();
       if (this.tab === 'controls') {
         testPad(body);
+        tog('Whiteboard at round start', 'whiteboard', 'Draw the plan first. Off: straight to the 20 seconds, everyone follows you');
         if (t || pad) {
           slide('Look sensitivity', 'sens', 0.3, 2.5, 0.05);
           slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight');
@@ -851,6 +853,27 @@ S.settings = {
           'Off shows dust and sparks where shots land',
         );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
+        slide('Camera distance', 'camDist', 0.8, 1.25, 0.05, pct, 'How far it stays behind you');
+        choice(
+          'Shoulder',
+          'shoulder',
+          [
+            [-1, 'Left'],
+            [1, 'Right'],
+          ],
+          'It changes over by itself when a wall is in the way',
+          v => G.cam3 && (G.cam3.side = v),
+        );
+        choice(
+          'Key hints',
+          'keyHints',
+          [
+            ['all', 'All'],
+            ['min', 'Minimal'],
+            ['off', 'Off'],
+          ],
+          'For mouse and keyboard or a pad. Hold H for every key',
+        );
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
         tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to order that man, hold it to enlarge');
         slide('Helmet cam size', 'camSize', 0.7, 1.5, 0.05);
@@ -1024,19 +1047,25 @@ const KEYS = [
   ['1  2', 'Swap gun'],
   ['F', 'Interact'],
   ['G', 'Gadget'],
-  ['X', 'Other gadget'],
+  ['Z', 'Other gadget'],
+  ['X', 'Other shoulder'],
+  ['I', 'Launcher'],
+  ['L', 'Light'],
+  ['M', 'Map'],
   [() => keyHint('melee'), 'Melee'],
   [goKey, 'Squad go'],
   ['K', 'Loadout, first 20 s'],
   ['T', 'Drone'],
-  ['Z', 'Ping'],
+  ['J', 'Ping'],
   ['B', 'Fire mode'],
   ['Tab', 'Scores'],
+  ['Hold H', 'All keys'],
 ];
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
-  ['start', 'Twenty seconds', 'Every round starts with 20 seconds. Attackers wait at the mark, defenders close up the house. The chief reports, and you can still change your loadout.'],
-  ['squad', 'Give orders', 'Your squad follows you. Look at a door, open Orders and pick one: stack up, breach, smoke, hold. Tell them to wait and they move on your Go.'],
+  ['start', 'Twenty seconds', 'Defenders get 20 seconds to close up the house. They run while attackers still plan; if you defend, they start when you leave the board. You can change your loadout until then.'],
+  ['squad', 'Plan on the board', 'Every round opens on the whiteboard. Drag from a man to draw his route, tap the line to add a stop, pick what he does there. No line: he follows you.'],
+  ['squad', 'Give orders', 'Your squad follows you. Look at a door, open Orders and pick one: stack up, breach, smoke, hold. Tell them to wait and they move on your Go. An order puts a drawn plan aside; Follow me also offers the way back to it.'],
   ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'],
   ['drone', 'Send a drone', 'Attacking, you carry two drones for use once the round is on. Anyone they see stays marked for your team. Tap to ping.'],
   ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
@@ -1117,17 +1146,6 @@ S.career = {
   },
 };
 // ------------------------------------------------------------------ operators
-const HEAD = {
-    highcut: 'High-cut helmet',
-    heavy: 'Heavy helmet',
-    cap: 'Ball cap',
-    hood: 'Hood',
-    gasmask: 'Gas mask',
-    faceshield: 'Face shield',
-    beanie: 'Beanie',
-    boonie: 'Boonie hat',
-  },
-  TORSO = { carrier: 'plate carrier', heavy: 'heavy plates', rig: 'chest rig', hoodie: 'hoodie', plaid: 'work shirt', coat: 'long coat' };
 S.operators = {
   side: 'attack',
   build(p, o) {
@@ -1156,7 +1174,7 @@ S.operators = {
       const L = lookOf(this.side);
       if (!L) return;
       nm.textContent = cap(L.name);
-      ds.textContent = (HEAD[L.head] || 'Bare head') + ', ' + (TORSO[L.torso] || 'light kit');
+      ds.textContent = kitText(this.side, L.id);
       stand.set(this.side, L.id, lo.list[lo[this.side]].primary);
     };
     const fill = () => {

@@ -1,0 +1,580 @@
+// G.gun: what the player's weapon does. The gun itself is in the hands of his body (src/dw/weapons/hold.js moves it, cycles it, reloads it and kicks);
+// this decides when it may fire, where the bullets go, what is in the magazine, and tells the rest of the game about it.
+import * as THREE from 'three';
+import { G, clamp, damp, lerp, smooth } from '../core/ctx.js';
+import { validate, defaultSpec, stats as statsOf } from '../arsenal/rules.js';
+import { defOf } from './guns.js';
+import { aim, muzzleOf, through } from './aim.js';
+import { cam3 } from './camera.js';
+import { acts } from './acts.js';
+const V = THREE.Vector3,
+  D = Math.PI / 180,
+  a = new V(),
+  b = new V(),
+  c = new V(),
+  rt = new V(),
+  up = new V(),
+  mz = new V(),
+  org = new V();
+const slots = { primary: null, secondary: null };
+const HOLD_REPEAT = 0.18,
+  SEMI_GAP = 0.142;
+let token = 0,
+  fresh = true,
+  cool = 0,
+  buf = 0,
+  holdT = 0,
+  prev = false,
+  burst = 0,
+  shotN = 0,
+  lastShot = -9,
+  bloom = 0,
+  adsT = 0,
+  hidden = false,
+  altCool = 0,
+  vaultT = 0,
+  lightOn = false,
+  readyT = 0,
+  lastAds = false,
+  wasRl = null,
+  wantRl = 0,
+  stop = false,
+  dropped = 0;
+const cur = () => slots[gun.slot],
+  hold = () => {
+    const h = G.player.op?.human?.hold;
+    return h || null;
+  };
+function make(spec) {
+  return defOf(spec).then(def => {
+    const st = def.st;
+    return {
+      spec: def.spec,
+      def,
+      st,
+      ammo: st.mag, // the hold writes these two while it reloads
+      reserve: st.reserve,
+      mode: 0,
+      launcher: /GL40|_GL$/.test(def.spec.parts.underbarrel || ''),
+      alt: 2,
+      pistol: st.cls === 'pistol',
+    };
+  });
+}
+export const gun = {
+  third: true,
+  spec: null,
+  stats: {},
+  slot: 'primary',
+  ammo: { mag: 0, reserve: 0 },
+  ads: 0,
+  busy: false,
+  ready: false, // the gun is up: he fired, aims or is about to
+  spread: 0.03,
+  zoom: 1.2,
+  hitch: 0,
+  get current() {
+    return cur();
+  },
+  specs: () => [slots.primary?.spec, slots.secondary?.spec],
+  get def() {
+    return cur()?.def || null;
+  },
+  async setLoadout(p, s) {
+    const t = ++token,
+      [A, B] = await Promise.all([make(validate(p || defaultSpec('ar'))), make(validate(s && s.family ? s : defaultSpec('pistol')))]);
+    if (t !== token) return;
+    slots.primary = A;
+    slots.secondary = B;
+    this.reset();
+    this.equip('primary', true);
+  },
+  reset() {
+    cool = bloom = shotN = adsT = burst = 0;
+    fresh = true;
+    hidden = false;
+    readyT = 0;
+    vaultT = 0;
+    wantRl = 0;
+    acts.stop(G.player.op);
+    for (const k in slots) {
+      const g = slots[k];
+      if (!g) continue;
+      g.ammo = g.st.mag;
+      g.reserve = g.st.reserve;
+      g.alt = g.launcher ? 2 : 0;
+    }
+  },
+  equip(k, instant = false) {
+    const g = slots[k];
+    if (!g || (!instant && k === this.slot && this.spec)) return;
+    if (instant) fresh = true;
+    this.slot = k;
+    this.spec = g.spec;
+    this.stats = g.st;
+    this.zoom = g.st.zoom;
+    burst = 0;
+    wantRl = 0;
+    G.emit('equip', { spec: g.spec, slot: k, own: true });
+  },
+  reload() {
+    const g = cur(),
+      h = hold();
+    if (!g || !h || h.rl || h.sw || G.player.safe || acts.busy(G.player.op) || g.reserve <= 0 || g.ammo >= g.st.mag) return false;
+    burst = 0;
+    if (h.cyc >= 0) {
+      wantRl = 0.8; // work the action first
+      return true;
+    }
+    return !!h.reload();
+  },
+  melee() {
+    const P = G.player;
+    if (!cur() || P.safe || P.busy || acts.busy(P.op)) return;
+    hold()?.stopReload();
+    readyT = Math.max(readyT, 1.2);
+    acts.play(P.op, 'melee', 0.56, { ev: [[0.36, doMelee]] });
+    cam3.kick(-0.012, 0.012);
+    G.audio.play('swing', { own: true, vol: 0.7 });
+  },
+  inspect() {
+    // the gun is in plain view now, so this only lets him raise it once
+    readyT = Math.max(readyT, 1.6);
+  },
+  toggleLight() {
+    if (!cur()?.st.light) {
+      G.hud.toast?.('No light on this gun', 'info');
+      return lightOn;
+    }
+    lightOn = !lightOn;
+    G.audio.play('click', { own: true, vol: 0.4 });
+    return lightOn;
+  },
+  get lightOn() {
+    return lightOn;
+  },
+  cycleMode() {
+    const g = cur();
+    if (!g || g.st.modes.length < 2) return null;
+    g.mode = (g.mode + 1) % g.st.modes.length;
+    G.audio.play('click', { own: true, vol: 0.4 });
+    G.hud.toast?.(g.st.modes[g.mode].toUpperCase(), 'info');
+    return g.st.modes[g.mode];
+  },
+  get mode() {
+    const g = cur();
+    return g ? g.st.modes[g.mode] : 'auto';
+  },
+  hide(v) {
+    hidden = !!v;
+    if (hidden) {
+      burst = 0;
+      this.ads = adsT = G.player.ads = 0;
+    }
+  },
+  vault(s) {
+    vaultT = s;
+    hold()?.stopReload();
+  },
+  get altAmmo() {
+    const g = cur();
+    return g?.launcher ? g.alt : null;
+  },
+  fireAlt() {
+    const g = cur(),
+      P = G.player,
+      h = hold();
+    if (!g?.launcher || P.safe || altCool > 0 || !h || !can(h, true)) return false;
+    if (g.alt <= 0) {
+      dry();
+      altCool = 0.3;
+      return false;
+    }
+    g.alt--;
+    altCool = 0.9;
+    readyT = 1.7;
+    muzzleOf(P.op, mz);
+    a.copy(aim.exact).sub(mz).normalize();
+    const o = mz.clone().addScaledVector(a, 0.05);
+    o.y -= 0.05;
+    const v = a.clone().multiplyScalar(34);
+    v.y += 1.6;
+    v.addScaledVector(P.vel, 0.5);
+    G.gadgets.launch?.(o, v, P.op);
+    G.audio.gunshot?.({ stats: { cls: 'shotgun', suppressed: true }, own: true, pos: o });
+    G.emit('noise', { pos: P.pos, loud: 0.7, team: P.op?.team });
+    h.punch?.();
+    P.recoil(2.2 * D, (Math.random() - 0.5) * 0.8 * D);
+    cam3.kick(0.012, 0, 0.35);
+    P.shake(0.22);
+    return true;
+  },
+  resupply() {
+    for (const k in slots) {
+      const g = slots[k];
+      if (!g) continue;
+      g.reserve = g.st.reserve;
+      g.alt = g.launcher ? 2 : 0;
+    }
+  },
+  addAmmo(n) {
+    const g = cur();
+    if (g) g.reserve += n;
+  },
+  // kinds: place throw hammer plant detonate heal plate resupply drone, null stops
+  playAction(kind, sec = 0.6) {
+    const P = G.player,
+      id = G.gadgets.slots?.[G.gadgets.active]?.id;
+    if (!kind) return acts.stop(P.op, true);
+    hold()?.stopReload();
+    acts.play(P.op, kind === 'hammer' && sec <= 1 ? 'sledge' : kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, {
+      id,
+      loop: !!P.busy || sec > 1.2,
+    });
+  },
+  /** a gun off the floor takes the place of the one in hand */
+  /** a gun lying within reach that he looks at */
+  near() {
+    const P = G.player;
+    if (!cur() || acts.busy(P.op)) return null;
+    P.forward(b);
+    let r = null,
+      best = 1.5;
+    for (const d of G.humans?.D.arsenal.dropped || []) {
+      if (!d.def?.spec || d.t < 0.6) continue;
+      a.set(d.pos[0], d.pos[1], d.pos[2]);
+      const l = Math.hypot(a.x - P.pos.x, a.z - P.pos.z);
+      if (l < best && Math.abs(a.y - P.pos.y) < 1.1 && a.sub(P.eye).normalize().dot(b) > 0.72) {
+        best = l;
+        r = d;
+      }
+    }
+    return r;
+  },
+  pick(d) {
+    if (!d?.def?.spec) return;
+    const n = d.ammo?.ammo;
+    d.remove();
+    hold()?.stopReload();
+    this.take(d.def.spec, Math.max(1, n ?? 1));
+    G.audio.play('draw', { own: true });
+  },
+  async take(spec, ammo) {
+    const k = this.slot,
+      t = ++token,
+      g = await make(spec);
+    if (t !== token) return;
+    g.ammo = Math.min(g.st.mag, ammo ?? g.st.mag);
+    g.reserve = g.st.mag * 2;
+    slots[k] = g;
+    const h = hold();
+    if (h?.gun && !h.slung) h.drop(); // his own goes down in its place
+    this.slot = '';
+    this.equip(k);
+  },
+  update(dt) {
+    step(this, Math.min(dt, 0.05));
+  },
+};
+// ------------------------------------------------------------------ may he fire
+function can(h, alt) {
+  const P = G.player;
+  return (
+    P.alive &&
+    !P.safe &&
+    !P.busy &&
+    !hidden &&
+    P.view !== 'drone' &&
+    !P.sprint &&
+    vaultT <= 0 &&
+    G.match.phase !== 'over' &&
+    !h.sw &&
+    h.gun?.id === cur().def.id &&
+    h.up > 0.55 &&
+    h.cyc < 0 &&
+    (!h.rl || (h.rl.kind === 'shell' && cur().ammo > 0)) &&
+    !acts.busy(P.op) &&
+    (alt || cool <= 0) &&
+    !['falling', 'dead'].includes(h.c.state)
+  );
+}
+const dry = () => {
+  G.emit('dryfire', { own: true, pos: aim.muzzle });
+  G.emit('dw:empty', { op: G.player.op, gun: cur()?.def });
+};
+/** called by the hold's own shoot(): the round is out of the magazine, the action is running, now the bullets */
+export function playerFire(h) {
+  const P = G.player,
+    g = cur(),
+    st = g.st;
+  lastShot = G.time;
+  readyT = 2.4;
+  // from the muzzle to what the dot is on. What the arms cannot hold (hits, one hand, a knock) is carried over from the real barrel
+  muzzleOf(P.op, mz);
+  const m = h.oq,
+    bx = 2 * (m[0] * m[2] + m[3] * m[1]),
+    by = 2 * (m[1] * m[2] - m[3] * m[0]),
+    bz = 1 - 2 * (m[0] * m[0] + m[1] * m[1]);
+  a.copy(aim.exact).sub(mz);
+  const close = a.length() < 0.7;
+  if (close) a.copy(aim.dir);
+  a.normalize();
+  b.copy(aim.point).sub(mz).normalize();
+  const free = 0.09 + 0.03 * h.ads + 1.3 * a.angleTo(b) + h.tk * 1.2,
+    off = Math.acos(clamp(b.x * bx + b.y * by + b.z * bz, -1, 1)),
+    k = off > free ? Math.min(0.8, (off - free) / off) : 0;
+  if (k > 0) a.add(c.set(bx, by, bz).sub(b).multiplyScalar(k)).normalize();
+  // a barrel poked through a wall hits that wall
+  org.copy(mz);
+  const w = through(P, mz, c);
+  if (w) {
+    org.copy(P.eye);
+    org.y -= 0.18;
+    a.copy(w).sub(org).normalize();
+  }
+  rt.crossVectors(a, up.set(0, 1, 0)).normalize();
+  if (rt.lengthSq() < 0.1) rt.set(1, 0, 0);
+  up.crossVectors(rt, a);
+  const n = st.pellets,
+    sp = gun.spread,
+    r0 = Math.random() * 6.28,
+    from = mz.clone();
+  for (let i = 0; i < n; i++) {
+    let r, t;
+    if (n > 1) {
+      const ring = i === 0 ? 0 : i <= Math.ceil((n - 1) * 0.4) ? 0.48 : 1;
+      r = sp * (ring * 0.9 + Math.random() * 0.22);
+      t = r0 + i * 2.399;
+    } else {
+      r = sp * Math.sqrt(Math.random()) * (0.55 + 0.45 * Math.random());
+      t = Math.random() * 6.283;
+    }
+    const dir = a
+      .clone()
+      .addScaledVector(rt, Math.cos(t) * r)
+      .addScaledVector(up, Math.sin(t) * r)
+      .normalize();
+    G.ballistics.fire({ origin: org, dir, stats: st, shooter: P.op, tracerFrom: from, own: true });
+  }
+  G.emit('shot', {
+    op: P.op,
+    own: true,
+    pos: from,
+    dir: a.clone(),
+    stats: st,
+    suppressed: st.suppressed,
+    left: g.ammo,
+    max: st.mag,
+    barrel: [bx, by, bz],
+  });
+  // what stays on the sights is the pattern of the gun, what swings back is the shove
+  const pat = st.pattern,
+    i = Math.min(shotN, 40),
+    pt = pat[i < pat.length ? i : pat.length - 6 + ((((i - pat.length) % 6) + 6) % 6)] || pat[i % pat.length],
+    one = 1 + h.one * 0.7,
+    kk = lerp(1.05, 0.86, gun.ads) * (1 - 0.14 * (P.crouch || 0)) * one,
+    zk = 1 / Math.pow(Math.max(1, lerp(1, st.zoom, gun.ads)), 0.35);
+  P.recoil(st.recoilV * D * pt[1] * kk * zk * (0.94 + Math.random() * 0.12), -st.recoilH * D * (pt[0] + (Math.random() - 0.5) * 0.35) * kk * zk);
+  const K = Math.min(3.2, st.kick) * (shotN ? 1 : 1.2) * zk * one;
+  cam3.kick(0.0042 * K, (Math.random() - 0.5) * 0.0036 * K, 0.11 * K);
+  P.shake(clamp(0.03 + st.kick * 0.035 * (n > 1 ? 1.5 : 1), 0.04, 0.3) * (st.suppressed ? 0.8 : 1));
+  shotN++;
+  bloom = Math.min(1, bloom + (n > 1 ? 0.5 : g.pistol ? 0.22 : 0.1 + st.kick * 0.03));
+}
+function doMelee() {
+  const P = G.player;
+  if (!P.alive) return;
+  P.forward(a);
+  const eye = P.eye,
+    w = G.world.raycast(eye, a, 1.75, {}),
+    h = G.ops.raycast(eye, a, w ? w.dist : 1.75, P.op);
+  if (h) {
+    const r =
+      G.ops.damage(h.op, {
+        amount: 110,
+        zone: h.zone,
+        joint: h.joint,
+        impulse: 60,
+        dir: a.clone(),
+        point: h.point,
+        shooter: P.op,
+        stats: { name: 'Melee', melee: true },
+      }) || {};
+    G.emit('opHit', {
+      op: h.op,
+      zone: h.zone,
+      point: h.point.clone(),
+      normal: h.normal,
+      dir: a.clone(),
+      amount: 110,
+      killed: !!r.killed,
+      shooter: P.op,
+      own: true,
+      melee: true,
+      dist: h.dist,
+    });
+    P.shake(0.25);
+    G.audio.play('meleeHit', { own: true });
+  } else if (w) {
+    G.world.melee?.(eye, a, 1);
+    P.shake(0.2);
+    G.audio.play('meleeWall', { own: true, pos: w.point });
+  }
+}
+// ------------------------------------------------------------------ per frame
+function step(me, dt) {
+  const g = cur(),
+    P = G.player,
+    I = G.input,
+    T = I.toggles || {},
+    h = hold();
+  if (!g || !me.spec) return;
+  me.ammo.mag = g.ammo;
+  me.ammo.reserve = g.reserve;
+  if (!h) return;
+  if (!P.alive) {
+    me.busy = me.ready = false;
+    me.ads = P.ads = 0;
+    prev = false;
+    return; // what fell from his hands stays on the floor
+  }
+  h.ext = true;
+  if (h.over?.loop && !h.over.job && !P.busy) h.over.end = true; // the work is done, hands back to the gun
+  if (P.op.spec !== g.spec) {
+    // what others, the sounds and the recorder see in his hands
+    P.op.spec = g.spec;
+    P.op.stats = g.st;
+  }
+  // ---- the right gun in the right hands
+  if (h.gun?.id !== g.def.id && (!h.sw || h.sw.id !== g.def.id) && (!acts.busy(P.op) || fresh)) h.equip(g.def.id, fresh || !h.gun, g);
+  if (h.gun && h.inv[h.gun.id] !== g && h.gun.id === g.def.id) {
+    h.gun = null;
+    h.equip(g.def.id, true, g);
+  }
+  fresh = false;
+  const live = P.alive && P.view !== 'drone' && G.match.phase !== 'menu' && !hidden,
+    it = h.c.intent;
+  cool = Math.max(cool - dt, -0.05);
+  altCool -= dt;
+  buf -= dt;
+  vaultT = Math.max(0, vaultT - dt);
+  if (!live) {
+    me.busy = false;
+    me.ads = P.ads = 0;
+    it.aiming = it.fire = false;
+    it.ready = P.alive && G.match.phase !== 'over' ? false : it.ready;
+    prev = false;
+    return;
+  }
+  // ---- buttons
+  const fire = !!I.held?.fire,
+    tap = I.pressed('fire') || (fire && !prev);
+  prev = fire;
+  holdT = fire ? holdT + dt : 0;
+  const mode = g.st.modes[g.mode] || 'semi',
+    working = acts.busy(P.op);
+  if (tap) buf = g.st.rpm < 200 ? 0.34 : 0.2; // long enough to bring the gun up first
+  if (I.pressed('alt') && !P.safe) me.fireAlt();
+  if (!P.safe) {
+    if (I.pressed('reload')) me.reload();
+    if (I.pressed('swap') && !P.busy && !working) me.equip(me.slot === 'primary' ? 'secondary' : 'primary');
+    if (I.pressed('melee')) me.melee();
+  }
+  if (h.rl) {
+    if (P.sprint && h.rl.kind !== 'shell' && h.rl.t < 0.12) h.stopReload(); // sprinting off right away cancels, later he finishes on the run
+    if (h.rl && h.rl.kind === 'shell' && (tap || fire) && g.ammo > 0) stop = true;
+    if (stop && h.rl && h.rl.t < 0.4) {
+      h.stopReload();
+      stop = false;
+      if (h.needRack) {
+        h.needRack = false;
+        h.cyc = 0;
+      }
+    }
+  } else stop = false;
+  if (tap && !P.sprint && g.ammo <= 0 && !h.rl && !h.sw && cool <= 0 && !P.safe && !working) {
+    dry();
+    cool = 0.12;
+    me.reload();
+  }
+  if (g.ammo <= 0 && g.reserve > 0 && !h.rl && !h.sw && h.cyc < 0 && G.time - lastShot > 0.28 && !P.busy && !working && !P.safe) me.reload();
+  if (wantRl > 0 && (wantRl -= dt) > 0 && h.cyc < 0 && h.reload()) wantRl = 0;
+  // ---- the trigger. Keeping it down repeats semis, bursts and hand-worked guns; the short wait means one tap is always one shot
+  const again = fire && holdT > HOLD_REPEAT && (mode !== 'semi' || g.st.modes.length < 2 || G.time - lastShot > SEMI_GAP),
+    want = mode === 'auto' ? fire || buf > 0 : mode === 'burst' ? burst > 0 || buf > 0 || again : buf > 0 || again;
+  if (want || fire) readyT = Math.max(readyT, 1);
+  if (want && g.ammo > 0 && can(h)) {
+    if (h.rl) h.stopReload();
+    if (mode === 'burst' && burst <= 0) burst = 3;
+    let n = 0;
+    do {
+      cool += 60 / g.st.rpm;
+      h.shoot();
+      n++;
+      if (mode === 'burst' && --burst <= 0) {
+        cool += 0.16;
+        break;
+      }
+    } while (mode === 'auto' && cool < 0 && g.ammo > 0 && n < 2);
+    if (mode !== 'auto' || !fire) buf = 0;
+  }
+  if (g.ammo <= 0) burst = 0;
+  if (G.time - lastShot > 0.22) shotN = 0;
+  bloom = Math.max(0, bloom - dt * (G.time - lastShot > 0.1 ? 4.2 : 1.2));
+  // ---- sights
+  const canAds = T.ads && !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
+  adsT = clamp(adsT + (canAds ? dt / (g.st.adsTime / 1000) : -dt / ((g.st.adsTime / 1000) * 0.82)), 0, 1);
+  const ae = smooth(adsT);
+  P.ads = me.ads = ae;
+  if (canAds !== lastAds) {
+    lastAds = canAds;
+    G.emit('ads', { on: canAds, own: true });
+  }
+  readyT -= dt;
+  me.ready =
+    !P.sprint &&
+    !P.safe &&
+    !P.busy &&
+    vaultT <= 0 &&
+    (canAds || ae > 0.3 || readyT > 0 || (h.rl && h.rl.t < 0.9) || P.downed || Math.abs(P.lean) > 0.2 || (P.op.danger ?? 0) > 0);
+  if (canAds) readyT = Math.max(readyT, 0.5);
+  me.zoom = g.st.zoom;
+  // ---- what his body is told
+  it.aiming = canAds;
+  it.ready = me.ready;
+  it.fire = want && me.ready;
+  it.reload = false;
+  it.aim[0] = aim.point.x;
+  it.aim[1] = aim.point.y;
+  it.aim[2] = aim.point.z;
+  const X = (it.exact ||= [0, 0, 0]);
+  X[0] = aim.exact.x;
+  X[1] = aim.exact.y;
+  X[2] = aim.exact.z;
+  // ---- spread
+  const mv = clamp((P.speed || 0) / 4.2, 0, 1.3),
+    air = P.grounded ? 0 : 1,
+    v = h.c.body?.vitals,
+    hurt = v ? 1 - v.arm.R : 0,
+    hs = g.st.spreadHip * 0.8 * (1 + mv * 0.55 + air * 1.6 - 0.22 * P.crouch) * (P.spreadMul || 1),
+    as = g.st.spreadAds * (1 + mv * 1.3 + air * 5);
+  me.spread =
+    lerp(hs, as, smooth(clamp((ae - 0.4) / 0.6, 0, 1))) * (1 + bloom * lerp(0.75, g.st.pellets > 1 ? 0 : 1.1, ae)) * (1 + h.one * 0.8 + hurt * 0.9);
+  // ---- a breathing scope moves the picture, dot and bullet stay together
+  const sway = g.st.zoom >= 2.2 ? ae * 0.0011 * g.st.sway * (1 - 0.45 * P.crouch) * (1 + clamp(P.speed, 0, 3) * 0.35) * (1 + hurt) : 0;
+  P.swayX = (Math.sin(G.time * 0.71) + 0.5 * Math.sin(G.time * 1.63 + 2)) * sway;
+  P.swayY = (Math.sin(G.time * 0.93 + 1) + 0.5 * Math.sin(G.time * 1.37)) * sway;
+  // ---- news about the reload
+  if (h.rl !== wasRl) {
+    if (h.rl) G.emit('reload', { own: true, stage: 'out', pos: P.pos, family: g.spec.family, cls: g.st.cls, dur: h.rl.dur });
+    else if (wasRl) G.emit('reload', { own: true, stage: 'done', pos: P.pos });
+    wasRl = h.rl;
+  }
+  me.busy = !!(h.rl || h.sw || h.cyc >= 0 || working);
+  me.ammo.mag = g.ammo;
+  me.ammo.reserve = g.reserve;
+  h.model?.glow?.(lightOn && g.st.light, g.st.laser && me.ready);
+  void damp;
+  void dropped;
+  void statsOf;
+}

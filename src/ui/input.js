@@ -19,6 +19,7 @@ export const BUTTONS = {
   swap: { a: 'r', x: 184, y: 162, r: 22, ic: 'swap', name: 'Swap weapon', gun: 1 },
   leanL: { a: 'r', x: 130, y: 189, r: 20, ic: 'leanl', name: 'Lean left' },
   leanR: { a: 'r', x: 83, y: 210, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
+  shoulder: { a: 'r', x: 34, y: 212, r: 18, ic: 'shoulder', name: 'Other shoulder', small: 1, gun: 1 },
   action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
   orders: { a: 'l', x: 58, y: 188, r: 31, ic: 'orders', name: 'Squad orders' },
   go: { a: 'l', x: 198, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
@@ -36,6 +37,7 @@ export const PRESETS = {
     ads: { a: 'r', x: 62, y: 258, k: 1.12 },
     leanL: { a: 'r', x: 134, y: 200 },
     leanR: { a: 'r', x: 86, y: 200 },
+    shoulder: { a: 'r', x: 38, y: 164 },
     jump: { a: 'r', x: 38, y: 110 },
     fire: { a: 'r', x: 114, y: 118 },
   },
@@ -45,7 +47,7 @@ const lefty = () => settings.layoutPreset === 'left',
 export const isSafe = () => !!G.player.safe && G.player.view !== 'drone';
 const STICK = { x: 128, y: 104, R: 50 },
   PRESS_TTL = 0.28;
-const KEYS = { KeyR: 'reload', Space: 'jump', KeyV: 'melee', KeyG: 'gadget', KeyX: 'gadgetNext', KeyT: 'drone', KeyM: 'map' },
+const KEYS = { KeyR: 'reload', Space: 'jump', KeyV: 'melee', KeyG: 'gadget', KeyZ: 'gadgetNext', KeyT: 'drone', KeyM: 'map' },
   ORDER_KEYS = { Digit3: 'follow', Digit4: 'hold', Digit5: 'stack', Digit6: 'breach', Digit7: 'clear', Digit8: 'move', Digit9: 'regroup' };
 const presses = {},
   ptr = new Map(),
@@ -65,7 +67,8 @@ let layer,
   stickPtr = null,
   editing = null,
   hid = {};
-let wheel = null,
+let gHeld = false,
+  wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
 const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !(input.device === 'mouse' && G.menu?.screen === 'roundend') && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
@@ -150,6 +153,7 @@ export const input = {
       this.toggles.ads = false;
     }
     if (wheel) wheelTick();
+    H.gadget = gHeld || !!(wheel && !wheel.on); // a throw is aimed while the button is down and goes when it is let go
     H.action = actSrc > 0 || actLatch > 0 || padS.action;
     if (actLatch > 0) actLatch--; // latches: a tap shorter than one frame still fires once
     if (G.player.sprint) this.leanDir = 0;
@@ -171,6 +175,8 @@ function releaseAll() {
   for (const p of ptr.values()) end(p, true);
   ptr.clear();
   keys.clear();
+  G.keys?.sheet(false);
+  gHeld = false;
   fireSrc = actSrc = fireLatch = actLatch = 0;
   stickPtr = null;
   autorun = false;
@@ -608,6 +614,9 @@ function btnDown(id) {
       T.crouch = !T.crouch;
       buzz(6);
       break;
+    case 'shoulder':
+      shoulder();
+      break;
     case 'leanL':
       input.leanDir = input.leanDir < 0 ? 0 : -1;
       buzz(5);
@@ -725,6 +734,7 @@ function end(p, cancelled) {
 
 // hold the gadget button: a small fan opens, slide to one and let go
 function wheelTick() {
+  if (G.gadgets.throwable?.()) return; // held: he aims the throw
   if (!wheel.on && performance.now() - wheel.t > 260 && (G.gadgets.slots?.length || 0) > 1) {
     wheel.on = true;
     buzz(10);
@@ -855,7 +865,7 @@ let noLock = false,
   mx = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
-  if (input.device !== 'mouse' || noLock || input.locked || G.replay?.mode === 'viewer') return;
+  if (input.device !== 'mouse' || noLock || input.locked || G.plan?.open || G.replay?.mode === 'viewer') return;
   const c = G.renderer?.domElement;
   if (!c?.requestPointerLock) {
     noLock = true;
@@ -892,11 +902,11 @@ function desktop() {
     const was = input.locked;
     input.locked = !!document.pointerLockElement;
     hadLock ||= input.locked;
-    if (was && !input.locked && isPlay()) G.menu?.pause?.();
+    if (was && !input.locked && isPlay() && !G.plan?.open) G.menu?.pause?.(); // the whiteboard wants the cursor
   });
   addEventListener('mousemove', e => {
     mx = e.clientX;
-    if (input.touch || !isPlay() || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    if (input.touch || !isPlay() || G.plan?.open || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
     if (G.wheel?.mode === 'mouse') return G.wheel.nudge(e.movementX, e.movementY);
     const k = 0.0021 * settings.mouseSens * adsK();
     input.look.x -= e.movementX * k;
@@ -916,6 +926,10 @@ function desktop() {
       G.hud.safePulse?.();
       return;
     }
+    if (e.button === 2 && gHeld) {
+      gHeld = false; // changed his mind
+      return;
+    }
     if (e.button === 0) {
       fireSrc = 1;
       fireLatch = 2;
@@ -928,6 +942,10 @@ function desktop() {
     } else if (e.button === 1) {
       if (!G.wheel?.begin('mouse')) G.hud.ping?.(M.w / 2, M.h / 2);
       e.preventDefault();
+    } else if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+      if (e.button === 3) shoulder();
+      else G.hud.ping?.(M.w / 2, M.h / 2);
     }
   });
   addEventListener('mouseup', e => {
@@ -963,7 +981,8 @@ function desktop() {
       if (e.code === 'Tab' && G.match.phase !== 'menu') e.preventDefault();
       return;
     }
-    if (/^(Space|Tab|Arrow|Key|Digit|Alt)/.test(e.code)) e.preventDefault();
+    if (G.plan?.open) return; // the whiteboard has its own keys
+    if (/^(Space|Tab|Arrow|Key|Digit|Alt|F1$)/.test(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
     const T = input.toggles;
@@ -1001,17 +1020,25 @@ function desktop() {
         G.hud.scoreboard?.(true);
         input.press('scoreboard');
         break;
-      case 'KeyZ':
+      case 'KeyJ':
         G.hud.ping?.(M.w / 2, M.h / 2);
         break;
-      case 'KeyH':
+      case 'KeyI':
         input.press('alt');
+        break;
+      case 'KeyX':
+        shoulder();
+        break;
+      case 'KeyH':
+      case 'F1':
+        G.keys?.sheet(true);
         break;
       case 'KeyR':
       case 'KeyV':
       case 'KeyG':
-      case 'KeyX':
+      case 'KeyZ':
         if (isSafe()) G.hud.safePulse?.();
+        else if (e.code === 'KeyG' && G.gadgets.throwable?.()) gHeld = true;
         else input.press(KEYS[e.code]);
         break;
       case 'KeyB':
@@ -1019,9 +1046,6 @@ function desktop() {
         break;
       case 'KeyL':
         G.gun.toggleLight?.();
-        break;
-      case 'KeyI':
-        G.gun.inspect?.();
         break;
       case 'KeyP':
         G.menu?.pause?.();
@@ -1037,6 +1061,11 @@ function desktop() {
   addEventListener('keyup', e => {
     keys.delete(e.code);
     if (e.code === 'KeyF') actSrc = 0;
+    if (e.code === 'KeyG' && gHeld) {
+      gHeld = false;
+      input.press('gadget');
+    }
+    if (e.code === 'KeyH' || e.code === 'F1') G.keys?.sheet(false);
     if (e.code === 'KeyY' && G.wheel?.mode === 'mouse') G.wheel.done();
     if (e.code === 'Tab') G.hud.scoreboard?.(false);
   });
@@ -1136,10 +1165,21 @@ function pad(dt) {
   if (E(2)) input.press(G.prompt ? 'action' : 'reload');
   padS.action = B(2) && !!G.prompt;
   if (E(3)) input.press('swap');
-  if (E(4)) input.press('gadget');
+  const lb = B(4);
+  if (lb !== padS.lb) {
+    padS.lb = lb;
+    if (lb && G.gadgets.throwable?.()) gHeld = true;
+    else if (lb || gHeld) {
+      gHeld = false;
+      input.press('gadget');
+    }
+  }
   if (E(13)) W?.go();
   if (E(11)) input.press('melee');
-  if (E(10)) padS.sprint = true;
+  if (E(10)) {
+    if (G.player.ads > 0.4) shoulder();
+    else padS.sprint = true;
+  }
   if (padS.my < 0.5) padS.sprint = false;
   if (E(14)) input.leanDir = input.leanDir < 0 ? 0 : -1;
   if (E(15)) input.leanDir = input.leanDir > 0 ? 0 : 1;
@@ -1184,13 +1224,41 @@ G.on('explosion', e => {
   const d = G.camera?.position.distanceTo(e.pos) ?? 99;
   if (d < 14) buzz(d < 6 ? 110 : 50);
 });
+/** the camera goes over the other shoulder */
+export function shoulder() {
+  if (!G.cam3 || !G.player.alive || inDrone()) return;
+  G.cam3.swap();
+  buzz(8);
+}
+export const PAD_KEYS = {
+  action: 'X',
+  gadget: 'LB',
+  gadgetNext: 'RB',
+  swap: 'Y',
+  reload: 'X',
+  drone: 'UP',
+  pause: 'START',
+  orders: 'RB',
+  go: 'DOWN',
+  orderWait: 'A',
+  crouch: 'B',
+  jump: 'A',
+  melee: 'R3',
+  ads: 'LT',
+  fire: 'RT',
+  lean: 'LEFT/RIGHT',
+  shoulder: 'L3',
+  sprint: 'L3',
+  scores: 'BACK',
+  move: 'STICK',
+};
 export const keyHint = n =>
   input.device === 'pad'
-    ? { action: 'X', gadget: 'LB', gadgetNext: 'RB', swap: 'Y', reload: 'X', drone: 'UP', pause: 'START', orders: 'RB', go: 'DOWN', orderWait: 'A' }[n]
+    ? PAD_KEYS[n]
     : {
         action: 'F',
         gadget: 'G',
-        gadgetNext: 'X',
+        gadgetNext: 'Z',
         swap: '1/2',
         reload: 'R',
         drone: 'T',
@@ -1200,8 +1268,18 @@ export const keyHint = n =>
         melee: 'V',
         ads: 'RMB',
         lean: 'Q/E',
-        ping: 'Z',
-        alt: 'H',
+        ping: 'J',
+        alt: 'I',
+        shoulder: 'X',
+        fire: 'LMB',
+        sprint: 'SHIFT',
+        mode: 'B',
+        light: 'L',
+        scores: 'TAB',
+        map: 'M',
+        loadout: 'K',
+        keys: 'H',
+        move: 'WASD',
         orders: 'Y',
         orderWho: 'U',
         orderWait: 'O',

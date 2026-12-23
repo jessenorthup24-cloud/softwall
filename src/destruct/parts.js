@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { G } from '../core/ctx.js';
 import { litMaterial, U } from '../core/materials.js';
+import { LAYERS } from '../house/layers.js';
 import { shadowMat } from './skins.js';
 import { OUTER } from './panels.js';
 const V = THREE.Vector3,
@@ -414,6 +415,20 @@ function boxVerts(vb, o, k, q, L, d) {
           rect = u.rect || null;
           break;
         }
+    // a thin board of foliage is one leaf, or a twig when it is square: cut out of black in the shader
+    let turn = false;
+    if (q.tex === 'leaves' && h[na] < 0.012 && !rect) {
+      const lo = h[ra] >= h[ua],
+        e = (lo ? h[ra] / h[ua] : h[ua] / h[ra]) || 1;
+      if (e > 1.45) {
+        lay = L('blade');
+        rect = [0, (k & 3) / 4, 1, ((k & 3) + 1) / 4];
+        turn = !lo;
+      } else {
+        lay = L('spray');
+        rect = [(k & 1) / 2, ((k >> 1) & 1) / 2, (k & 1) / 2 + 0.5, ((k >> 1) & 1) / 2 + 0.5];
+      }
+    }
     if (q.texX && na === 0) lay = L(q.texX);
     if (q.texZ && na === 2) lay = L(q.texZ);
     for (const [r, u] of CR) {
@@ -422,8 +437,8 @@ function boxVerts(vb, o, k, q, L, d) {
       l[ua] = us * u * h[ua];
       let U, W;
       if (rect) {
-        U = r < 0 ? rect[0] : rect[2];
-        W = u < 0 ? rect[1] : rect[3];
+        U = (turn ? u : r) < 0 ? rect[0] : rect[2];
+        W = (turn ? r : u) < 0 ? rect[1] : rect[3];
       } else if (q.wuv) {
         U = (rs * (c[ra] + l[ra])) / 2;
         W = (c[1] + l[1] - (q.base || 0)) / 2;
@@ -484,7 +499,7 @@ export function makePartMesh(vb, texArray) {
     vertBody:
       'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }',
     fragHead: 'varying vec2 vPm;',
-    fragAlbedo: 'emis+=vPm.x; ao*=vPm.y;',
+    fragAlbedo: `if(vLayer>${(LAYERS.spray - 0.5).toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
   });
   const m = (partMesh.mesh = new THREE.Mesh(g, partMesh.mat));
   m.frustumCulled = false;

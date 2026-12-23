@@ -799,7 +799,7 @@ export const hud = {
       c.style.transform = `translate(${-xr}px,0)`;
       d.style.transform = `translate(${xr}px,0)`;
     }
-    op(E.x, live && !end && !safe ? clamp(1 - ads * 2.2, 0, 1) * (P.sprint || P.busy ? 0.15 : 1) : 0);
+    op(E.x, live && !end && !safe && !(G.cam3?.scope > 0.3) ? (P.sprint || P.busy ? 0.12 : gun.ready ? 1 : 0.5) : 0);
     cls(E.x, 'sg', (gun.stats?.pellets || 1) > 1);
     cls(E.x, 'foe', !!P.aimFoe);
     for (const a of arcs) {
@@ -1096,6 +1096,7 @@ function markers(m, P, dr, planted) {
     for (const e of mk) op(e, 0);
     return;
   }
+  if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
   if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));

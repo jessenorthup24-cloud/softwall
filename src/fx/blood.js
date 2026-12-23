@@ -282,36 +282,10 @@ function patchBody() {
   );
   m.needsUpdate = true;
 }
-function wound(op, p, r) {
-  const rig = op.rig;
-  if (play || !rig) return; // a replay knows its patches from the recording
-  // nearest bone, then back to the rest pose the model was built in
-  tmp.copy(p).sub(op.pos).add(op.animPos);
-  let b = 0,
-    bd = 9;
-  for (let i = 0; i < NB; i++) {
-    const d = rig.P[i].distanceToSquared(tmp);
-    if (d < bd) {
-      bd = d;
-      b = i;
-    }
-  }
-  tmp.sub(rig.P[b]).applyQuaternion(q_.copy(rig.Q[b]).invert());
-  const X0 = REST[b][0] + tmp.x,
-    Y0 = REST[b][1] + tmp.y,
-    Z0 = REST[b][2] + tmp.z,
-    i = (op.patches = (op.patches ?? -1) + 1) % NW;
-  blood.onWound?.(op, i, X0, Y0, Z0, r);
-  if (!bodyMat || !op.body) return; // the player has no body of his own to stain
-  let w = worn.get(op);
-  if (!w) {
-    worn.set(op, (w = { w: EMPTY.map(v => v.clone()), body: op.body, soak: [] }));
-    op.body.onBeforeRender = () => set(w.w);
-    // the next body in the same batch must not inherit the patches
-    op.body.onAfterRender = () => set(EMPTY);
-  }
-  w.w[i].set(X0, Y0, Z0, r * 0.45);
-  w.soak[i] = r;
+function wound(op, p, dir, r, e, out) {
+  if (play || !op.human) return; // a replay knows its patches from the recording
+  const w = G.humans.wound(op, p, dir, { joint: out ? null : e.joint, size: r, exit: out, armor: e.surface === 'plate' || e.surface === 'helmet' });
+  if (w) blood.onWound?.(op, w);
 }
 const set = v => {
   if (!bodyMat) return;
@@ -352,7 +326,7 @@ function hit(e) {
   back.copy(e.dir).multiplyScalar(-0.75).addScaledVector(n, 0.55).normalize();
   out.copy(e.dir).normalize();
   F.setFloor(op.pos.y);
-  const me = op.isPlayer; // our own eyes are inside this body: nothing in front of them, only what lands behind
+  const me = op.isPlayer && G.view !== 'third'; // seen through his own eyes: nothing in front of them, only what lands behind
   if (!me) {
     // the strike itself reads at any blood setting: cloth dust, or metal where there is some
     if (arm > 0) {
@@ -415,8 +389,8 @@ function hit(e) {
   }
   if (e.killed && full && !me && !rep) for (let i = 1; i < 4; i++) jobs.push({ t: 0.13 * i, f: spurt, op, b: head ? 4 : 2, k: 1 - i * 0.22 });
   if (full && !e.blast) {
-    wound(op, p, clamp(0.05 * (0.6 + 0.4 * cal) * (1 - arm * 0.5), 0.028, 0.085));
-    if (through && !rep) wound(op, ex, clamp(0.065 * (0.6 + 0.4 * cal), 0.04, 0.11));
+    wound(op, p, e.dir, clamp(0.075 * (0.6 + 0.4 * cal) * (1 - arm * 0.5), 0.04, 0.11), e, false);
+    if (through && !rep) wound(op, ex, back, clamp(0.09 * (0.6 + 0.4 * cal), 0.05, 0.14), e, true);
   }
 }
 function groundFan(j) {
@@ -530,7 +504,7 @@ export const blood = {
     wallSplat(ex.clone(), out.clone(), k, false, level() === 2);
   },
   update(dt) {
-    if (!bodyMat) patchBody();
+    // the clothes soak in src/body/skin.js
     for (let i = jobs.length - 1; i >= 0; i--) {
       const j = jobs[i];
       if ((j.t -= dt) > 0) continue;
@@ -620,7 +594,7 @@ Object.assign(blood, {
 G.on('opHit', hit);
 G.on('footstep', step);
 const downed = e => {
-  if (!e.op || !F || level() < 2 || e.op.isPlayer) return;
+  if (!e.op || !F || level() < 2) return;
   for (let i = 1; i < 4; i++) jobs.push({ t: 0.16 * i, f: spurt, op: e.op, b: 1, k: 0.8 });
 };
 G.on('opDowned', downed);
@@ -628,7 +602,7 @@ G.on('opRevived', e => track.delete(e.op));
 const killed = e => {
   const op = e.op;
   if (!op || !F || !level()) return;
-  if (e.blast && !op.isPlayer) {
+  if (e.blast) {
     tmp.copy(op.pos);
     tmp.y += 1.1;
     F.setFloor(op.pos.y);
