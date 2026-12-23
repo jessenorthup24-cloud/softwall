@@ -4,6 +4,7 @@ import { G } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { levelAt, levelY, stairs, onStair } from './draw.js';
 import { nearDoor } from './board.js';
+import { gap } from './route.js';
 const V = THREE.Vector3,
   R = Math.random,
   hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z),
@@ -38,8 +39,8 @@ function attack(mates, site) {
     const i = w.rooms.findIndex(r => !out(r));
     if (i < 0 || !out(w.rooms[1 - i])) continue;
     const k = i ? -1 : 1,
-      at = d => new V(w.center.x + w.n[0] * d, w.O[1], w.center.z + w.n[2] * d);
-    cand.push({ wall: w, in: at(0.9 * k), out: at(-0.9 * k), room: w.rooms[i] });
+      q = gap(w, w.w / 2, -k, 0);
+    if (q && Math.abs(w.O[1]) < 0.3) cand.push({ wall: w, at: q, in: q.in, out: q.out, room: w.rooms[i] });
   }
   const ok = cand.filter(
     q => nav.cell(q.out, 2, true) >= 0 && nav.cell(q.in, 2, true) >= 0 && Math.abs(nav.pos(nav.cell(q.out, 2, true)).y - q.out.y) < 0.8,
@@ -62,12 +63,9 @@ function attack(mates, site) {
     plant = mates.length > 1 ? 1 : 0;
   mates.forEach((m, i) => {
     const g = m.op.gear || {},
-      e =
-        ok.find(
-          q =>
-            (!q.wall || (g.breach > 0 && used.filter(u => u.wall).length < 2)) &&
-            used.every(u => u === q || hyp(u.out, q.out) > (i < 2 && used.length < 2 ? 3 : 1)),
-        ) || ok[0];
+      can = q => !q.wall || (g.breach > 0 && used.filter(u => u.wall).length < 2),
+      clear = D => ok.find(q => can(q) && used.every(u => hyp(u.out, q.out) > D || Math.abs(u.out.y - q.out.y) > 1.5)),
+      e = clear(3.5) || clear(1.5) || ok.find(can);
     if (!e) return;
     used.push(e);
     const a = nav.path(m.op.pos, e.out, O),
@@ -92,7 +90,7 @@ function attack(mates, site) {
         raw.push(P3(d.in));
         end = d.in;
       }
-    } else if (e.wall) stops.push({ ...P3(e.out.clone().lerp(e.in, 0.5)), cross: true, k: 'wall', wait: true });
+    } else if (e.wall) stops.push({ x: e.at.x, z: e.at.z, l: 0, cross: true, k: 'wall', wait: true });
     let k = 'clear',
       q = null;
     if (i === plant) {

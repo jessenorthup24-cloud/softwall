@@ -258,7 +258,7 @@ export function layers(level, site) {
         z = s.pos[2],
         h = Math.abs(x) > Math.abs(z);
       const X = h ? (x > 0 ? 10.4 : -10.3) : z > 0 ? -9.3 : 6.6,
-        Z = h ? (x > 0 ? 6.6 : -5.6) : z > 0 ? 7.6 : -8.15;
+        Z = h ? (x > 0 ? 6.6 : -7.4) : z > 0 ? 7.6 : -8.15;
       if (h) s.name.split(' ').forEach((t, i) => text(yard, t, X, Z + i * 0.8, 0.5));
       else text(yard, s.name, X, Z, 0.55);
     }
