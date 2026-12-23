@@ -427,7 +427,7 @@ export const ops = {
       op.brain?.onHurt(h, amt);
     } else G.emit('playerHurt', { amount: amt, dir: h.dir, shooter: h.shooter });
     if (op.hp > 0) return { killed: false };
-    if (!op.downed && G.downed?.take?.(op, h)) return { killed: false, downed: true };
+    if (!op.downed && G.downed?.take?.(op, h, amt)) return { killed: false, downed: true };
     this.kill(op, h);
     return { killed: true };
   },

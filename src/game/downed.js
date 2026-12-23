@@ -10,6 +10,8 @@ export const RULES = {
   maxDowns: 2, // the third knock in a round is a death
   grace: 0.7, // seconds after going down in which nothing can finish him, so one burst does not do both
   bodyHp: 55, // damage that finishes a man on the floor
+  headKill: 70, // a head hit that takes this much kills outright...
+  headOver: 25, // ...and so does one that deals this much more than he had left
   blastOver: 60, // an explosion that deals this much more than he had left kills outright
   revive: 4.5, // seconds of holding
   reviveHp: 40,
@@ -18,8 +20,9 @@ export const RULES = {
   giveUp: 1.6, // seconds of holding to give up
   calledFor: 9, // a shout for help counts this long
   shoutEvery: 6,
-  finish: { recruit: 0.1, veteran: 0.45, elite: 0.85 }, // chance that a bot will ever bother to finish a given man
-  answer: { recruit: 0.35, veteran: 0.75, elite: 1 }, // chance that he shoots back at one who is shooting
+  shake: 0.085, // aim error of a bot shooting from the floor
+  finish: { recruit: 0.05, veteran: 0.22, elite: 0.65 }, // chance that a bot will ever bother to finish a given man
+  answer: { recruit: 0.25, veteran: 0.5, elite: 0.9 }, // chance that he shoots back at one who is shooting
 };
 const V = THREE.Vector3,
   a = new V(),
@@ -152,9 +155,9 @@ function heat(team, p, rad, maxAge) {
 export const downed = {
   RULES,
   // ops.damage asks this when somebody's health runs out. True: he goes down instead of dying.
-  take(op, h) {
+  take(op, h, dealt) {
     if (h.finish || h.fall || G.match.phase !== 'action') return false;
-    if (h.zone === 'head' && !h.blast) return false;
+    if (h.zone === 'head' && !h.blast && (dealt >= RULES.headKill || -op.hp >= RULES.headOver)) return false;
     if (h.blast && -op.hp >= RULES.blastOver) return false;
     if ((op.downs || 0) >= RULES.maxDowns) return false;
     if (!list().some(o => o !== op && o.team === op.team && standing(o))) {
@@ -268,7 +271,7 @@ export const downed = {
       me = B.op;
     if (G.time - d.t0 < 1.1) return null;
     let w = d.will.get(me.id);
-    if (!w) d.will.set(me.id, (w = { fin: rnd() < (RULES.finish[me.skill] ?? 0.45), ans: rnd() < (RULES.answer[me.skill] ?? 0.75) }));
+    if (!w) d.will.set(me.id, (w = { fin: rnd() < (RULES.finish[me.skill] ?? 0.22), ans: rnd() < (RULES.answer[me.skill] ?? 0.5) }));
     if (G.time - d.shotT < 2.2 && w.ans) return D < 5 ? -8 : -12;
     if (!w.fin) return null;
     return d.by ? -14 : -24;
@@ -290,8 +293,8 @@ export const downed = {
       if (!mine && d.claim && standing(d.claim) && G.time - d.claimT < 0.6 && D > d.claimD - 4) continue;
       if (D > (n.isPlayer ? 26 : 17) + (call ? 14 : 0) || G.time < (d.skip?.get(o.id) || 0)) continue;
       if (d.by !== o && n.bleed < D / 3.6 + 0.6) continue;
-      let u = (n.isPlayer ? 0.93 : 0.78) + (call ? 0.14 : 0) + (mine ? 0.1 : 0) - D * 0.013;
-      u -= heat(o.team, n.pos, 9, 2.5) * 0.22 + heat(o.team, n.pos, 13, 6) * 0.08;
+      let u = (n.isPlayer ? 0.98 : 0.85) + (call ? 0.14 : 0) + (mine ? 0.1 : 0) - D * 0.013;
+      u -= heat(o.team, n.pos, 9, 2.5) * 0.16 + heat(o.team, n.pos, 13, 6) * 0.05;
       if (G.time < d.hotT) u -= 0.4;
       u -= Math.min(0.2, nav.dangerAt(o.team, n.pos) * 0.05);
       if (B.supp > 0.6) u -= 0.15;
@@ -299,10 +302,12 @@ export const downed = {
       // the round comes first
       if (o.team === 'attack') {
         if (o.job === 'plant' || (M.time < 28 && M.plant.state === 'none')) u -= 0.5;
+        if (M.plant.state === 'planted') u -= D > 5 ? 0.3 : 0; // guard the charge
+        else if (M.time > 60) u += 0.04; // they have time and need the numbers
       } else if (M.plant.state === 'planted') {
         if (B.goal?.k === 'defuse' || M.plant.timer < 18) u -= 0.8;
         else u -= 0.15;
-      }
+      } else if (B.role === 'anchor' && !M.site.rooms.includes(nav.room(n.pos)?.id)) u -= n.isPlayer ? 0.05 : 0.16; // anchors do not leave the site for it
       if (d.by === o) u += d.prog * 0.5; // nearly done: see it through
       if (u > bu) {
         bu = u;
@@ -438,15 +443,15 @@ export const downed = {
       }
     } else if (B.hasDest) B.stop();
     B.aim(dt);
-    B.err = Math.max(B.err, 0.05);
+    B.err = Math.max(B.err, RULES.shake);
     o.aimP += Math.cos(B.ex * 2.7) * 0.016;
     o.yaw = o.aimY += Math.sin(B.ex * 2.1) * 0.028;
     d.up = damp(d.up, settled && !d.by && !d.goal && (B.target || (o.lastHit && G.time - o.lastHit.t < 4)) ? 1 : 0, 6, dt);
     o.aimUp = d.up;
     if (o.ammo <= 0) B.reload();
     const am = o.ammo;
-    if (settled && !d.by) B.shoot(dt);
-    if (o.ammo < am) B.nextShot = Math.max(B.nextShot, G.time + R(0.4, 0.75));
+    if (G.time - d.t0 > 2.2 && !d.by) B.shoot(dt);
+    if (o.ammo < am) B.nextShot = Math.max(B.nextShot, G.time + R(0.8, 1.5));
   },
   // where to crawl: out of the line of fire, or towards the nearest teammate, or nowhere
   plan(B, d) {

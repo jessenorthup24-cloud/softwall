@@ -36,7 +36,7 @@ export function buildDownedHud(downed) {
   const p = (E.p = el('div', 'dnp', H));
   E.t = el('b', 'tape', p, 'You are down');
   E.s = el('span', '', p, '');
-  E.c = el('button', 'btn', p);
+  E.c = el('button', 'btn dnc', H);
   E.c.append(icon('helmet', 18));
   el('span', '', E.c, 'Call for help');
   E.k = el('kbd', '', E.c, 'G');
@@ -75,7 +75,7 @@ export function hudUpdate(dt) {
   if (lie) {
     const k = clamp(op.bleed / op.dn.max, 0, 1),
       beat = Math.pow(Math.abs(Math.sin(G.time * (3.4 - k * 1.2))), 6);
-    E.v.style.transform = `scale(${(1.02 + k * 0.62 - beat * 0.05).toFixed(3)})`;
+    E.v.style.transform = `scale(${(0.86 + k * 0.42 - beat * 0.035).toFixed(3)})`;
     E.v.style.opacity = (low * (0.96 - k * 0.12)).toFixed(2);
     set(E.n, String(Math.ceil(op.bleed)));
     E.f.style.transform = `scaleX(${k.toFixed(3)})`;
@@ -86,10 +86,11 @@ export function hudUpdate(dt) {
   cls(E.r, 'on', q);
   if (q) {
     E.rc.setAttribute('stroke-dashoffset', (C * (1 - q.dn.prog)).toFixed(1));
-    set(E.rt, op.downed ? q.dn.by.name + ' has you' : 'Picking up ' + q.name);
+    set(E.rt, op.downed ? q.dn.by.name + ' has you' : input.touch ? '' : 'Picking up ' + q.name);
   }
   const panel = on && low > 0.6;
   cls(E.p, 'on', panel);
+  if (!panel) cls(E.c, 'on', false);
   if (!panel || (txT -= dt) > 0) return;
   txT = 0.2;
   const d = op.dn,

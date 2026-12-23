@@ -514,7 +514,7 @@ function feed(e, how) {
   if (e.zone === 'head') r.append(icon('skull', 14));
   el('span', side(e.op), r).textContent = nm(e.op);
   const tag = how === 'down' ? 'down' : how === 'up' ? 'back up' : e.bled ? 'bled out' : e.finish ? 'finished' : '';
-  if (tag) el('span', 'tg' + (how ? ' ' + how : ''), r).textContent = tag;
+  if (tag) el('em', how === 'down' ? 'fdn' : how === 'up' ? 'fup' : '', r).textContent = tag;
   while (E.feed.children.length > (M.h / M.s < 420 ? 3 : 5)) E.feed.firstChild.remove();
   setTimeout(() => {
     r.classList.add('out');
@@ -1108,7 +1108,7 @@ function markers(m, P, dr, planted) {
     return;
   }
   if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
-  else if (m.site && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
+  else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
   const L = G.ops.list;
   fwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
@@ -1176,7 +1176,7 @@ export function drawBoard(root) {
       .sort((a, b) => (b.kills || 0) - (a.kills || 0))
       .map(
         o =>
-          `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${o.stats?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
+          `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${(o.main?.stats || o.stats)?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
       )
       .join('');
   root.innerHTML = `<div class="sbh"><b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b></div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table><table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table></div>`;
