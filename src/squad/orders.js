@@ -532,8 +532,8 @@ function opener(T, B, o, dt) {
       was = d.gi;
     for (let i = 0; i < 18; i++) {
       const q = (d.gi = ((d.gi ?? -1) + 1) % 18);
-      u = [0, -0.26, 0.26][q % 3];
-      h = [1.1, 0.75, 0.4, 1.45, 0.14, 1.68][(q / 3) | 0];
+      u = [0, -0.28, 0.28][q % 3];
+      h = [1.1, 0.75, 0.4, 1.42, 0.14, 1.74][(q / 3) | 0];
       from
         .copy(P.c)
         .addScaledVector(P.r, u)
@@ -846,6 +846,7 @@ const ENTRY = {
       // over the threshold first, then along the wall to his corner
       const V2 = P.kind === 'window' ? { vault: 0.04, near: 0.6 } : P.kind === 'hatch' ? { drop: 0.05, near: 0.9 } : { near: 0.5 };
       if (!d.th) {
+        if (P.kind === 'wall') B.wantC = 1; // duck through the hole
         if (go(B, P.b, 4, V2) || (Math.abs(o.pos.y - P.b.y) < 1 && nav.room(o.pos)?.id === P.rb?.id && P.rb)) d.th = true;
         eyes(B, d.corner);
         return;
