@@ -2987,7 +2987,7 @@ export class Brain {
     if (this.burst <= 0) this.pause = G.time + (R(0.13, 0.42) * (D > 10 ? 1.4 : 0.8) * (n && busy(n) ? 0.5 : 1)) / this.sk.burst;
   }
 }
-const busy = n => n.job === 'plant' || n.job === 'defuse';
+const busy = n => n.job === 'defuse'; // not for the man planting: the attack needs that chance, above all in the cellar
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
 const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
