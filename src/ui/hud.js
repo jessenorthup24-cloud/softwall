@@ -1096,6 +1096,7 @@ function markers(m, P, dr, planted) {
     for (const e of mk) op(e, 0);
     return;
   }
+  if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
   if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));

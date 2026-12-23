@@ -4,7 +4,27 @@
 import { G, standing, clamp } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { charge, use, known } from '../ops/ai.js';
-import { V, hyp, WALK, pathLen, walk, snap, outside, roomName, portalOf, stackSpots, inRoom, lane, sees, open, boarded, steel } from './geo.js';
+import {
+  V,
+  hyp,
+  WALK,
+  pathLen,
+  walk,
+  snap,
+  outside,
+  roomName,
+  portalOf,
+  stackSpots,
+  inRoom,
+  lane,
+  sees,
+  open,
+  boarded,
+  steel,
+  exposure,
+  clearedRoom,
+  resetExposure,
+} from './geo.js';
 import * as form from './follow.js';
 const a = new V(),
   b = new V(),
@@ -121,12 +141,14 @@ export class Task {
     if (this.over) return;
     this.over = true;
     this.go = true;
+    this.ok = ok;
+    this.why = why;
     const i = live.indexOf(this);
     if (i >= 0) live.splice(i, 1);
     log.push({ id: this.id, sub: this.sub, ok, why: why || '', t: G.time - this.t0, n: this.men.length });
     if (log.length > 200) log.shift();
     if (text) say(this.men.find(standing), text, ok ? 'check' : 'back');
-    for (const o of this.men) if (o.orders?.T === this) resume(o);
+    for (const o of this.men) if (o.orders?.T === this) resume(o, this);
   }
 }
 const fresh = o => {
@@ -151,7 +173,12 @@ export function assign(o, od) {
 }
 // the order a man goes back to when a small job is done
 const lasting = od => (od ? (od.T && !od.T.over && DEF[od.id]?.stay ? od : od.T ? od.prev || null : od) : null);
-function resume(o) {
+// src/squad/queue.js hangs a drawn plan in here: true when it has the next order ready
+export const hooks = { next: null };
+export const isSmall = id => !!DEF[id]?.small;
+export const define = (id, def) => (DEF[id] = Object.assign(def, { go, lock }));
+function resume(o, T) {
+  if (hooks.next?.(o, T)) return;
   const p = o.orders?.prev;
   if (p?.T && !p.T.over) {
     p.T.men.push(o);
@@ -188,7 +215,7 @@ export function portal(ctx) {
   }
   const p = G.player.pos,
     w = ctx.wall || ctx.opening?.panel,
-    k = `${ctx.kind}|${ctx.opening?.id || w?.id}|${ctx.opening ? '' : Math.round(ctx.point.x * 3) + ',' + Math.round(ctx.point.z * 3)}|${nav.room(p)?.id}|${w ? (p.x - w.O[0]) * w.n[0] + (p.z - w.O[2]) * w.n[2] >= 0 : ''}|${Math.round(p.y)}`;
+    k = `${ctx.kind}|${ctx.stair ? ctx.stair.id + ctx.up : ctx.opening?.id || w?.id}|${ctx.opening ? '' : Math.round(ctx.point.x * 3) + ',' + Math.round(ctx.point.z * 3)}|${nav.room(p)?.id}|${w ? (p.x - w.O[0]) * w.n[0] + (p.z - w.O[2]) * w.n[2] >= 0 : ''}|${Math.round(p.y)}`;
   if (!ways.has(k)) ways.set(k, portalOf(ctx, p));
   return ways.get(k);
 }
@@ -250,14 +277,22 @@ function share(T, men, P, clear) {
 }
 const stackLabel = (T, o) => {
   const d = T.d(o);
-  return T.P.kind === 'hatch' ? 'At the hatch' : d.k === 3 ? 'Watching the rear' : d.side ? 'Stacked right' : 'Stacked left';
+  return T.P.stair
+    ? 'At the stairs'
+    : T.P.kind === 'hatch'
+      ? 'At the hatch'
+      : d.k === 3
+        ? 'Watching the rear'
+        : d.side
+          ? 'Stacked right'
+          : 'Stacked left';
 };
 // stand at the wall, weapon on the opening, the last man on a side looks back
 function stand(T, B, o, dt) {
   const d = T.d(o),
     P = T.P,
     // once in place a nudge from a neighbour does not send him off again
-    at = go(B, d.p, hyp(o.pos, d.p) > 6 ? 4.8 : 3.4, { danger: 1.5, near: d.here ? 0.6 : 0.24 });
+    at = go(B, d.p, hyp(o.pos, d.p) > 6 ? (inside(o) ? 3.9 : 4.8) : 3.4, { danger: 1.5, near: d.here ? 0.6 : 0.24 });
   // up against the wall is the safe place: shoot on the way there, do not stop for it in front of the opening
   o.orders.u = 1.25;
   d.here = at;
@@ -312,6 +347,7 @@ function around(p, men, o = {}) {
         let s = R * 0.5 + hyp(b, m.pos) * 0.12 + (nav.doorNear(b, 0.9) ? 4 : 0) + (form.inLane(b, 0.6, 5) ? 1.5 : 0);
         if (o.see && !sees(b, o.see, 1.5, o.hs ?? 1.2)) s += 6;
         if (o.score) s += o.score(b);
+        if (s < bs) s += exposure(b) * (o.expo ?? 3);
         if (s < bs && (ring === 0 || nav.straight(p, b) || (s += 3) < bs)) {
           bs = s;
           best = b.clone();
@@ -357,7 +393,7 @@ const ownNear = (q, r, but) =>
       hyp(o.pos, q) < r &&
       G.world.los(a.set(q.x, q.y + 0.35, q.z), b.set(o.pos.x, o.pos.y + (o.downed ? 0.3 : 1.1), o.pos.z)),
   );
-const FUSE = { frag: 2.7, flash: 1.9, smoke: 1.5, impact: 1.1 },
+const FUSE = { frag: 2.7, flash: 1.45, smoke: 1.5, impact: 1.1 },
   NADE = { frag: 'frag', flash: 'flashbang', smoke: 'smoke', impact: 'impact grenade' },
   BLAST = { frag: 4.8, impact: 3 };
 // where a grenade meant for this context lands
@@ -384,7 +420,7 @@ function aimPoint(ctx, id) {
 }
 const eyeAt = p => new V(p.x, p.y + 1.6, p.z);
 // a place from which o can throw at q
-function throwSpot(o, q, P, k) {
+function throwSpot(o, q, P, k, from) {
   const min = k === 'frag' ? 3.6 : k === 'impact' ? 3 : 1.6,
     ok = p => {
       const D = hyp(p, q) + Math.abs(p.y - q.y);
@@ -403,8 +439,9 @@ function throwSpot(o, q, P, k) {
       [0, 2],
     ])
       L.push(a.copy(P.a).addScaledVector(P.r, r).addScaledVector(P.n, n).clone());
+  if (P?.stair) for (const k of [0.2, 0.35, 0.5, 0.62]) L.push(P.foot.clone().lerp(P.c, k));
   // the player sees the place, so a step beside him will do
-  const p = G.player.pos;
+  const p = from || G.player.pos;
   for (const R of [0.9, 1.4, 0.5, 2.1]) for (let i = 0; i < 8; i++) L.push(new V(p.x + Math.cos(i * 0.785) * R, p.y, p.z + Math.sin(i * 0.785) * R));
   let best = null,
     bs = 1e9;
@@ -643,6 +680,9 @@ function sweepPlan(T, men, r) {
       const p = snap(new V(q.min[0] + (q.max[0] - q.min[0]) * u, q.min[1], q.min[2] + (q.max[2] - q.min[2]) * v), 4);
       if (p && parts(nav.room(p)).some(z => R.includes(z)) && pts.every(z => hyp(z, p) > 1.8)) pts.push(p);
     }
+  // what somebody already sees from where he stands needs nobody to walk into the open for it
+  const all = T.up || men;
+  for (let k = pts.length; k--;) if (exposure(pts[k]) > 0.2 && all.some(o => sees(o.pos, pts[k], 1.5, 0.9))) pts.splice(k, 1);
   const n = men.length;
   T.sweep = Math.max(1, Math.min(2, Math.ceil(pts.length / n)));
   for (const o of men) T.d(o).pts = [];
@@ -684,7 +724,22 @@ function sweep(T, B, o, dt) {
 function report(T, r) {
   if (!r || outside(r)) return T.end(true, '', 'We are out');
   if (hot(r) && T.t < 14) return;
+  if (!hot(r)) clearedRoom(r);
   T.end(true, '', hot(r) ? `Contact, ${roomWord(r)}` : `${roomWord(r)} clear`);
+}
+// of the places on the list, the one the next rooms see least of; earlier ones are better otherwise
+function quietest(P, list, taken) {
+  let best = null,
+    bs = 1e9;
+  list.forEach((q, i) => {
+    const p = inRoom(P, [q], taken),
+      s = p ? i * 0.12 + exposure(p) : 1e9;
+    if (s < bs) {
+      bs = s;
+      best = p;
+    }
+  });
+  return best;
 }
 // who goes when, and to which corner
 function lineUp(T, up) {
@@ -709,7 +764,7 @@ function lineUp(T, up) {
     d.to =
       (P.kind === 'hatch'
         ? around(P.b, [o], { min: 1.2, same: true, gap: 1, score: q => (taken.some(z => hyp(z, q) < 1.1) ? 5 : 0) })[0].p
-        : inRoom(
+        : quietest(
             P,
             i < 2
               ? [
@@ -736,7 +791,9 @@ function lineUp(T, up) {
 const ENTRY = {
   begin(T, x) {
     const men = T.men;
-    let P = T.P || portal(T.ctx);
+    T.quick = x.quick; // from a drawn plan: only through
+    T.only = x.only; // or only open it
+    let P = T.P || (T.quick || T.only ? portalOf(T.ctx, x.from) : portal(T.ctx));
     // they already stand at it
     const S = men.map(o => o.orders?.T).find(q => q && q.id === 'stack' && P && q.P.c.distanceTo(P.c) < 0.8);
     if (S && S.P.n.dot(P?.n || UP) > 0.5) P = S.P;
@@ -761,7 +818,7 @@ const ENTRY = {
       if (c) return tooClose(c);
     }
     const far = T.how === 'charge' ? (P.kind === 'hatch' ? 1.9 : Math.max(0.45, 1.9 - P.w / 2)) : 0.42;
-    T.flow = x.flow && T.how === 'open' && !nade;
+    T.flow = x.flow && T.go && T.how === 'open' && !nade; // told to wait: out of sight, not on the threshold
     if (!T.flow) {
       if (!share(T, men, P, far)) share(T, men, P, 0.42);
     }
@@ -801,6 +858,7 @@ const ENTRY = {
     }
     if (T.ph === 1) {
       const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P, true) : T.opened;
+      if (ok && T.only) return T.end(true);
       if (ok) return T.nade ? T.next(2) : lineUp(T, up);
       if (T.how === 'charge' && T.placed && !T.placed.charge) {
         // it went off and nothing gave: steel buckles first, the second one opens it
@@ -838,6 +896,7 @@ const ENTRY = {
     if (T.ph === 3) {
       if (all(d => d.in) || T.t > 13 + up.length) {
         if (!up.some(o => T.d(o).in)) return T.end(false, 'Could not get in', 'We cannot get through');
+        if (T.quick) return T.end(true);
         if (outside(P.rb)) return report(T, P.rb);
         sweepPlan(T, up, P.rb);
         T.next(4);
@@ -845,6 +904,8 @@ const ENTRY = {
       return;
     }
     if (T.ph === 4) {
+      // time spent fighting is not time spent looking round
+      if (up.some(o => o.brain?.target)) T.t -= dt * 0.8;
       if (all(d => d.swept) || T.t > 16) report(T, T.room);
     }
   },
@@ -855,7 +916,7 @@ const ENTRY = {
     if (T.ph === 0 || T.ph === 1) {
       if (T.flow) {
         set(o, 'move', 'Moving in');
-        go(B, P.a, 4.2, { near: 1.6 });
+        go(B, P.a, 3.7, { near: 1.6 });
         return;
       }
       if (o === T.op && (T.how === 'charge' || T.ph === 1)) {
@@ -941,11 +1002,14 @@ export function wayInto(r, from) {
   let best = null,
     bs = 1e9;
   const try_ = (ctx, i0) => {
-    const w = ctx.wall || ctx.opening.panel,
-      s = new V(w.n[0], 0, w.n[2]).multiplyScalar(i0 ? -1 : 1), // the side that is not in the room
-      P = portalOf(ctx, a.copy(ctx.point).addScaledVector(s, 0.6).clone());
+    const w = ctx.wall || ctx.opening?.panel,
+      s = w && new V(w.n[0], 0, w.n[2]).multiplyScalar(i0 ? -1 : 1), // the side that is not in the room
+      P = portalOf(ctx, w ? a.copy(ctx.point).addScaledVector(s, 0.6).clone() : from);
     if (!P || !P.rb || !R.includes(P.rb.id)) return;
-    const d = walk(from, P.a) + (boarded(P) ? 8 : 0) + (P.kind === 'window' ? 5 : 0);
+    const p = nav.path(from, P.a, WALK);
+    if (!p) return;
+    // not across the very room that is still to be cleared
+    const d = pathLen(p) + (boarded(P) ? 8 : 0) + (P.kind === 'window' ? 5 : 0) + (p.some(q => R.includes(nav.room(q)?.id)) ? 40 : 0);
     if (d < bs) {
       bs = d;
       best = P;
@@ -956,6 +1020,7 @@ export function wayInto(r, from) {
     const s = o.rooms.map(q => R.includes(q));
     if (s[0] !== s[1]) try_({ kind: o.kind === 'window' ? 'window' : 'door', opening: o, point: o.center }, s[0] ? 1 : 0);
   }
+  for (const s of G.world.layout.stairs || []) for (const up of [true, false]) try_({ kind: 'door', stair: s, up });
   return best;
 }
 const posts = (T, list, first, st) => {
@@ -1033,7 +1098,7 @@ export function unsafe(id, ctx, men, entry) {
 }
 const THROW = {
   small: true,
-  begin(T) {
+  begin(T, x) {
     const k = kindFor(T.id, T.men),
       A = aimPoint(T.ctx, T.id);
     T.k = k;
@@ -1042,7 +1107,7 @@ const THROW = {
     let best = null,
       bs = 1e9;
     for (const o of has(T.men, k)) {
-      const s = throwSpot(o, A.q, A.P, k);
+      const s = throwSpot(o, A.q, A.P, k, x.from);
       if (!s) continue;
       const d = hyp(s, o.pos) < 0.3 ? 0 : walk(o.pos, s);
       if (d < bs) {
@@ -1273,7 +1338,8 @@ export const DEF = {
         );
         G.emit('squadReady', { ops: up.slice() });
         T.told = true;
-      } else if (!T.set && T.t > 40) {
+      } else if (T.wait && T.go && T.set) T.end(true);
+      else if (!T.set && T.t > 40) {
         for (const o of up) T.d(o).at = true;
       }
     },
@@ -1281,7 +1347,7 @@ export const DEF = {
       o.orders.u = 0.92;
       const at = stand(T, B, o, dt);
       T.d(o).at ||= at;
-      if (at) set(o, 'stack', stackLabel(T, o));
+      if (at) T.wait && !T.go ? set(o, 'wait') : set(o, 'stack', stackLabel(T, o));
       else set(o, 'move', 'Stacking up');
     },
   },
@@ -1587,6 +1653,8 @@ export function run(B, dt) {
     B.hasDest = false;
     B.arrived = false;
   }
+  // men at work in the house keep the weapon up and expect somebody
+  if (M().phase === 'action' && inside(o)) B.alert = Math.max(B.alert, 0.8);
   if (od.shy) {
     if (od.shy.T.over) od.shy = null;
     else return shyAway(B, o, od.shy);
@@ -1627,5 +1695,6 @@ export function reset() {
   postKey = '';
   postT = -99;
   form.reset();
+  resetExposure();
 }
 void WALK;

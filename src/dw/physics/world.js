@@ -40,9 +40,9 @@ class World {
     const s = new J.JoltSettings(),
       n = 4;
     s.mMaxWorkerThreads = 0;
-    s.mMaxBodies = 1024;
-    s.mMaxBodyPairs = 4096;
-    s.mMaxContactConstraints = 2048;
+    s.mMaxBodies = 4096;
+    s.mMaxBodyPairs = 8192;
+    s.mMaxContactConstraints = 4096;
     const lp = new J.ObjectLayerPairFilterTable(n),
       bp = new J.BroadPhaseLayerInterfaceTable(n, 2),
       l0 = new J.BroadPhaseLayer(0),
@@ -448,6 +448,14 @@ class World {
     }
   }
 
+  /** 2 collision steps with few iterations, or 1 with more: half the price, a little less sure-footed */
+  tune(sub) {
+    if (this.substeps === sub) return;
+    this.substeps = sub;
+    const ps = this.sys.GetPhysicsSettings();
+    ps.mNumVelocitySteps = sub === 1 ? 8 : 5;
+    this.sys.SetPhysicsSettings(ps);
+  }
   // ── stepping ──
   step(dt) {
     this.time += dt;

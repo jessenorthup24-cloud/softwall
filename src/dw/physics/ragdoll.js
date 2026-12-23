@@ -138,9 +138,26 @@ class Body {
     this.gv = [0, 0, 0];
     this.faceY = 0;
     this.lastHit = -9;
+    this.gy = c.root.y;
   }
   get stateT() {
     return this.t;
+  }
+  /** height of the ground under this man: every threshold below is measured from here. On stairs it changes with every step */
+  floorY(x, z, y = this.h.o[1]) {
+    return G.floor ? G.floor(x, z, y, this.gy) : 0;
+  }
+  level(dt) {
+    const h = this.h,
+      up = this.st === 'up' || this.st === 'getup' || this.st === 'crawl';
+    if (up) {
+      this.gy = this.c.root.y;
+      return;
+    }
+    const y = this.floorY(h.o[0], h.o[2], h.o[1] + 0.12);
+    // a drop has to be fallen, a step down is just the floor
+    this.gy = y > this.gy - 0.45 || h.o[1] - y < 0.6 ? y : Math.max(y, h.o[1] - 0.9);
+    this.c.root.y = this.gy;
   }
 
   // ───────────────────────── tick ─────────────────────────
@@ -154,6 +171,7 @@ class Body {
     }
     if (c.state === 'dead' && !this.dying) return;
     this.t += dt;
+    this.level(dt);
     this.groundAim = false;
     if (this.dying) {
       this.dyingT += dt;
@@ -174,6 +192,47 @@ class Body {
     else if (!this.slew) for (const k of SIDES) for (const b of ARMB[k]) h.damp[b] = 1;
     h.drive(dt);
   }
+  /** light: seen but not touched. The pose is the animation itself, no bodies in the world. full: muscles and mass again, from exactly this pose */
+  setLight(on) {
+    if (this.light === on) return;
+    this.light = on;
+    this.h.active(!on);
+    if (on) {
+      this.c.hold?.freeBody();
+      this.dips.length = this.flinch.length = 0;
+      this.clutch = null;
+    } else {
+      // muscles from exactly this pose, at once: what woke him is about to push
+      const t = this.c.target,
+        r = this.c.root;
+      this.fresh = true;
+      if (Math.hypot(t.wp[0] - r.x, t.wp[2] - r.z) > 0.6) return; // he has just been put somewhere else: the next tick knows the pose
+      this.fresh = false;
+      this.h.place(t, r.vx, r.vz);
+      this.track(t, 1 / 60, true);
+    }
+  }
+  /** the tick of a light one, instead of pre */
+  lightPre(dt) {
+    this.t += dt;
+    this.level(dt);
+    this.tones(dt);
+    this.over = false;
+  }
+  lightPost(dt) {
+    const { c, h } = this,
+      p = c.target;
+    c.pose.copy(p);
+    h.com[0] = p.wp[0];
+    h.com[1] = p.wp[1] + 0.12;
+    h.com[2] = p.wp[2];
+    h.o[0] = p.wp[0];
+    h.o[1] = p.wp[1];
+    h.o[2] = p.wp[2];
+    h.vel[0] = c.root.vx;
+    h.vel[2] = c.root.vz;
+    void dt;
+  }
   post(dt) {
     const { c, h } = this;
     h.read();
@@ -189,7 +248,7 @@ class Body {
           emit('thud', {
             char: c,
             joint: r.joint,
-            point: [h.x[r.bi * 3], Math.max(0, h.x[r.bi * 3 + 1] - 0.06), h.x[r.bi * 3 + 2]],
+            point: [h.x[r.bi * 3], Math.max(this.gy, h.x[r.bi * 3 + 1] - 0.06), h.x[r.bi * 3 + 2]],
             speed: t.v,
             other: r === t.a ? t.b : t.a,
           });
@@ -199,7 +258,7 @@ class Body {
         on = r.ground >= G.world.stepId - 1;
       if (on) {
         if (this.air[s] > 0.09)
-          emit('foot', { char: c, side: s, point: [h.o[r.bi * 3], 0.0, h.o[r.bi * 3 + 2] + 0], speed: Math.hypot(h.vel[0], h.vel[2]) });
+          emit('foot', { char: c, side: s, point: [h.o[r.bi * 3], h.o[r.bi * 3 + 1] - ANKLE, h.o[r.bi * 3 + 2]], speed: Math.hypot(h.vel[0], h.vel[2]) });
         this.air[s] = 0;
       } else this.air[s] += dt;
     }
@@ -219,7 +278,7 @@ class Body {
   // ───────────────────────── senses ─────────────────────────
   sense(dt) {
     const { h, balance: b } = this,
-      w = Math.sqrt(Math.max(0.25, h.com[1]) / GR);
+      w = Math.sqrt(Math.max(0.25, h.com[1] - this.gy) / GR);
     b.capture[0] = h.com[0] + h.vel[0] * w;
     b.capture[2] = h.com[2] + h.vel[2] * w;
     const id = G.world.stepId,
@@ -258,11 +317,13 @@ class Body {
       m = h.m;
     for (let i = 0; i < NB; i++)
       inh[i] = Math.max(0, inh[i] - dt * (0.6 + inh[i] * 2.2) * (i >= 4 && /thigh|shin|foot/.test(BNAME[i]) ? 0.8 : 1) * this.pace);
-    if (this.player && c_alive(this) && G.time - this.lastHit > 1.5)
+    if ((this.player || this.immortal) && c_alive(this) && G.time - this.lastHit > 1.5) {
+      if (this.immortal) v.torso = Math.min(1, v.torso + 0.12 * dt);
       for (const s of SIDES) {
         v.leg[s] = Math.min(1, v.leg[s] + TUNE.playerHeal * dt);
         v.arm[s] = Math.min(1, v.arm[s] + TUNE.playerHeal * dt);
       }
+    }
     this.hunch = damp(this.hunch, clamp((1 - v.torso) * 0.72 + (1 - v.blood) * 0.35, 0, 0.46) * (this.player ? 0.5 : 1), 4, dt);
     if (this.bleed && c_alive(this)) this.bleedOut(dt);
     const gone = this.legsGone(),
@@ -291,7 +352,7 @@ class Body {
       this.leg[s] = g * ls * (1 - inh[LEGB[s][0]]) * (1 - inh[LEGB[s][1]]);
       this.limp[s] = clamp(Math.max((1 - l) * 1.15, this.hunch * 1.05), 0, 1);
       const gr = a < 0.12 ? 0 : (1 - inh[ARMB[s][3]]) * Math.min(1, a * 1.8);
-      this.grip[s] = c_alive(this) ? (this.player ? Math.max(gr, a > 0.12 ? 0.3 : 0) : gr) * (this.dying ? 0 : 1) : 0;
+      this.grip[s] = c_alive(this) ? (this.player || this.immortal ? Math.max(gr, a > 0.12 && (s === 'R' || this.player) ? 0.3 : 0) : gr) * (this.dying ? 0 : 1) : 0;
     }
   }
 
@@ -426,7 +487,7 @@ class Body {
       F.px = x;
       F.py = y;
       F.pz = z;
-      this.guide(s, p, (y < ANKLE + 0.03 ? TUNE.plantF : TUNE.footF) * (K ? 0.8 : Math.max(0.45, this.leg[s])), vx, vy, vz);
+      this.guide(s, p, (y < (anim?.loco?.feet[s].y0 ?? this.gy) + ANKLE + 0.03 ? TUNE.plantF : TUNE.footF) * (K ? 0.8 : Math.max(0.45, this.leg[s])), vx, vy, vz);
     }
     const ct = anim?.contact;
     for (const s of SIDES) h.grip(s, K ? (s === K.bad ? 0.25 : 1.4) : ct && ct[s] < 0.5 ? 0.12 : 1.4); // a swinging foot may brush the floor, a standing one grips
@@ -445,7 +506,7 @@ class Body {
       this.move(ex * k, ez * k);
     }
     // unexpected momentum → where would I have to step to stop?
-    const w = Math.sqrt(h.com[1] / GR),
+    const w = Math.sqrt(Math.max(0.3, h.com[1] - this.gy) / GR),
       g = this.gv,
       q = (this.gs ||= [g[0], g[2]]);
     q[0] = damp(q[0], g[0], 5, dt);
@@ -549,7 +610,7 @@ class Body {
       qmul(TQ, 8, TQ, 4, g.q, i * 4);
       qnlerp(TQ, 12, wq, j * 4, TQ, 8, b);
       p.setWorldQ(j, TQ[12], TQ[13], TQ[14], TQ[15]);
-      p.fk(j);
+      p.sub(j);
     }
     // slide the whole trunk so that the chest stays on its line; the legs reach for the same footprints as before
     const e = w * 0.9,
@@ -568,7 +629,7 @@ class Body {
     p.p[0] += mx;
     p.p[1] += my - g.low;
     p.p[2] += mz;
-    p.fk();
+    p.sub(0);
     let need = 0;
     for (let n = 0; n < 2; n++) {
       const s = n ? 'R' : 'L',
@@ -590,7 +651,7 @@ class Body {
         mzk = (wp[a + 2] + F[o + 2]) / 2;
       legTo(p, s, F[o], F[o + 1], F[o + 2], (F[o + 7] - mxk) * 5 + sy * 0.3, (F[o + 8] - myk) * 5, (F[o + 9] - mzk) * 5 + cy * 0.3, q4);
     }
-    p.fk();
+    p.sub(0);
   }
   /** the knee gives way for a moment while he keeps walking: pelvis drops toward that side, trunk pitches, feet stay where the gait puts them */
   dipPose(p, dt) {
@@ -625,7 +686,7 @@ class Body {
     p.p[0] += lx * side * 0.35;
     p.p[1] -= y;
     p.p[2] += lz * side * 0.35;
-    p.fk();
+    p.sub(0);
     bend(p, 0, fx, 0, fz, -side * 0.9);
     bend(p, 0, lx, 0, lz, pitch * 0.4);
     bend(p, J.spine1, lx, 0, lz, pitch * 0.4);
@@ -638,7 +699,7 @@ class Body {
       for (let a = 0; a < 4; a++) q4[a] = F[o + 3 + a];
       legTo(p, n ? 'R' : 'L', F[o], F[o + 1], F[o + 2], fx + lx * g * 0.12, 0, fz + lz * g * 0.12, q4);
     }
-    p.fk();
+    p.sub(0);
   }
   buckle(s, k = 1, o = {}) {
     if (this.dips.length > 2) this.dips.shift();
@@ -691,7 +752,7 @@ class Body {
       bow: o.bow ?? rr(0.16, 0.28),
       rose: 0,
     });
-    K.step = !(h.o[i + 1] < 0.13 && a > 0.04 && a < 0.6 && b > -0.02 && b < 0.3);
+    K.step = !(h.o[i + 1] - this.gy < 0.13 && a > 0.04 && a < 0.6 && b > -0.02 && b < 0.3);
     if (K.step) {
       K.gx = px + fx * 0.33 + lx * g * 0.12;
       K.gz = pz + fz * 0.33 + lz * g * 0.12;
@@ -732,7 +793,7 @@ class Body {
     r.z += dz;
     p.p[0] += dx;
     p.p[2] += dz;
-    p.fk();
+    p.sub(0);
     const sx = p.wp[0],
       sy = p.wp[1],
       sz = p.wp[2],
@@ -747,7 +808,8 @@ class Body {
     const H = u * (1 - smooth(0, 0.3, q)),
       T = K.t,
       sway = H * (0.035 * Math.sin(T * 1.3 + c.id) + 0.02 * Math.sin(T * 2.9));
-    const yk = 0.068 + S.len[J.thighL] + 0.046;
+    const Y0 = this.gy,
+      yk = Y0 + 0.068 + S.len[J.thighL] + 0.046;
     let x = K.x0 + (K.px - K.x0) * out,
       z = K.z0 + (K.pz - K.z0) * out,
       y = K.y0 + (yk - K.y0) * Math.pow(u, 1.75);
@@ -772,7 +834,7 @@ class Body {
     p.p[0] = x;
     p.p[1] = y;
     p.p[2] = z;
-    p.fk();
+    p.sub(0);
     bend(p, 0, lx, 0, lz, pitch * 0.4);
     bend(p, 0, fx, 0, fz, roll);
     bend(p, J.spine, lx, 0, lz, pitch * 0.22);
@@ -785,21 +847,21 @@ class Body {
     const st = K.step ? smooth(0, 0.72, u) : 1,
       gx = K.gx0 + (K.gx - K.gx0) * st,
       gz = K.gz0 + (K.gz - K.gz0) * st,
-      gy = ANKLE + (K.gy0 - ANKLE) * (1 - st) + (K.step ? 0.05 * Math.sin(Math.PI * st) : 0);
+      gy = Y0 + ANKLE + (K.gy0 - Y0 - ANKLE) * (1 - st) + (K.step ? 0.05 * Math.sin(Math.PI * st) : 0);
     footQ(q4, Y + SGN[K.good] * 0.1, 0);
     legTo(p, K.good, gx, gy, gz, fx + lx * SGN[K.good] * 0.16, 0, fz + lz * SGN[K.good] * 0.16, q4);
     const d = smooth(0.12, 1, u),
       e = smooth(0.42, 0.95, q);
     let ax = K.rx0 + (K.rx - K.rx0) * d,
       az = K.rz0 + (K.rz - K.rz0) * d,
-      ay = K.ry0 + (0.155 - K.ry0) * d;
+      ay = K.ry0 + (Y0 + 0.155 - K.ry0) * d;
     ax += (bx - ax) * e;
     az += (bz - az) * e;
     ay += (by - ay) * e + 0.07 * Math.sin(Math.PI * e);
     footQ(q4, Y, 2.35 * d * (1 - smooth(0.2, 0.8, e)) * (1 - 0.45 * smooth(0.1, 0.5, q)));
     const down = -0.7 * d * (1 - e);
     legTo(p, K.bad, ax, ay, az, fx - lx * SGN[K.good] * 0.06, down, fz - lz * SGN[K.good] * 0.06, q4);
-    p.fk();
+    p.sub(0);
     if (q >= 1) {
       this.knee = null;
       this.grace = 0.8;
@@ -1059,6 +1121,7 @@ class Body {
     F.z = h.o[i * 3 + 2];
     qrot(TV, 0, h.q, i * 4, 0, 0, 1);
     F.yaw = Math.atan2(TV[0], TV[2]);
+    F.g = this.floorY(F.x, F.z, h.o[i * 3 + 1] + 0.2);
     F.t = 1;
     F.swing = this.air[s] > 0.06 ? 0.5 : 0;
     if (F.swing) {
@@ -1066,7 +1129,7 @@ class Body {
       F.dur = 0.24;
       F.fx = F.x;
       F.fz = F.z;
-      F.fy = Math.max(ANKLE, h.o[i * 3 + 1]);
+      F.fy = Math.max(this.gy + ANKLE, h.o[i * 3 + 1]);
       F.tx = F.x;
       F.tz = F.z;
       F.lift = 0.04;
@@ -1079,7 +1142,8 @@ class Body {
       T = TUNE,
       r = c.root,
       J = S.J;
-    const w = Math.sqrt(GR / Math.max(0.5, h.com[1])),
+    const w = Math.sqrt(GR / Math.max(0.5, h.com[1] - this.gy)),
+      Y0 = this.gy,
       yaw = r.yaw,
       fx = Math.sin(yaw),
       fz = Math.cos(yaw),
@@ -1141,6 +1205,7 @@ class Body {
         F.x = h.o[i];
         F.z = h.o[i + 2];
         F.yaw = F.tyaw;
+        F.g = this.floorY(F.x, F.z, h.o[i + 1] + 0.2);
         this.sinceStep = 0;
         this.lastSwing = s;
         if (F.aim) this.steps++;
@@ -1169,9 +1234,9 @@ class Body {
         ddx = F.x - (px + lx * SGN[s] * 0.11),
         ddz = F.z - (pz + lz * SGN[s] * 0.11),
         dd = L * L - ddx * ddx - ddz * ddz;
-      hy = Math.min(hy, Math.sqrt(Math.max(0.16, dd)) + ANKLE + 0.05 + 0.13 * (1 - b['load' + s]));
+      hy = Math.min(hy, F.g + Math.sqrt(Math.max(0.16, dd)) + ANKLE + 0.05 + 0.13 * (1 - b['load' + s]));
     }
-    hy = Math.max(hy, 0.74);
+    hy = Math.max(hy, Y0 + 0.74);
     this.hy = this.t < dt * 1.5 ? h.o[1] : damp(this.hy, hy, 8, dt);
     p.p[0] = px;
     p.p[1] = this.hy;
@@ -1191,7 +1256,7 @@ class Body {
       const F = foot[s];
       let x = F.x,
         z = F.z,
-        y = ANKLE - 0.012,
+        y = F.g + ANKLE - 0.012,
         ya = F.yaw,
         pt = 0;
       if (F.swing) {
@@ -1199,7 +1264,7 @@ class Body {
           k = t * t * (3 - 2 * t);
         x = F.fx + (F.tx - F.fx) * k;
         z = F.fz + (F.tz - F.fz) * k;
-        y = F.fy + (ANKLE - F.fy) * t + Math.sin(Math.PI * Math.min(1, t * 1.02)) * F.lift;
+        y = F.fy + (F.g + ANKLE - F.fy) * t + Math.sin(Math.PI * Math.min(1, t * 1.02)) * F.lift;
         ya = F.fyaw + wrap(F.tyaw - F.fyaw) * k;
         pt = Math.sin(Math.PI * t) * 0.35 * (vf >= 0 ? 1 : 0.3);
       } else {
@@ -1255,8 +1320,9 @@ class Body {
       tz = cz + (cz - gz) * k;
     this.support(sx, sz, two, tx, tz);
     const cap = Math.min(1, b.support * 1.6);
-    let ax = (GR / Math.max(0.5, h.com[1])) * (h.com[0] - SP[0]),
-      az = (GR / Math.max(0.5, h.com[1])) * (h.com[2] - SP[1]);
+    const hc = Math.max(0.5, h.com[1] - Y0);
+    let ax = (GR / hc) * (h.com[0] - SP[0]),
+      az = (GR / hc) * (h.com[2] - SP[1]);
     if (!has) ax = az = 0;
     const al = Math.hypot(ax, az),
       lim = 7.5;
@@ -1277,8 +1343,8 @@ class Body {
     h.goals(p);
     this.move(h.o[0] - c.target.wp[0], h.o[2] - c.target.wp[2]);
     // ── outcome: a stumble is over within a second and a half, one way or the other ──
-    if (this.t > 1.5) {
-      if (b.tilt < 0.7 && b.hipTilt < 0.6 && h.o[1] > 0.74 && out < 0.3) this.recovered();
+    if (this.t > (this.player && !this.pinned ? 0.55 : 1.5)) {
+      if (b.tilt < 0.7 && b.hipTilt < 0.6 && h.o[1] > Y0 + 0.74 && out < 0.3) this.recovered();
       else this.fall();
       return;
     }
@@ -1288,7 +1354,7 @@ class Body {
       this.weak > 0.16 ||
       b.tilt > 1.4 ||
       b.hipTilt > 1.0 ||
-      h.o[1] < 0.58 ||
+      h.o[1] < Y0 + 0.58 ||
       out > (sw ? 1.5 : 1.1) + v * 0.3 ||
       (out > 0.5 && !foot.L.swing && !foot.R.swing && this.sinceStep > 0.12) ||
       this.steps > T.maxSteps + (this.player ? 3 : 0)
@@ -1370,7 +1436,7 @@ class Body {
     F.aim = aim;
     F.fx = h.o[i];
     F.fz = h.o[i + 2];
-    F.fy = Math.max(ANKLE, h.o[i + 1]);
+    F.fy = Math.max(F.g + ANKLE - 0.05, h.o[i + 1]);
     F.fyaw = F.yaw;
     F.tyaw = this.c.root.yaw + SGN[s] * 0.12;
     F.dur = ((aim ? 0.25 : 0.3) / Math.sqrt(this.pace)) * (1.25 - 0.25 * this.leg[s]);
@@ -1424,6 +1490,8 @@ class Body {
     }
     F.tx = tx;
     F.tz = tz;
+    F.g = this.floorY(tx, tz, this.gy + 0.35);
+    if (F.g < this.gy - 0.5) F.g = this.gy - 0.2; // nothing there to step on
     F.lift = 0.06 + 0.05 * clamp(Math.hypot(tx - F.fx, tz - F.fz), 0, 1);
   }
   /** after catching himself: which foot is still not where a normal stance wants it? */
@@ -1471,7 +1539,7 @@ class Body {
       let hx, hy, hz;
       if (wall) {
         hx = wall[0] + lx * g * 0.16;
-        hy = clamp(wall[1], 0.9, 1.45);
+        hy = clamp(wall[1], this.gy + 0.9, this.gy + 1.45);
         hz = wall[2] + lz * g * 0.16;
       } else {
         const ph = this.windT + (g > 0 ? 0 : 2.1),
@@ -1560,8 +1628,8 @@ class Body {
     const q = see ? this.gunQ(s, dx, dy, dz) : this.gunQ(s, fx + lx * g * 0.15, 0.1, fz + lz * g * 0.15);
     if (!q) return false;
     if (s === 'R') this.groundAim = see && this.t > 0.3;
-    if (see) armTo(p, s, sx + dx * 0.5, Math.max(0.2, sy + dy * 0.5 + 0.04), sz + dz * 0.5, lx * g * 0.5, -1, lz * g * 0.5, 0.92, q);
-    else armTo(p, s, sx + fx * 0.32 + lx * g * 0.05, 0.11, sz + fz * 0.32 + lz * g * 0.05, lx * g - fx * 0.5, -0.1, lz * g - fz * 0.5, 0.95, q);
+    if (see) armTo(p, s, sx + dx * 0.5, Math.max(this.gy + 0.2, sy + dy * 0.5 + 0.04), sz + dz * 0.5, lx * g * 0.5, -1, lz * g * 0.5, 0.92, q);
+    else armTo(p, s, sx + fx * 0.32 + lx * g * 0.05, this.gy + 0.11, sz + fz * 0.32 + lz * g * 0.05, lx * g - fx * 0.5, -0.1, lz * g - fz * 0.5, 0.95, q);
     return true;
   }
   nearWall(dt) {
@@ -1578,7 +1646,7 @@ class Body {
     dx /= l;
     dz /= l;
     const o = BI.chest * 3,
-      r = G.world.raycast([h.x[o], Math.max(0.4, h.x[o + 1]), h.x[o + 2]], [dx, 0, dz], 0.95, { ignore: this.c, humans: false });
+      r = G.world.raycast([h.x[o], Math.max(this.gy + 0.4, h.x[o + 1]), h.x[o + 2]], [dx, 0, dz], 0.95, { ignore: this.c, humans: false });
     if (r) {
       this.wall = r.point;
       this.wall[0] += r.normal[0] * 0.03;
@@ -1590,6 +1658,7 @@ class Body {
   // ───────────────────────── FALLING: protect yourself ─────────────────────────
   fall() {
     if (this.st === 'falling') return;
+    if (this.player && !this.pinned && !this.dying) return this.stagger(); // whoever holds the controls keeps his feet
     const { h } = this;
     this.soft.fill(0);
     h.damp.fill(1);
@@ -1608,12 +1677,28 @@ class Body {
     /* legs simply gave out under him: go down through the knees */ this.kneel =
       (this.weak > 0.05 || this.collapse || this.dying) &&
       this.balance.hipTilt < 0.7 &&
-      h.o[1] > 0.5 &&
+      h.o[1] > this.gy + 0.5 &&
       Math.hypot(h.vel[0], h.vel[2]) < 1.9 &&
       v > -0.9;
     this.collapse = 0;
     this.weak = 0;
     this.set('falling', this.dying ? 'dead' : 'falling');
+  }
+  /** the player's worst case short of going down: a deep dip and a scramble, over in half a second */
+  stagger() {
+    this.offT = this.lowT = 0;
+    this.trip = 0;
+    this.collapse = 0;
+    this.weak = 0;
+    for (const s of SIDES) for (const n of LEGB[s]) this.inh[n] = Math.min(this.inh[n], 0.45);
+    if (this.st !== 'up') {
+      this.from.copy(this.c.pose);
+      this.blend = 1;
+      this.gs = [this.h.vel[0], this.h.vel[2]];
+      this.set('up');
+    }
+    this.grace = 0.9;
+    this.buckle(null, 1.5, { pitch: 0.4, dur: 0.6, in: 0.1 });
   }
   fwdXZ() {
     qrot(TV, 0, this.h.q, 0, 0, 0, 1);
@@ -1624,6 +1709,7 @@ class Body {
     return [TV[0] / k, TV[2] / k];
   }
   s_falling(dt) {
+    const Y0 = this.gy;
     const { c, h, balance: b } = this,
       J = S.J,
       p = this.goal,
@@ -1649,14 +1735,14 @@ class Body {
     const f = dx * fx + dz * fz,
       sd = dx * lx + dz * lz,
       back = smooth(0.1, 0.55, -f),
-      low = 1 - smooth(0.35, 0.95, com[1]);
+      low = 1 - smooth(0.35, 0.95, com[1] - Y0);
     this.fdir = [dx, dz, f, sd];
     const tn = this.tone,
       alive = this.dying ? 0.45 : 1;
     const hurry = smooth(0, 0.12, this.t);
     // trunk, legs, head
     const br = 1 - back,
-      kn = this.recs.shinL.ground >= G.world.stepId - 2 || this.recs.shinR.ground >= G.world.stepId - 2 || com[1] < 0.5;
+      kn = this.recs.shinL.ground >= G.world.stepId - 2 || this.recs.shinR.ground >= G.world.stepId - 2 || com[1] < Y0 + 0.5;
     if (kn && !this.hitKnee) this.hitKnee = this.t;
     const limpen = this.hitKnee ? smooth(0, 0.15, this.t - this.hitKnee) : 0;
     /* knees come forward under him and meet the ground first, then the legs go loose */ setLocal(p, J.spine, 0.06 + back * 0.22, 0, -sd * 0.1);
@@ -1680,7 +1766,7 @@ class Body {
       const g = SGN[s],
         a = J['arm' + s] * 3,
         sx = W.wp[a],
-        sy = W.wp[a + 1],
+        sy = W.wp[a + 1] - Y0,
         sz = W.wp[a + 2];
       const lead = sd * g; // >0: falling onto this side
       const T = Math.min(0.45, (-Math.max(0, -vel[1]) + Math.sqrt(vel[1] * vel[1] + 2 * GR * Math.max(0.02, sy - 0.3))) / GR);
@@ -1695,7 +1781,7 @@ class Body {
         ey = -0.7;
         ez = lz * g * 0.6;
         handQ(q4, s, 0, 1, 0, dx, 0, dz);
-        armTo(W, s, hx, clamp(wall[1], 0.35, 1.4), hz, ex, ey, ez, 0.9, q4);
+        armTo(W, s, hx, clamp(wall[1], Y0 + 0.35, Y0 + 1.4), hz, ex, ey, ez, 0.9, q4);
       } else {
         hx += dx * reach + lx * g * (0.1 + back * 0.12) + lx * g * Math.max(0, lead) * 0.1;
         hz += dz * reach + lz * g * (0.1 + back * 0.12) + lz * g * Math.max(0, lead) * 0.1;
@@ -1716,7 +1802,7 @@ class Body {
         const fdx = back > 0.5 ? lx * g * 0.8 + dx * 0.5 : dx * 0.85 - lx * g * 0.35,
           fdz = back > 0.5 ? lz * g * 0.8 + dz * 0.5 : dz * 0.85 - lz * g * 0.35;
         handQ(q4, s, fdx, 0.12, fdz, 0, -1, 0);
-        armTo(W, s, hx, 0.045, hz, ex, ey, ez, 0.93, q4);
+        armTo(W, s, hx, Y0 + 0.045, hz, ex, ey, ez, 0.93, q4);
       }
       copyLimb(p, W, ARMJ[s].slice(1), hurry);
       setLocal(p, J['clav' + s], 0, -g * 0.15 * (1 - back), 0);
@@ -1750,13 +1836,13 @@ class Body {
     }
     // weak legs still slow the drop a little
     const cap = b.support;
-    if (cap > 0.05 && h.o[1] > 0.35 && !this.kneel && this.t < 0.5) h.addForce(0, 0, MASS * GR * 0.45 * cap, 0);
+    if (cap > 0.05 && h.o[1] > Y0 + 0.35 && !this.kneel && this.t < 0.5) h.addForce(0, 0, MASS * GR * 0.45 * cap, 0);
     this.move(h.o[0] - c.target.wp[0], h.o[2] - c.target.wp[2]);
     if (this.grounded()) this.still += dt;
     const slow = Math.hypot(...vel) < 0.55;
-    this.calm = slow && com[1] < 0.55 ? this.calm + dt : 0;
+    this.calm = slow && (com[1] < Y0 + 0.55 || this.t > 1.2) ? this.calm + dt : 0;
     if (this.calm > 0.16 || this.t > 3) this.land();
-    else if (!this.dying && !this.legsGone() && this.t > 0.15 && h.o[1] > 0.72 && b.support > 0.5 && b.tilt < 1 && b.hipTilt < 0.7) {
+    else if (!this.dying && !this.legsGone() && this.t > 0.15 && h.o[1] > Y0 + 0.72 && b.support > 0.5 && b.tilt < 1 && b.hipTilt < 0.7) {
       this.support(0, 0, this.air.L + this.air.R < 0.05, b.capture[0], b.capture[2]);
       this.upTry = Math.hypot(b.capture[0] - h.com[0], b.capture[2] - h.com[2]) < 0.35 ? (this.upTry || 0) + dt : 0;
       if (this.upTry > 0.08) {
@@ -1788,7 +1874,7 @@ class Body {
     // he still has a back and hips: keep the trunk over the knees, then let it go forward
     const k = this.tone * (1 - tip * 0.85);
     const gp = 0.16 + tip * 1.0;
-    if (h.o[1] > 0.25) {
+    if (h.o[1] > this.gy + 0.25) {
       const vx = h.vel[0],
         vz = h.vel[2],
         v = vx * fx + vz * fz,
@@ -1802,7 +1888,7 @@ class Body {
     const M = (down ? 130 : 230) * k;
     h.turn(0, TQ[8], TQ[9], TQ[10], TQ[11], 900 * k, 75 * k, M);
     h.turn(1, TQ[8], TQ[9], TQ[10], TQ[11], 900 * k, 75 * k, M);
-    if (tip >= 1 || h.o[1] < 0.24 || this.t > 1.6 || this.balance.hipTilt > 1.25) {
+    if (tip >= 1 || h.o[1] < this.gy + 0.24 || this.t > 1.6 || this.balance.hipTilt > 1.25) {
       this.kneel = false;
       h.slack();
     }
@@ -1821,15 +1907,16 @@ class Body {
   // ───────────────────────── DOWN: alive on the ground ─────────────────────────
   legsGone() {
     const l = this.vitals.leg;
-    return this.player ? l.L + l.R <= 0.7 : l.L < TUNE.legGone && l.R < TUNE.legGone;
+    return this.player || this.immortal ? l.L + l.R <= 0.7 : l.L < TUNE.legGone && l.R < TUNE.legGone;
   }
   canStand() {
     const l = this.vitals.leg,
       a = Math.max(l.L, l.R),
       b = Math.min(l.L, l.R);
-    return !this.dying && a > 0.3 && (this.player || this.vitals.blood > TUNE.faintDown + 0.03) && (this.player ? a + b > 0.7 : a > TUNE.legGone);
+    return !this.dying && !this.pinned && a > 0.3 && (this.player || this.vitals.blood > TUNE.faintDown + 0.03) && (this.player ? a + b > 0.7 : a > TUNE.legGone);
   }
   s_down(dt) {
+    const Y0 = this.gy;
     const { c, h } = this,
       J = S.J,
       p = this.goal,
@@ -1884,7 +1971,7 @@ class Body {
         q4[1] = TQ[1];
         q4[3] = TQ[3];
         const sw = bad ? 0.06 * wr : 0;
-        legTo(W, s, W.wp[t] + fx * d + lx * g * (0.1 + sw), ANKLE, W.wp[t + 2] + fz * d + lz * g * (0.1 + sw), lx * g * 0.15, 1, lz * g * 0.15, q4);
+        legTo(W, s, W.wp[t] + fx * d + lx * g * (0.1 + sw), Y0 + ANKLE, W.wp[t + 2] + fz * d + lz * g * (0.1 + sw), lx * g * 0.15, 1, lz * g * 0.15, q4);
         copyLimb(p, W, LEGJ[s].slice(0, 3));
       }
     }
@@ -1902,7 +1989,7 @@ class Body {
         const f = 0.2,
           o = 0.06;
         handQ(q4, s, fx - lx * g * 0.5, 0, fz - lz * g * 0.5, 0, -1, 0);
-        armTo(W, s, sx + fx * f + lx * g * o, 0.045, sz + fz * f + lz * g * o, lx * g * 0.7 - fx * 0.7, -0.2, lz * g * 0.7 - fz * 0.7, 0.9, q4);
+        armTo(W, s, sx + fx * f + lx * g * o, Y0 + 0.045, sz + fz * f + lz * g * o, lx * g * 0.7 - fx * 0.7, -0.2, lz * g * 0.7 - fz * 0.7, 0.9, q4);
       } else if (free && holdSide && s === (this.clutchHand ||= this.holds('R') ? 'L' : holdSide)) {
         const t = J['thigh' + holdSide] * 3,
           k = J['shin' + holdSide] * 3,
@@ -1924,7 +2011,7 @@ class Body {
           W,
           s,
           sx - fx * 0.12 + lx * g * 0.2,
-          0.045,
+          Y0 + 0.045,
           sz - fz * 0.12 + lz * g * 0.2,
           -fx * 0.8 + lx * g * 0.3,
           0.1,
@@ -1947,13 +2034,13 @@ class Body {
     for (const i of [1, 2, 3]) m[i] *= (0.3 + 0.5 * ease) * alive;
     this.move(h.o[0] - c.target.wp[0], h.o[2] - c.target.wp[2]);
     if (this.dying) return;
-    if (h.com[1] > 0.75 && this.t > 0.3) {
+    if (h.com[1] > Y0 + 0.75 && this.t > 0.3 && h.vel[1] < -1) {
       this.fall();
       return;
     }
     if (this.canStand()) {
       if (this.t > this.downFor && Math.hypot(...h.vel) < 0.5) this.getup();
-    } else if (this.t > (this.player ? 0.8 : 2.6) && (this.player || this.vitals.blood > 0.46)) this.crawl();
+    } else if (this.t > (this.player || this.pinned ? 0.45 : 2.6) && (this.player || this.vitals.blood > 0.46)) this.crawl();
   }
   crawl() {
     const a = this.c.anim;
@@ -1981,7 +2068,7 @@ class Body {
       this.lieT = 0;
       return;
     }
-    /* no strength left to drag himself */ if (this.t > 0.3 && c.target.wp[1] > 0.7) {
+    /* no strength left to drag himself */ if (this.t > 0.3 && c.target.wp[1] > this.gy + 0.7) {
       this.noCrawl = true;
       this.h.slack();
       this.set('down');
@@ -2017,7 +2104,7 @@ class Body {
           p,
           s,
           w[a] + fx * f + lx * g * l,
-          Math.max(0.055, w[j + 1]),
+          Math.max(this.gy + 0.055, w[j + 1]),
           w[a + 2] + fz * f + lz * g * l,
           lx * g - fx * 0.5,
           0.15,
@@ -2156,7 +2243,7 @@ class Body {
       add = (n, a) => {
         inh[n] = Math.min(0.985, Math.max(inh[n], a * (this.player ? 0.7 : 1)));
       };
-    if (region === 'head') {
+    if (region === 'head' && !this.immortal) {
       v.head = 0;
       this.kill(o.by, 'head');
       return;
@@ -2214,7 +2301,7 @@ class Body {
       this.bleed += dm * TUNE.bleedLeg * (this.player ? 0.35 : 1);
       for (const n of LEGB[s]) add(n, 0.4 + 0.2 * str);
       this.flinchFrom(dir, 0.2 * str * tough, 0.35);
-      if (v.hp > 0) this.legHit(s, str, region);
+      if (v.hp > 0 || this.immortal) this.legHit(s, str, region);
     }
     this.hits(s, region);
   }
@@ -2267,6 +2354,7 @@ class Body {
     const r = this.c.root,
       k = Math.min(1.15, J * TUNE.knock);
     if (this.knee) return;
+    if (this.c.drive) return this.c.drive.push(dir[0] * k, dir[2] * k);
     r.vx += dir[0] * k;
     r.vz += dir[2] * k;
     const v = Math.hypot(r.vx, r.vz),
@@ -2278,6 +2366,17 @@ class Body {
   }
   hits(s, region) {
     const v = this.vitals;
+    if (this.immortal) {
+      // somebody else counts his life; here he only gets hurt, and gets over it
+      v.hp = 1;
+      v.blood = 1;
+      this.bleed = 0;
+      v.torso = Math.max(v.torso, 0.4);
+      for (const k of SIDES) {
+        v.leg[k] = Math.max(v.leg[k], 0.37);
+        v.arm[k] = Math.max(v.arm[k], 0.32);
+      }
+    }
     if (v.hp <= 0) {
       this.kill(this.lastBy, 'torso');
       return;
@@ -2398,7 +2497,7 @@ class Body {
     emit('dead', { char: c, by, how });
     if (how === 'head') this.limpNow();
     else {
-      this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.8, 3.4);
+      this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.1, 2.4);
       if (this.vol > 0.8 && this.volT === G.tick) {
         this.collapse = 1;
         for (const k of SIDES) for (const n of LEGB[k]) this.inh[n] = 0.97;
@@ -2428,7 +2527,7 @@ class Body {
     for (const r of h.R) r.body.SetAllowSleeping(true);
     for (let i = 1; i < NB; i++)
       h.jt[i].c.SetMaxFrictionTorque(h.base[i].fr * (/thigh|shin|foot/.test(BNAME[i]) ? 0.15 : /spine|chest/.test(BNAME[i]) ? 0.4 : 0.3));
-    if (h.o[1] > 0.7) {
+    if (h.o[1] > this.gy + 0.7) {
       // standing: the knees unlock first, then everything stacks down on itself. Which way he folds is luck.
       const y = c.root.yaw,
         fx = Math.sin(y),
@@ -2449,7 +2548,7 @@ class Body {
       const H = G.world.Jolt.HEAPF32;
       for (let i = 0; i < NB; i++) {
         const M = h.R[i].M,
-          up = Math.max(0, h.x[i * 3 + 1] - 0.6);
+          up = Math.max(0, h.x[i * 3 + 1] - this.gy - 0.6);
         H[M] = H[M] * 0.75 + dx * up * t * 0.55;
         H[M + 2] = H[M + 2] * 0.75 + dz * up * t * 0.55;
         H[M + 1] -= 0.35;
@@ -2480,6 +2579,7 @@ const mkFoot = () => ({
   fyaw: 0,
   tyaw: 0,
   lift: 0.06,
+  g: 0,
   aim: false,
   px: 0,
   py: 0,

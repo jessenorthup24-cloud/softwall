@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 export const MAXW = 12;
 const VERT = /* glsl */ `attribute float aMat; varying vec3 vBind; varying float vMat;`;
-const FRAG = /* glsl */ `
+export const FRAG = /* glsl */ `
 varying vec3 vBind; varying float vMat; uniform vec4 uW[${MAXW}]; uniform vec4 uD[${MAXW}]; uniform vec4 uG[${MAXW}]; uniform int uN; uniform sampler2D tDetail;
 float bh(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 float bn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(bh(i),bh(i+vec3(1,0,0)),f.x),mix(bh(i+vec3(0,1,0)),bh(i+vec3(1,1,0)),f.x),f.y),mix(mix(bh(i+vec3(0,0,1)),bh(i+vec3(1,0,1)),f.x),mix(bh(i+vec3(0,1,1)),bh(i+vec3(1,1,1)),f.x),f.y),f.z); }

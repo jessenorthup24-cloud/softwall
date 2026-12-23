@@ -3,21 +3,29 @@ import * as THREE from 'three';
 import { G, clamp } from '../core/ctx.js';
 import { WorldLog, POS, isPlaying, setRecording } from './world.js';
 import { packQ } from './stream.js';
-import { Ragdoll } from '../ops/rig.js';
+import { S } from '../dw/core/pose.js';
+import { G as D } from '../dw/core/ctx.js';
 import { drones } from '../ops/drone.js';
 import { blood } from '../fx/blood.js';
 const V = THREE.Vector3;
-export const FS = 128, // int16 per person per tick: pose, gun, eye, state
+export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
+  AT = { hips: 13, q: 16, gun: 82, gq: 85, part: 88 }, // where things are in it
   MAXOPS = 12,
   CH = 256; // frames per block
 const STEP = 1 / 22,
   tmp = new Int16Array(FS),
   c16 = x => (x > 32767 ? 32767 : x < -32768 ? -32768 : Math.round(x));
 export const FL = { alive: 1, downed: 2, tool: 4, mag1: 8, mag2: 16, rag: 32, shell: 64, job: 128 };
+// the joints that matter, fingers come with the gun he holds
+export const JOINTS = [],
+  FINGERS = [];
+const sorted = () => {
+  if (!JOINTS.length) S.names.forEach((n, i) => (/thumb|index|middle|ring|pinky/.test(n) ? FINGERS : JOINTS).push(i));
+};
+export const PARTS = ['slide', 'charge', 'pump', 'lever', 'boltR', 'crane', 'barrels'];
 const NOFX = new Set(['init', 'reset', 'update', 'count', 'decal', 'killPart', 'layerOf', 'debris', 'beam', 'pool', 'hit', 'replayEvent']); // set-up, or already stored as state
 let cur = null,
   depth = 0,
-  hurtDir = null,
   device = null;
 const extra = new Set(); // things other systems asked to have recorded
 export const track = o => extra.add(o),
@@ -100,20 +108,19 @@ export function install() {
   on('shot', e => {
     if (!e.op) return;
     put({ k: 'shot', i: who(e.op), big: (e.stats?.pellets || 1) > 1, quiet: !!e.suppressed });
-    if (e.own) e.op.rig.fire(clamp(e.stats?.kick || 0.8, 0.5, 1.8));
+    if (e.own && !G.tps) e.op.rig.fire(clamp(e.stats?.kick || 0.8, 0.5, 1.8));
   });
   on('reload', e => {
-    if (e.own && e.stage === 'out') G.player.op?.rig.play('reload', e.dur || 1.9);
+    if (e.own && e.stage === 'out' && !G.tps) G.player.op?.rig.play('reload', e.dur || 1.9);
   });
   on('equip', e => {
-    if (e.own && G.player.op) G.ops.fitGun(G.player.op, e.spec);
+    if (e.own && G.player.op && !G.tps) G.ops.fitGun(G.player.op, e.spec);
   });
-  on('playerHurt', e => (hurtDir = e.dir ? e.dir.clone() : null));
   on('opHit', e =>
     put({ k: 'hit', i: who(e.op), by: who(e.shooter), e: { ...opt(e), stats: e.stats || (e.own ? G.gun.stats : e.shooter?.stats) || null } }),
   );
-  blood.onWound = (op, s, x, y, z, r) => {
-    if (cur && !cur.done && !isPlaying()) put({ k: 'wound', i: who(op), s, x, y, z, r });
+  blood.onWound = (op, w) => {
+    if (cur && !cur.done && !isPlaying()) put({ k: 'wound', i: who(op), ...w });
   };
   on('opKilled', e => {
     const v = who(e.op),
@@ -133,17 +140,6 @@ export function install() {
       finish: !!e.finish,
       bled: !!e.bled,
     });
-    if (e.op.isPlayer && !e.op.ragdoll) {
-      const o = e.op;
-      cur.rag = new Ragdoll(o.rig, o.vel, {
-        point: o.eye.clone(),
-        dir: hurtDir || new V(),
-        power: e.bled ? 0 : e.blast ? 5 : 3,
-        wide: !!e.blast,
-        head: e.zone === 'head',
-        low: e.finish,
-      });
-    }
   });
   on('opDowned', e =>
     put({
@@ -195,7 +191,8 @@ function who(op) {
     cur.ops.push({
       name: op.isPlayer ? 'You' : op.name,
       team: op.team,
-      look: op.look,
+      dress: op.human?.dress,
+      seed: op.human?.seed,
       armor: op.armor,
       me: op.isPlayer,
       guns: [],
@@ -232,15 +229,14 @@ function begin() {
     open: new Map(),
     log: new WorldLog(),
     last: null,
-    rag: null,
     acc: 0,
     ms: 0,
     steps: 0,
     worst: 0,
   };
-  hurtDir = device = null;
+  device = null;
+  sorted();
   for (const o of G.ops.list) who(o);
-  if (G.player.op) G.ops.fitGun(G.player.op, G.player.op.spec);
   recorder.rounds.push(cur);
   cur.log.start();
   tick(true);
@@ -256,7 +252,6 @@ export function finish() {
   cur.idx = cur.idx.slice(0, cur.n * MAXOPS);
   cur.map = new Map();
   cur.open = new Map();
-  cur.rag = null;
   let all = recorder.rounds.reduce((a, r) => a + bytes(r), 0);
   while (all > limit() && recorder.rounds.length > 1) {
     all -= bytes(recorder.rounds.shift());
@@ -277,7 +272,7 @@ export function update(dt) {
     if (o.alive) {
       o.ads = P.ads || 0;
       o.job = P.busy === 'plant' || P.busy === 'defuse' || P.busy === 'revive' ? P.busy : P.busy === 'reinforce' || P.busy === 'barricade' ? 'hammer' : null;
-    } else if (cur.rag) cur.rag.update(dt);
+    }
   }
   cur.acc += dt;
   if (cur.acc >= STEP - 0.002) {
@@ -307,11 +302,6 @@ export function tick(all) {
   for (const op of G.ops.list) {
     const i = who(op);
     if (i < 0) continue;
-    if (op.alive && !op.ragdoll && op.animDt > 0) {
-      // people off screen only move every fourth frame in play; the replay may be looking right at them
-      G.ops.animate(op, op.animDt);
-      op.animDt = 0;
-    }
     encode(op, c.ops[i]);
     // someone lying still costs nothing: point at the frame already stored
     const lf = c.lastF[i];
@@ -336,13 +326,22 @@ export function tick(all) {
   items(c, T);
   c.log.tick(n, T, all);
 }
-const ZQ = new THREE.Quaternion();
+const qt = new THREE.Quaternion();
 function encode(op, meta) {
-  const r = op.rig,
-    P = G.player,
+  const P = G.player,
     me = op.isPlayer,
-    A = op.ragdoll || !op.alive ? op.pos : op.animPos;
-  if (op.gun && meta.guns[meta.guns.length - 1] !== op.gun) meta.guns.push(op.gun);
+    c = op.human,
+    pose = c.pose,
+    h = c.hold,
+    id = h.gun?.id || '';
+  let gi = meta.guns.findIndex(q => q.id === id);
+  if (gi < 0) gi = meta.guns.push({ id, f: new Float32Array(FINGERS.length * 4) }) - 1;
+  if (!h.rl && !h.sw && op.alive) {
+    const f = meta.guns[gi].f;
+    FINGERS.forEach((n, i) => {
+      for (let a = 0; a < 4; a++) f[i * 4 + a] = pose.q[n * 4 + a];
+    });
+  }
   if (op.stats?.name) meta.gunName = me ? G.gun.stats?.name || op.stats.name : op.stats.name;
   tmp[0] = c16(op.pos.x * POS);
   tmp[1] = c16(op.pos.y * POS);
@@ -351,43 +350,30 @@ function encode(op, meta) {
     pit = me ? P.viewPitch : (op.aimP ?? op.pitch);
   tmp[3] = c16(Math.atan2(Math.sin(yaw), Math.cos(yaw)) * 10000);
   tmp[4] = c16(pit * 10000);
-  tmp[5] =
-    (op.alive ? FL.alive : 0) |
-    (op.downed ? FL.downed : 0) |
-    (r.toolOn && op.alive ? FL.tool : 0) |
-    (r.magT && op.alive ? (r.magT === 1 ? FL.mag1 : FL.mag2) : 0) |
-    (op.ragdoll || (me && !op.alive) ? FL.rag : 0) |
-    (r.sock.shell ? FL.shell : 0) |
-    (op.job ? FL.job : 0);
+  tmp[5] = (op.alive ? FL.alive : 0) | (op.downed ? FL.downed : 0) | (h.m.magHand ? FL.mag1 : 0) | (!op.alive ? FL.rag : 0) | (op.job ? FL.job : 0);
   tmp[6] = Math.max(0, Math.min(op.hp, 30000));
-  tmp[7] = Math.max(0, meta.guns.length - 1);
+  tmp[7] = gi;
   const E = me && op.alive ? P.eye : op.eye;
   tmp[8] = c16(E.x * POS);
   tmp[9] = c16(E.y * POS);
   tmp[10] = c16(E.z * POS);
   tmp[11] = (op.ads || 0) * 1000;
   tmp[12] = op.crouch * 1000;
-  const loose = op.ragdoll && op.gun && !me,
-    gp = loose ? op.gun.position : r.gunPos,
-    gq = loose ? op.gun.quaternion : r.gunQ;
-  rel(13, gp, A);
-  packQ(tmp, 16, gq);
-  if (r.magT && r.magPos) {
-    rel(19, r.magPos, A);
-    packQ(tmp, 22, r.magQ);
-  } else {
-    tmp.fill(0, 19, 22);
-    packQ(tmp, 22, ZQ);
+  const at = (k, x, y, z) => {
+    tmp[k] = c16((x - op.pos.x) * 1000);
+    tmp[k + 1] = c16((y - op.pos.y) * 1000);
+    tmp[k + 2] = c16((z - op.pos.z) * 1000);
+  };
+  at(AT.hips, pose.p[0], pose.p[1], pose.p[2]);
+  for (let n = 0, k = AT.q; n < JOINTS.length; n++, k += 3) {
+    const q = JOINTS[n] * 4;
+    packQ(tmp, k, qt.set(pose.q[q], pose.q[q + 1], pose.q[q + 2], pose.q[q + 3]));
   }
-  for (let b = 0, k = 25; b < 17; b++, k += 6) {
-    rel(k, r.P[b], A);
-    packQ(tmp, k + 3, r.Q[b]);
-  }
-}
-function rel(k, p, A) {
-  tmp[k] = c16((p.x - A.x) * 1000);
-  tmp[k + 1] = c16((p.y - A.y) * 1000);
-  tmp[k + 2] = c16((p.z - A.z) * 1000);
+  if (id) {
+    at(AT.gun, h.op[0], h.op[1], h.op[2]);
+    packQ(tmp, AT.gq, qt.set(h.oq[0], h.oq[1], h.oq[2], h.oq[3]));
+    PARTS.forEach((n, i) => (tmp[AT.part + i] = c16((h.m[n] || 0) * 1000)));
+  } else tmp.fill(0, AT.gun, FS);
 }
 // ---- thrown, placed and driven things
 const seen = new Set();
@@ -418,6 +404,7 @@ function items(c, T) {
     see(e.laser);
   }
   for (const p of g.projectiles) see(p.mesh);
+  for (const d of D.arsenal?.dropped || []) see(d.model?.object);
   if (g.drone.out) see(g.drone.mesh);
   for (const d of drones) see(d.mesh);
   for (const e of G.pickups?.list || []) if (e.live) see(e.mesh);

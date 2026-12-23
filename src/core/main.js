@@ -45,6 +45,13 @@ async function main() {
   await opt('../arsenal/index.js', async m => {
     await m.initArsenal();
   });
+  await step(66, 'Waking the crews');
+  await opt('../body/index.js', async m => {
+    await m.initHumans();
+  });
+  await opt('../tps/index.js', async m => {
+    await m.initTps();
+  });
   await step(72, 'Briefing the teams');
   await opt('../ops/index.js', async m => {
     await m.initOps(house?.layout);
@@ -70,6 +77,9 @@ async function main() {
   await opt('../squad/wheel.js', async m => {
     await m.init();
   });
+  await opt('../plan/index.js', async m => {
+    await m.init();
+  });
   await opt('../brief/index.js', async m => {
     await m.init();
   });
@@ -90,14 +100,17 @@ async function main() {
   S('gadgets', () => (G.match.phase === 'menu' ? null : G.gadgets));
   S('pickups', () => (G.match.phase === 'menu' ? null : pickups));
   S('ops', () => G.ops);
+  S('humans', () => (G.match.phase === 'menu' ? null : G.humans));
   S('nav', () => G.nav);
   S('world', () => G.world);
+  S('view', () => (G.match.phase === 'menu' ? null : G.tps)); // the camera hangs on the finished body
   S('fx', () => G.fx);
   S('light', () => G.light);
   S('audio', () => G.audio);
   S('hud', () => G.hud);
   S('downed', () => (G.match.phase === 'menu' ? null : G.downed));
   S('squad', () => (G.match.phase === 'menu' ? null : G.squad));
+  S('plan', () => G.plan);
   S('wheel', () => G.wheel);
   S('brief', () => G.brief);
   S('cams', () => G.cams);

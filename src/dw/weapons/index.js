@@ -10,6 +10,7 @@ export async function loadArsenal() {
   initHands();
   initArms();
   const sockets = await json('assets/guns/guns.json');
+  if (G.armory) return (G.arsenal = G.armory.install(sockets, { tickBallistics, pickup })); // Softwall: every build of the Gunsmith, see src/tps/guns.js
   const list = Object.keys(STATS)
     .filter(k => sockets[k])
     .map(k => {
