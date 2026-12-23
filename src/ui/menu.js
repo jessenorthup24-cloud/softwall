@@ -19,6 +19,7 @@ let root,
   stack = [],
   S = {},
   roundT = 0,
+  held = 0, // finger down on Watch replay since
   rePick = null;
 const cfg = { startSide: 'attack', difficulty: 'veteran', site: null, spawn: 0, ...store.get('setup', {}) };
 const click = n => G.audio.play?.(n || 'click'),
@@ -144,7 +145,8 @@ export const menu = {
   },
   update() {
     S[cur]?.update?.();
-    if (roundT && performance.now() > roundT) {
+    if (held && performance.now() - held > 6000) held = 0;
+    if (roundT && !held && performance.now() > roundT) {
       roundT = 0;
       if (G.match.phase === 'end' && nextSide()) this.show('redeploy', { back: true });
     }
@@ -471,6 +473,21 @@ function watchBtn(p, at, c = 'sm') {
   if (!r || r.round !== G.match.round) return;
   const b = btn(at, 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
   void p;
+  // a slow, held press counts too: browsers send no click after one. The next screen waits while the finger is down
+  let at0 = null;
+  b.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    at0 = [e.clientX, e.clientY];
+    held = performance.now();
+  });
+  b.addEventListener('pointerup', e => {
+    const a = at0;
+    at0 = null;
+    held = 0;
+    if (a && Math.hypot(e.clientX - a[0], e.clientY - a[1]) < 30) b.click();
+  });
+  b.addEventListener('pointercancel', () => (held = 0));
+  b.addEventListener('touchend', e => e.cancelable && e.preventDefault(), { passive: false });
   return b;
 }
 // ------------------------------------------------------------------ round end (does not block the game)

@@ -28,6 +28,7 @@ const jobs = [], // things that happen a moment later: {t, f, ...}
   grow = [], // height-mapped marks that are still spreading
   pools = [], // {x,y,z,r,t} for footprints
   track = new Map(); // op → {x, z, d, still, soak, side, pooled}
+let play = null; // the actors of a running replay. The live match's own state is put aside meanwhile
 const mode = () => G.input?.settings?.blood ?? 'full';
 export const level = () => ({ off: 0, reduced: 1 })[mode()] ?? 2;
 
@@ -283,7 +284,7 @@ function patchBody() {
 }
 function wound(op, p, r) {
   const rig = op.rig;
-  if (!bodyMat || !op.body || !rig) return;
+  if (play || !rig) return; // a replay knows its patches from the recording
   // nearest bone, then back to the rest pose the model was built in
   tmp.copy(p).sub(op.pos).add(op.animPos);
   let b = 0,
@@ -296,18 +297,24 @@ function wound(op, p, r) {
     }
   }
   tmp.sub(rig.P[b]).applyQuaternion(q_.copy(rig.Q[b]).invert());
+  const X0 = REST[b][0] + tmp.x,
+    Y0 = REST[b][1] + tmp.y,
+    Z0 = REST[b][2] + tmp.z,
+    i = (op.patches = (op.patches ?? -1) + 1) % NW;
+  blood.onWound?.(op, i, X0, Y0, Z0, r);
+  if (!bodyMat || !op.body) return; // the player has no body of his own to stain
   let w = worn.get(op);
   if (!w) {
-    worn.set(op, (w = { w: EMPTY.map(v => v.clone()), n: 0, body: op.body, soak: [] }));
+    worn.set(op, (w = { w: EMPTY.map(v => v.clone()), body: op.body, soak: [] }));
     op.body.onBeforeRender = () => set(w.w);
     // the next body in the same batch must not inherit the patches
     op.body.onAfterRender = () => set(EMPTY);
   }
-  const i = w.n++ % NW;
-  w.w[i].set(REST[b][0] + tmp.x, REST[b][1] + tmp.y, REST[b][2] + tmp.z, r * 0.45);
+  w.w[i].set(X0, Y0, Z0, r * 0.45);
   w.soak[i] = r;
 }
 const set = v => {
+  if (!bodyMat) return;
   bodyMat.uniforms.uWound.value = v;
   bodyMat.uniformsNeedUpdate = true;
 };
@@ -316,6 +323,7 @@ function dropWounds(op) {
   if (!w) return;
   w.body.onBeforeRender = w.body.onAfterRender = () => {};
   worn.delete(op);
+  op.patches = -1;
 }
 
 // ------------------------------------------------------------------ one hit
@@ -406,7 +414,7 @@ function hit(e) {
     F.bits(p, out, 3 * K, S.chip2, [0.2, 0.02, 0.018], 0.014, 3.2);
   }
   if (e.killed && full && !me && !rep) for (let i = 1; i < 4; i++) jobs.push({ t: 0.13 * i, f: spurt, op, b: head ? 4 : 2, k: 1 - i * 0.22 });
-  if (full && !me && !e.blast) {
+  if (full && !e.blast) {
     wound(op, p, clamp(0.05 * (0.6 + 0.4 * cal) * (1 - arm * 0.5), 0.028, 0.085));
     if (through && !rep) wound(op, ex, clamp(0.065 * (0.6 + 0.4 * cal), 0.04, 0.11));
   }
@@ -432,7 +440,7 @@ function groundFan(j) {
 }
 function spurt(j) {
   const P = j.op.rig?.P?.[j.b];
-  if (!P || !G.ops.list.includes(j.op)) return;
+  if (!P || !(play || G.ops.list).includes(j.op)) return;
   tmp.copy(P);
   F.setFloor(j.op.pos.y);
   drops(tmp, UP, 3 * j.k, 0.8, 2, 0.8, 0.013, 2);
@@ -544,7 +552,7 @@ export const blood = {
     }
     for (const p of pools) p.t += dt;
     for (const w of worn.values()) for (let i = 0; i < NW; i++) if (w.w[i].w < w.soak[i]) w.w[i].w = Math.min(w.soak[i], w.w[i].w + dt * 0.022);
-    follow(dt);
+    if (!play) follow(dt);
   },
   reset() {
     jobs.length = grow.length = pools.length = 0;
@@ -553,14 +561,71 @@ export const blood = {
     lastOp = null;
   },
 };
+// ------------------------------------------------------------------ playback (src/replay)
+Object.assign(blood, {
+  onWound: null, // the recorder listens here
+  NW,
+  GROW: 0.022,
+  // everything the live match has going stops and waits, untouched, until release()
+  hold(people) {
+    const h = {
+      jobs: jobs.splice(0),
+      grow: grow.splice(0),
+      pools: pools.splice(0),
+      track: [...track],
+      worn: [...worn],
+      v: [lastOp, lastF, rep, tick, play],
+    };
+    track.clear();
+    worn.clear();
+    play = people;
+    return h;
+  },
+  release(h) {
+    jobs.length = grow.length = pools.length = 0;
+    jobs.push(...h.jobs);
+    grow.push(...h.grow);
+    pools.push(...h.pools);
+    track.clear();
+    worn.clear();
+    for (const [k, v] of h.track) track.set(k, v);
+    for (const [k, v] of h.worn) worn.set(k, v);
+    [lastOp, lastF, rep, tick, play] = h.v;
+  },
+  still() {
+    if (play) jobs.length = 0;
+  },
+  replay(kind, e) {
+    if (!play) return;
+    if (kind === 'hit') hit(e);
+    else if (kind === 'down') downed(e);
+    else if (kind === 'kill') killed(e);
+  },
+  // patches for a body mesh that shares the operators' material. w = NW Vector4, or null for none
+  dress(mesh, w) {
+    mesh.onBeforeRender = w ? () => set(w) : () => {};
+    mesh.onAfterRender = w ? () => set(EMPTY) : () => {};
+  },
+  // for tests: everything that must survive a replay
+  state: () =>
+    JSON.stringify([
+      jobs.map(j => ({ ...j, op: j.op?.id, f: j.f.name })),
+      grow,
+      pools,
+      [...track].map(([o, t]) => [o.id, t]),
+      [...worn].map(([o, w]) => [o.id, o.patches, w.w, w.soak]),
+      [lastOp?.id, lastF, rep, tick],
+    ]),
+});
 G.on('opHit', hit);
 G.on('footstep', step);
-G.on('opDowned', e => {
+const downed = e => {
   if (!e.op || !F || level() < 2 || e.op.isPlayer) return;
   for (let i = 1; i < 4; i++) jobs.push({ t: 0.16 * i, f: spurt, op: e.op, b: 1, k: 0.8 });
-});
+};
+G.on('opDowned', downed);
 G.on('opRevived', e => track.delete(e.op));
-G.on('opKilled', e => {
+const killed = e => {
   const op = e.op;
   if (!op || !F || !level()) return;
   if (e.blast && !op.isPlayer) {
@@ -573,8 +638,9 @@ G.on('opKilled', e => {
     drops(ex, UP, 16 * k, 1.5, 5.5, 1.6, 0.016, 7);
   }
   // a slow pool under whoever stays down, once the body has settled
-  if (level() === 2) jobs.push({ t: 1.5, f: settle, op, head: e.zone === 'head' });
-});
+  if (level() === 2 && !play) jobs.push({ t: 1.5, f: settle, op, head: e.zone === 'head' });
+};
+G.on('opKilled', killed);
 function settle(j) {
   const o = j.op;
   if (o.alive || !G.ops?.list?.includes(o)) return;

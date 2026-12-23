@@ -6,6 +6,7 @@ import * as W from './world.js';
 import { raw, tick, recorder } from './recorder.js';
 import { Cast } from './actors.js';
 import { atlas } from '../destruct/mask.js';
+import { blood } from '../fx/blood.js';
 const V = THREE.Vector3,
   dir = new V(),
   p = new V(),
@@ -25,6 +26,7 @@ const SWING = [
   [-2.3, -0.2],
 ];
 const LONG = /^(smoke|haze|flutter|jet|puff)$/; // effects that are still around seconds later
+const SOFT = new Set(['fx', 'hit', 'kill', 'down', 'boom']);
 const noop = () => {},
   dummy = { slot: null, quad: -1, m: null };
 export class Stage {
@@ -39,11 +41,14 @@ export class Stage {
     this.n = 0;
     this.speed = 1;
     this.first = -1;
-    this.quiet = false;
+    this.rate = 0.02; // ms per tick stepped over
+    this.air = 15;
     this.keep();
     this.saved = W.save(live);
     this.view = new W.WorldView(rec.log, live);
     this.cast = new Cast(rec, side || G.match.side);
+    this.saved.people.push(...this.cast.a);
+    G.fx.rec.people = this.cast.a;
     this.ei = 0;
     this.sound = true;
     this.fxT = -1e9;
@@ -94,6 +99,7 @@ export class Stage {
     const w = this.was,
       fx = G.fx,
       c = G.camera;
+    fx.rec.people = null;
     this.cast.close();
     W.restore(this.saved);
     this.saved = null;
@@ -128,7 +134,7 @@ export class Stage {
       o.instanceMatrix.array.set(a);
       o.instanceMatrix.needsUpdate = true;
     }
-    fx.update(0); // particles as they were, not the ones from the replay
+    fx.rec.paint(); // particles as they were, not the ones from the replay
     G.world.rec.draw(c.position); // index lists for the camera we came from, so the very next frame is right
     G.shadow.last = -9;
     G.shadow.dirty = true;
@@ -149,7 +155,9 @@ export class Stage {
     const t0 = performance.now();
     this.t = t = clamp(t, this.start, this.end);
     this.n = this.find(t);
+    const far = Math.abs(this.n - this.view.wi);
     this.view.seek(this.n);
+    if (far > 40) this.rate += ((performance.now() - t0) / far - this.rate) * 0.5;
     this.clearFx();
     const E = this.r.ev;
     let a = 0,
@@ -160,16 +168,24 @@ export class Stage {
       else b = m;
     }
     this.ei = a;
-    if (settle) this.settle(t);
+    if (settle) {
+      const t1 = performance.now();
+      this.settle(t);
+      this.air += (performance.now() - t1 - this.air) * 0.5;
+    }
     this.ms = performance.now() - t0;
+  }
+  // how long a jump to t will take on this device, from the ones before it
+  guess(t, settle) {
+    return Math.abs(this.find(t) - this.view.wi) * this.rate + (settle ? this.air : 0);
   }
   clearFx() {
     const f = G.fx.rec;
-    f.jets.length = f.grow.length = f.smokes.length = f.fallen.length = 0;
+    f.jets.length = f.smokes.length = 0;
+    blood.still();
     f.set({ n: 0, veil: 0, shockT: 9 });
     const L = G.lights.pool;
     for (let i = L.length - 1; i >= 0; i--) if (L[i].prio >= 0.1) L.splice(i, 1);
-    this.view.tidy();
   }
   settle(t) {
     const E = this.r.ev;
@@ -179,20 +195,13 @@ export class Stage {
     while (c < t) {
       const near = t - c < 2,
         d = Math.min(near ? 0.06 : 0.25, t - c);
-      for (; i < this.ei && E[i].t <= c + d; i++) if (E[i].k === 'fx' && (near || LONG.test(E[i].m))) this.emit(E[i], true);
+      for (; i < this.ei && E[i].t <= c + d; i++)
+        if (near ? SOFT.has(E[i].k) : E[i].k === 'boom' || (E[i].k === 'fx' && LONG.test(E[i].m))) this.emit(E[i], true);
       G.fx.update(d);
       c += d;
     }
     const L = G.lights.pool;
     for (let j = L.length - 1; j >= 0; j--) if (L[j].prio >= 0.1) L.splice(j, 1);
-    this.scribbled = true;
-    this.clean();
-  }
-  clean() {
-    if (!this.scribbled) return;
-    this.scribbled = false;
-    G.fx.rec.grow.length = G.fx.rec.fallen.length = 0;
-    this.view.tidy();
   }
   emit(e, silent) {
     switch (e.k) {
@@ -207,7 +216,7 @@ export class Stage {
         } catch (x) {
           console.warn('[replay] ' + e.m, x);
         }
-        this.scribbled = true;
+        if (e.m === 'tracer') G.fx.replayEvent('path', { from: e.a[0], to: e.a[1] }); // bullets part the smoke
         break;
       }
       case 'light':
@@ -229,7 +238,10 @@ export class Stage {
       case 'hit':
       case 'kill':
       case 'down':
-        if (!silent) G.fx.replayEvent?.(e.k, e); // for effects that hang on match events rather than on calls
+        if (this.place(e.i)) G.fx.replayEvent(e.k, { ...(e.e || e), op: this.cast.a[e.i], shooter: null, stats: e.e?.stats });
+        break;
+      case 'boom':
+        G.fx.replayEvent('boom', e);
     }
   }
   loud() {
@@ -265,9 +277,12 @@ export class Stage {
     this.k = k;
     cam.updateMatrixWorld();
     this.cast.update(this.t, n, k, this.first, cam);
+    for (const a of this.cast.a) {
+      if (this.fxD > 1e-4) a.vel.copy(a.pos).sub(a.was).divideScalar(this.fxD).clampLength(0, 7);
+      a.was.copy(a.pos);
+    }
     this.view.draw(this.t, k);
     G.fx.update(this.fxD || 0);
-    this.clean();
     G.lights.update(this.fxD || 0);
     this.fxD = 0;
     G.world.rec.draw(cam.position);

@@ -53,6 +53,7 @@ export class Viewer {
       return t;
     });
     this.say = el('div', 'rpsay', r);
+    el('div', 'rpwait', r).textContent = 'One moment';
     const top = el('header', 'rh', r),
       ex = btn(top, 'Exit', () => this.exit(), 'sm', 'back');
     ex.setAttribute('aria-label', 'Exit replay');
@@ -352,10 +353,17 @@ export class Viewer {
     const s = this.s;
     if (this.scrub != null || this.settle) {
       const t = this.scrub ?? s.t;
+      if (!this.waited && s.guess(clamp(t, s.start, s.end), !!this.settle) > 150) {
+        // say so first, on a frame that still shows the old moment, then do it
+        this.root.classList.add('slow');
+        this.waited = 2;
+      }
+      if (this.waited > 0 && --this.waited > 0) return true;
+      this.waited = 0;
       this.scrub = null;
       s.seek(t, !!this.settle);
       if (this.settle) this.settle = false;
-      this.lastSeek = s.ms;
+      this.root.classList.remove('slow');
     } else s.advance(this.playing && !this.dragging ? real : 0);
     s.real = real;
     if (this.playing && s.t >= s.end - 0.001 && !this.dragging) this.toggle(false);

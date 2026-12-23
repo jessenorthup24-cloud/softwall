@@ -2,6 +2,7 @@
 // Nothing here simulates. The recorder stores what the destruction did, so a replay can not drift from the round.
 import { G } from '../core/ctx.js';
 import { atlas, fill } from '../destruct/mask.js';
+import { blood, level } from '../fx/blood.js';
 import { cells } from '../destruct/panels.js';
 import { SkinBuffer, writeQuad } from '../destruct/skins.js';
 import { Log, diffWords, diffRect, applyWords, applyRect, readNum, reader } from './stream.js';
@@ -291,13 +292,13 @@ export function init() {
     type: Int32Array,
     n: 4 + inst.length,
     gather(o) {
-      o[0] = fx.rec.get().dn;
+      o[0] = fx.rec.count();
       o[1] = fx.beams.mesh.geometry.instanceCount;
       o[2] = fx.beams.mesh.visible ? 1 : 0;
       inst.forEach((m, i) => (o[4 + i] = m.count));
     },
     put(o) {
-      fx.rec.set({ dn: o[0], di: 0 });
+      fx.rec.count(o[0]);
       fx.beams.mesh.geometry.instanceCount = o[1];
       fx.beams.mesh.visible = !!o[2];
       inst.forEach((m, i) => {
@@ -584,10 +585,14 @@ export function save(exact) {
   s.fx = {
     P: f.P.slice(),
     v: f.get(),
-    dpart: f.dpart.slice(),
-    lists: ['jets', 'grow', 'smokes', 'fallen'].map(k => [k, f[k].slice(), f[k].map(o => ({ ...o }))]),
+    lists: ['jets', 'smokes'].map(k => [k, f[k].slice(), f[k].map(o => ({ ...o }))]),
   };
   s.version = G.world.version;
+  s.marks = f.state();
+  s.blood = blood.state();
+  s.people = [];
+  s.held = blood.hold(s.people);
+  f.freeze(true);
   busy = true;
   return s;
 }
@@ -643,8 +648,9 @@ export function restore(s) {
   ib.needsUpdate = true;
   const f = fx.rec;
   f.P.set(s.fx.P);
-  f.dpart.set(s.fx.dpart);
   f.set(s.fx.v);
+  f.freeze(false);
+  blood.release(s.held);
   for (const [k, refs, copies] of s.fx.lists) {
     f[k].length = 0;
     refs.forEach((o, n) => f[k].push(Object.assign(o, copies[n])));
@@ -790,19 +796,10 @@ export class WorldView {
       } else if (b.put) b.put(b.S);
       else {
         b.live().set(b.S);
+        if (b.name === 'decals' && !level()) fx.rec.noBlood();
         b.upload();
       }
     }
-  }
-  // decals and shafts may have been scribbled on by re-emitted effects
-  tidy() {
-    const b = byName.decals;
-    b.live().set(b.S);
-    b.upload();
-    fx.rec.set({ dn: byName.counts.S[0], di: 0 });
-  }
-  get decals() {
-    return byName.counts.S[0];
   }
   // loose pieces at blend k between the two ticks, time t
   draw(t, k) {
@@ -942,6 +939,8 @@ export function compare(s) {
   });
   Object.assign(out, { timber: hp, timberExact: exact, panels: dmg, cells: blk, steel, decals: 0 });
   for (const b of banks) if (s.banks[b.name]) out[b.name] = cnt(b.live(), s.banks[b.name]);
+  out.marks = fx.rec.state() === s.marks ? 0 : 1;
+  out.blood = blood.state() === s.blood ? 0 : 1;
   out.shadow = cnt(shadow, s.known || s.atlas);
   out.scars = Math.abs(R.scars.length - s.scars.length);
   out.glass = opens.reduce((n, o, k) => n + (o.barr?.on !== s.opens[k][0] ? 1 : 0) + (o.glass?.broken !== s.opens[k][1] ? 1 : 0), 0);
