@@ -201,7 +201,12 @@ class Body {
       this.c.hold?.freeBody();
       this.dips.length = this.flinch.length = 0;
       this.clutch = null;
-    } else this.fresh = true;
+    } else {
+      // muscles from exactly this pose, at once: what woke him is about to push
+      this.fresh = false;
+      this.h.place(this.c.target, this.c.root.vx, this.c.root.vz);
+      this.track(this.c.target, 1 / 60, true);
+    }
   }
   /** the tick of a light one, instead of pre */
   lightPre(dt) {

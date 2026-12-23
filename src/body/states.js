@@ -76,10 +76,24 @@ export function follow(c, dt) {
     if (!c.asleep) op.pos.set(p[0], c.root.y, p[2]);
     return;
   }
-  if (!OWN[st] && !c.body.knee) return;
   const P = op.isPlayer ? G.player : null,
     pos = P ? P.pos : op.pos,
-    x = c.root.x - pos.x,
+    q = c.drive;
+  // knocked back a step: the man goes, his legs catch up
+  if (dt > 0 && (q.kx || q.kz)) {
+    if (OWN[st] || c.body.knee || op.vault) q.kx = q.kz = 0;
+    else {
+      dv.set(q.kx, op.grounded === false ? 0 : -0.5, q.kz);
+      G.world.moveCapsule(pos, P ? 0.3 : 0.27, 1.6, dv, dt, { step: 0.3 });
+      if (P) op.pos.copy(P.pos);
+      const f = Math.exp(-6 * dt);
+      q.kx *= f;
+      q.kz *= f;
+      if (Math.hypot(q.kx, q.kz) < 0.05) q.kx = q.kz = 0;
+    }
+  }
+  if (!OWN[st] && !c.body.knee) return;
+  const x = c.root.x - pos.x,
     z = c.root.z - pos.z,
     l = Math.hypot(x, z);
   if (l < 0.004 || !(dt > 0)) return;
@@ -127,16 +141,23 @@ export function extra(c, dt) {
       ax = Math.sin(w),
       az = Math.cos(w),
       k = X.lean;
-    keepFeet(c, () => {
-      p.p[0] += rx * k * 0.17;
-      p.p[1] -= Math.abs(k) * 0.035;
-      p.p[2] += rz * k * 0.17;
-      p.sub(0);
-      bend(p, S.J.spine, ax, 0, az, k * 0.1);
-      bend(p, S.J.spine1, ax, 0, az, k * 0.16);
-      bend(p, S.J.chest, ax, 0, az, k * 0.13);
-      bend(p, S.J.neck, ax, 0, az, -k * 0.16);
-    }, fx, fz, lx, lz);
+    keepFeet(
+      c,
+      () => {
+        p.p[0] += rx * k * 0.17;
+        p.p[1] -= Math.abs(k) * 0.035;
+        p.p[2] += rz * k * 0.17;
+        p.sub(0);
+        bend(p, S.J.spine, ax, 0, az, k * 0.1);
+        bend(p, S.J.spine1, ax, 0, az, k * 0.16);
+        bend(p, S.J.chest, ax, 0, az, k * 0.13);
+        bend(p, S.J.neck, ax, 0, az, -k * 0.16);
+      },
+      fx,
+      fz,
+      lx,
+      lz,
+    );
   }
   // off the ground: over a sill, down a hole, a jump. Knees up in front, then feeling for the floor
   const a = c.drive.air;

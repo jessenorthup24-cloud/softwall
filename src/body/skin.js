@@ -47,7 +47,7 @@ export function litSkin(map, tex) {
       #endif
       gloss = clamp(1. - rough, 0., 1.); gloss = gloss*gloss*1.1 + met*.12;
       alb.rgb *= 1.12; // jackets are darker than plaster: a touch of lift keeps the folds readable in shade
-      { vec3 vv = normalize(cameraPosition - vW); float rim = 1. - max(dot(n, vv), 0.); rim *= rim*rim; alb.rgb = alb.rgb*(vMat < .5 || vMat > 1.5 ? uCamo : vec3(1.)) + uTeam*rim*.4; emis += rim*.35; }
+      { vec3 vv = normalize(cameraPosition - vW); float rim = 1. - max(dot(n, vv), 0.); rim *= rim*rim; alb.rgb = alb.rgb*(vMat < .5 || vMat > 1.5 ? uCamo : vec3(1.)) + uTeam*rim*.28; emis += rim*.22; }
       if (vMat > 5.5 && vMat < 6.5) { vec3 rr = reflect(-normalize(cameraPosition - vW), n); emis += .0; alb.rgb += (vec3(.10,.13,.17)*smoothstep(-.02,.75,rr.y) + vec3(.16,.14,.11)*exp(-pow(rr.y*5.,2.))*.5)*(1.-min(1.,gBlood.x)); gloss = .9; }`,
   });
   m.userData.u = u;

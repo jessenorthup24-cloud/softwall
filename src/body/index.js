@@ -540,7 +540,14 @@ function blast(c, h, amt) {
     d = h.dir && h.dir.lengthSq() > 1e-6 ? a.copy(h.dir) : p ? a.set(o[0] - p.x, o[1] - p.y + 0.4, o[2] - p.z) : a.set(0, 1, 0);
   d.y = Math.max(d.y, 0.25);
   d.normalize();
-  c.body.shove([d.x, d.y, d.z], clamp(amt * 3.6, 60, 420));
+  const J = clamp(amt * 3.6, 60, 420),
+    k = Math.min(3.6, J / 80);
+  if (c.op.isPlayer && c.op.alive && !c.op.downed) {
+    // thrown a step and bent double, but still on his feet and in control
+    c.drive.push(d.x * k, d.z * k);
+    c.body.shove([d.x, d.y, d.z], Math.min(J, 110));
+    if (J > 90) c.body.buckle(null, 1.5, { pitch: 0.5, dur: 0.55, in: 0.07 });
+  } else c.body.shove([d.x, d.y, d.z], J);
 }
 // ---------------------------------------------------------------- guns in hand
 function gunFor(op, spec) {
