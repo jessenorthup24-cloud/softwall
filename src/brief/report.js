@@ -361,9 +361,9 @@ const ADVICE = {
     [f => f.site === 'cellar', 'Give each stair a man on hold and stay between them.'],
     [f => f.site === 'ground', 'Order a hold on the hall side. The patio door you will hear anyway.'],
     'Order somebody to fortify, then do the next wall yourself. Twenty seconds is not much.',
-    f => `If they plant, you have ${T.fuse} seconds. Regroup first, then go in together.`,
+    f => `If they plant, you have ${T.fuse} seconds. Call them to follow you first, then go in together.`,
     'The clock works for you. Nobody has to chase anyone tonight.',
-    'Call the squad to regroup before you retake a room. One at a time is how you lose people.',
+    'Order the squad to follow you before you retake a room. One at a time is how you lose people.',
     'If a man goes down inside, order a revive. Outside, leave it until it is quiet.',
     [
       f => f.last?.reason === 'detonated' || f.last?.reason === 'eliminated',

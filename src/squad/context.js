@@ -89,13 +89,13 @@ export function look(eye, dir, max = 26) {
     ms = s;
     man = p;
   }
-  if (man) {
-    const own = man.team === me?.team;
-    return make(own ? 'mate' : 'enemy', own ? (man.downed ? man.name + ', down' : man.name) : 'Enemy', man.pos, null, {
-      op: man,
-      room: nav.room(man.pos),
-    });
-  }
+  const own = man && man.team === me?.team,
+    person = () =>
+      make(own ? 'mate' : 'enemy', own ? (man.downed ? man.name + ', down' : man.name) : 'Enemy', man.pos, null, {
+        op: man,
+        room: nav.room(man.pos),
+      });
+  if (man && (!own || man.downed)) return person();
   const end = a.copy(o3).addScaledVector(d3, D).clone(),
     L = passes(o3, d3, D + 0.12);
   // the charge, or the place for it
@@ -121,6 +121,8 @@ export function look(eye, dir, max = 26) {
     if (dist < 3.6 && !next && onFloor && past > 2.4) continue; // through it at a spot on the floor
     return passCtx(q, pos);
   }
+  // one of ours on his feet only counts when nothing better is behind him
+  if (own && ms < 0.6) return person();
   if (!h) {
     // sky or far away: the ground in that direction
     b.set(d3.x, 0, d3.z);

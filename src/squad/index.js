@@ -156,7 +156,7 @@ function options(ctx, group = squad.sel) {
       sub.push(boarded(P) && !has(L, 'hammer') ? O('breach:kick', 'Kick it in', 'boards') : O('breach:hammer', 'Hammer', 'hammer'));
     }
     sub.push(
-      O('breach:flash', 'Flash and clear', 'flash'),
+      O('breach:flash', 'Bang and clear', 'flash'),
       O('breach:frag', fragName + ' and clear', 'frag'),
       O('breach:smoke', 'Smoke and go', 'smoke'),
     );
@@ -191,7 +191,7 @@ const ACK = {
   regroup: () => 'Coming back to you',
   stack: c => `Stacking, ${it(c)}`,
   breach: (c, s) =>
-    ({ flash: 'Flash and clear', frag: 'Frag and clear', smoke: 'Smoke, then in', charge: 'Charge', hammer: 'Hammer', kick: 'Kicking it in' })[s] +
+    ({ flash: 'Bang and clear', frag: 'Frag and clear', smoke: 'Smoke, then in', charge: 'Charge', hammer: 'Hammer', kick: 'Kicking it in' })[s] +
     `, ${it(c)}`,
   clear: (c, s, T) => `Clearing ${T?.room ? roomName(T.room) : it(c)}`,
   frag: c => `Frag, ${it(c)}`,
@@ -220,17 +220,18 @@ function issue(id, { ctx, group, go = 'now' } = {}) {
     why = !standing(me()) ? 'You are down' : check(id, L, c);
   if (why) return refuse(id, g, c, why, who);
   let [k, sub] = id.split(':');
+  // stack up, on my go: line up now, go in on the call
+  if (k === 'stack' && go === 'wait' && !check('breach', L, c)) k = 'breach';
   if (k === 'follow' || k === 'regroup') {
     for (const o of L) orders.assign(o, { id: 'follow', st: 'follow', label: 'Following' });
   } else {
-    // where the squad stands decides from which side they take the door, so the way in is worked out anew for every order
-    if (!L.some(o => o.orders?.T?.P && o.orders.T.ctx === c)) delete c._p;
     const w = orders.give(k, L, c, { sub, wait: go === 'wait' && !['hold', 'cover', 'move', 'stack'].includes(k) });
     if (w) return refuse(id, g, c, w, who);
   }
   const T = L.map(o => o.orders?.T).find(q => q && q.id === k),
     text = (ACK[k]?.(c, sub || (T?.how === 'open' ? '' : T?.how), T) || 'On it').replace(/^undefined, /, 'Going in, ').replace(/, $/, '');
-  orders.say(T?.men.find(standing) || who, g !== 'all' && L.length > 1 ? `${groupName(g)}: ${low(text)}` : text, 'check');
+  const ack = id === 'stack' ? ACK.stack(c) + (k === 'breach' ? ', on your go' : '') : text;
+  orders.say(T?.men.find(standing) || who, g !== 'all' && L.length > 1 ? `${groupName(g)}: ${low(ack)}` : ack, 'check');
   memo = null;
   G.emit('squadOrder', { id, group: g, ctx: c, ok: true });
   return { ok: true };

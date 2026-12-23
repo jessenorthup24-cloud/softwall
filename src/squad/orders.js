@@ -173,8 +173,21 @@ export function give(id, men, ctx, x) {
 }
 export const waiting = () => G.ops.list.filter(o => standing(o) && o.orders?.st === 'wait');
 // ---------------------------------------------------------------- shared planning
-const portal = (ctx, from) => (ctx._p === undefined ? (ctx._p = portalOf(ctx, from || G.player.pos)) : ctx._p);
-export { portal };
+// Cached by place, side and state of the house: the wheel asks several times a second, each time with a new object.
+const ways = new Map();
+let waysV = -1;
+export function portal(ctx) {
+  if (waysV !== nav.version || ways.size > 60) {
+    waysV = nav.version;
+    ways.clear();
+  }
+  const p = G.player.pos,
+    w = ctx.wall || ctx.opening?.panel,
+    k = `${ctx.kind}|${ctx.opening?.id || w?.id}|${ctx.opening ? '' : Math.round(ctx.point.x * 3) + ',' + Math.round(ctx.point.z * 3)}|${nav.room(p)?.id}|${w ? (p.x - w.O[0]) * w.n[0] + (p.z - w.O[2]) * w.n[2] >= 0 : ''}|${Math.round(p.y)}`;
+  if (!ways.has(k)) ways.set(k, portalOf(ctx, p));
+  return ways.get(k);
+}
+
 // left and right of the door, whoever is nearer to a side goes there, nobody crosses in front of it without need
 function share(T, men, P, clear) {
   const S = stackSpots(P, clear),
@@ -336,10 +349,12 @@ const FUSE = { frag: 2.7, flash: 1.9, smoke: 1.5, impact: 1.1 },
   NADE = { frag: 'frag', flash: 'flashbang', smoke: 'smoke', impact: 'impact grenade' },
   BLAST = { frag: 4.8, impact: 3 };
 // where a grenade meant for this context lands
-function aimPoint(ctx) {
+function aimPoint(ctx, id) {
   if (ctx.kind === 'door' || ctx.kind === 'window' || ctx.hole) {
     const P = portal(ctx);
     if (!P) return null;
+    // smoke on a window seen across the open: on our side of it, to blind whoever stands there
+    if (id === 'smoke' && hyp(G.player.pos, P.c) > 5.5) return { q: snap(a.copy(P.a).addScaledVector(P.n, 0.5), 3) || P.a.clone() };
     return {
       P,
       q:
@@ -962,7 +977,7 @@ const movable = () => G.ops.list.filter(o => o.brain && o.team === me()?.team &&
 // would a grenade meant for this context land on somebody who cannot get out of the way?
 export function unsafe(id, ctx, men, entry) {
   const k = kindFor(id, men),
-    A = aimPoint(ctx);
+    A = aimPoint(ctx, entry ? null : id);
   if (!A?.q) return 'Nowhere to throw it';
   const c = BLAST[k] && ownNear(A.q, BLAST[k], entry ? men : movable());
   if (c) return tooClose(c);
@@ -972,7 +987,7 @@ const THROW = {
   small: true,
   begin(T) {
     const k = kindFor(T.id, T.men),
-      A = aimPoint(T.ctx);
+      A = aimPoint(T.ctx, T.id);
     T.k = k;
     if (!A?.q) return 'Nowhere to throw it';
     T.q = A.q;
