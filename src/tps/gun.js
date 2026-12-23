@@ -432,6 +432,12 @@ function step(me, dt) {
   me.ammo.mag = g.ammo;
   me.ammo.reserve = g.reserve;
   if (!h) return;
+  if (!P.alive) {
+    me.busy = me.ready = false;
+    me.ads = P.ads = 0;
+    prev = false;
+    return; // what fell from his hands stays on the floor
+  }
   h.ext = true;
   if (h.over?.loop && !h.over.job && !P.busy) h.over.end = true; // the work is done, hands back to the gun
   if (P.op.spec !== g.spec) {
