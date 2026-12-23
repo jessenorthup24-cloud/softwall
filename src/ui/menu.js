@@ -8,7 +8,7 @@ import { drawLogo } from './logo.js';
 import { lo, loadLoadouts, saveLoadouts, cfgOf, famName, famCls, gstats } from './loadouts.js';
 import { gunsmith, gunPic } from './gunsmith.js';
 import { career } from './career.js';
-import { coach, ordersKey, goKey } from './coach.js';
+import { coach, goKey } from './coach.js';
 import { setStage, stand } from './stage.js';
 import { art } from './art.js';
 import { TOUCH_K, accelCurve } from './input.js';
@@ -843,7 +843,7 @@ S.settings = {
         );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
-        tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to enlarge it');
+        tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to order that man, hold it to enlarge');
         slide('Helmet cam size', 'camSize', 0.7, 1.5, 0.05);
         sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed');
         sw('Crosshair color', 'xhColor', XH);
@@ -1017,7 +1017,6 @@ const KEYS = [
   ['G', 'Gadget'],
   ['X', 'Other gadget'],
   [() => keyHint('melee'), 'Melee'],
-  [() => ordersKey(), 'Orders, hold'],
   [goKey, 'Squad go'],
   ['K', 'Loadout, first 20 s'],
   ['T', 'Drone'],
