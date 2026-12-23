@@ -9,6 +9,7 @@ const V = THREE.Vector3,
   b = new V(),
   c = new V(),
   d = new V(),
+  wd = new V(),
   UP = new V(0, 1, 0),
   RO = { ignoreProps: true, ignoreGlass: true };
 const DX = [1, -1, 0, 0, 1, 1, -1, -1],
@@ -673,6 +674,9 @@ export const nav = {
   pos(i, out = new V()) {
     return out.set(X(i), H[i], Z(i));
   },
+  edge(i) {
+    return EDGE[i];
+  },
   walkable(p) {
     const i = this.cell(p, 0);
     return i >= 0;
@@ -932,6 +936,19 @@ export const nav = {
     while (!this.run(q, 1e6));
     return this.finish(q);
   },
+  // walking cost only, Infinity when there is no way
+  cost(p, t, o = {}) {
+    const save = job;
+    if (save) {
+      queue.unshift(save);
+      save.s = undefined;
+      job = null;
+    }
+    const q = { from: p, to: t, ...o };
+    if (!this.start(q)) return Infinity;
+    while (!this.run(q, 1e6));
+    return q.incomplete ? Infinity : g[q.found];
+  },
   request(p, t, o = {}) {
     const q = { from: p.clone(), to: t.clone(), ...o, at: G.time };
     queue.push(q);
@@ -987,8 +1004,13 @@ export const nav = {
       if (i < 0 || Math.abs(H[i] - p.y) > 1) continue;
       this.pos(i, e);
       f.copy(e).y += 1.0;
-      const lowHid = !G.world.los(te, f);
-      if (!lowHid) continue;
+      if (G.world.los(te, f)) continue;
+      const tx = te.z - f.z,
+        tz = f.x - te.x,
+        tl = 0.24 / (Math.hypot(tx, tz) || 1);
+      let bare = false;
+      for (const w of [tl, -tl]) if (G.world.los(te, wd.set(f.x + tx * w, f.y - 0.2, f.z + tz * w))) bare = true;
+      if (bare) continue;
       f.y += 0.6;
       const hiHid = !G.world.los(te, f);
       let sc = 4 + (hiHid ? 2 : 0.8) - e.distanceTo(p) * 0.55 - this.dangerAt(team, e) * 0.8 + (EDGE[i] ? 1 : 0);
