@@ -167,6 +167,30 @@ export function look(eye, dir, max = 26) {
       solid: p.type === 'concrete',
     });
   }
+  // a flight of stairs is a way to the next floor
+  for (const s of G.world.layout.stairs || []) {
+    const lx = s.to[0] - s.from[0],
+      lz = s.to[2] - s.from[2],
+      L2 = lx * lx + lz * lz,
+      t = ((h.point.x - s.from[0]) * lx + (h.point.z - s.from[2]) * lz) / L2,
+      side = Math.abs((h.point.x - s.from[0]) * lz - (h.point.z - s.from[2]) * lx) / Math.sqrt(L2),
+      y = s.from[1] + (s.to[1] - s.from[1]) * t;
+    if (t < 0.02 || t > 0.98 || side > s.w / 2 + 0.1 || Math.abs(h.point.y - y) > 0.45) continue;
+    const up = pos.y < (s.from[1] + s.to[1]) / 2,
+      e = up ? s.to : s.from,
+      k = (up ? 0.7 : -0.7) / Math.sqrt(L2),
+      r = nav.room(b.set(e[0] + lx * k, e[1] + 0.1, e[2] + lz * k));
+    return make(
+      'door',
+      `Stairs ${up ? 'up' : 'down'} to ${r ? roomName(r) : 'the yard'}`,
+      b.set(...e),
+      a
+        .set(-lx, 0, -lz)
+        .normalize()
+        .multiplyScalar(up ? 1 : -1),
+      { stair: s, up, room: r },
+    );
+  }
   // furniture, stairs, floor: the nearest place to stand
   b.copy(h.point);
   if (!onFloor) b.addScaledVector(d3, -0.35);

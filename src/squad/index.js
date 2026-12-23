@@ -99,6 +99,7 @@ const WHY = {
   trap(L, c) {
     if (G.match.side !== 'defend') return 'Defenders only';
     if (!has(L, 'mine') && !has(L, 'wire')) return 'No traps left';
+    if (c.stair) return 'Not on the stairs';
     if (c.kind === 'door') return c.boarded ? 'It is boarded up' : has(L, 'mine') || has(L, 'wire') ? null : 'No traps left';
     if (c.kind === 'floor') return has(L, 'wire') ? null : 'Mines need a doorway';
     return 'Look at a doorway or the floor';
@@ -293,6 +294,10 @@ function avoid(B) {
   w.z += fx * s * 1.9;
 }
 // ai.js, before a man fires along `dir`: is one of ours standing in it, or about to?
+// Men under the player's command are a drilled team: they notice this much sooner and aim this much steadier than the same men on their own.
+// It is the one plain bonus for giving orders. (Everybody else on the player's side holds back when he is near, so that he gets his share.)
+export const DRILL = { see: 1.25, aim: 0.8 };
+const drill = (o, k) => (o.orders && !o.orders.done ? DRILL[k] : 0);
 function holdFire(o, dir, dist) {
   if (o.team !== G.match.side) return false;
   for (const m of G.ops.list) {
@@ -344,6 +349,7 @@ export const squad = {
   run: orders.run,
   avoid,
   holdFire,
+  drill,
   waiting: orders.waiting,
   mates,
   get groups() {

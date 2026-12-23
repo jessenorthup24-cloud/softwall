@@ -919,7 +919,7 @@ export class Brain {
           if (vis) {
             const nm = Math.hypot(n.vel.x, n.vel.z),
               L = clamp(0.35 + lightAt(n.pos) * 0.8, 0.4, 1);
-            const mate = pl && pl !== n && o.team === pl.team && pl.alive && pl.pos.distanceTo(n.pos) < 13 ? 0.68 : 1;
+            const mate = G.squad?.drill?.(o, 'see') || (pl && pl !== n && o.team === pl.team && pl.alive && pl.pos.distanceTo(n.pos) < 13 ? 0.68 : 1);
             s.aw +=
               (dt / this.sk.react) *
               fk *
@@ -2761,7 +2761,7 @@ export class Brain {
         sp = Math.hypot(n.vel.x, n.vel.z),
         own = Math.hypot(o.vel.x, o.vel.z),
         pl = G.player?.op,
-        mate = pl && pl.alive && pl.team === o.team && pl.pos.distanceTo(n.pos) < 12 ? 1.5 : 1;
+        mate = G.squad?.drill?.(o, 'aim') || (pl && pl.alive && pl.team === o.team && pl.pos.distanceTo(n.pos) < 12 ? 1.5 : 1);
       const fl =
         sk.e1 *
         (n.isPlayer ? 1 : 1.75) *
