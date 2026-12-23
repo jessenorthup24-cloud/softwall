@@ -920,7 +920,13 @@ export async function initAudio() {
         else if (!limited('hit', 22)) audio.play(e.zone === 'torso' && (e.op?.armor > 2 || e.op?.armor < 0.9) ? 'hitarm' : 'hit');
       }
     }
-    if (e.point && !limited('flesh', 40)) audio.play('flesh', { pos: e.point, vol: e.own ? 0.7 : 1 });
+    if (e.point && !limited('flesh', 40)) {
+      const v = e.own ? 0.7 : 1,
+        plate = e.zone === 'torso' && e.op?.armor < 0.9;
+      audio.play('flesh', { pos: e.point, vol: plate ? v * 0.6 : v });
+      if (plate) audio.play('metal', { pos: e.point, vol: v * 0.4, rate: 1.35 }); // plate rings over the thud
+      else if (e.zone === 'head' || e.killed) audio.play('flesh', { pos: e.point, vol: v * 0.7, rate: 0.72, delay: 0.05 });
+    }
   });
   G.on('opKilled', e => {
     if (settings.hitSound !== false && (e.own || e.shooter?.isPlayer) && e.op && e.op.team !== G.match.side) {
