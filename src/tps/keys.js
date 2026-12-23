@@ -190,6 +190,34 @@ export const keys = {
     }
   },
   now,
+  /** the replay's own row of keys, under its buttons */
+  viewer(p) {
+    if (input.device === 'touch' || (settings.keyHints || 'all') === 'off') return;
+    const L =
+      input.device === 'pad'
+        ? []
+        : [
+            ['SPACE', 'Pause'],
+            ['LEFT RIGHT', '3 seconds'],
+            ['&lt; &gt;', 'Last, next event'],
+            ['UP DOWN', 'Speed'],
+            ['TAB', 'Next man'],
+            ['1 2 3', 'Follow, his eyes, free'],
+            ['ESC', 'Close'],
+          ];
+    if (L.length)
+      el(
+        't3rv',
+        p,
+        L.map(
+          ([k, n]) =>
+            `<span>${k
+              .split(' ')
+              .map(x => `<kbd>${x}</kbd>`)
+              .join('')}<b>${n}</b></span>`,
+        ).join(''),
+      );
+  },
   update(dt) {
     if (!strip && !build()) return;
     modeT -= dt;

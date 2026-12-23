@@ -607,6 +607,12 @@ function interactions(dt) {
       return;
     }
   }
+  const gd = G.gun.near?.();
+  if (gd) {
+    G.prompt = { text: 'Hold to take ' + gd.def.name, progress: null, kind: 'ammo' };
+    if (act) begin('take', 0.45, 'Taking it', () => G.gun.pick(gd), { anim: 'resupply' });
+    return;
+  }
   P.forward(a);
   const T = G.world.aimTarget(P.eye, a, 2.1);
   if (T) {

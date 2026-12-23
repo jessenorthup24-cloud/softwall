@@ -981,6 +981,7 @@ function desktop() {
       if (e.code === 'Tab' && G.match.phase !== 'menu') e.preventDefault();
       return;
     }
+    if (G.plan?.open) return; // the whiteboard has its own keys
     if (/^(Space|Tab|Arrow|Key|Digit|Alt|F1$)/.test(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);

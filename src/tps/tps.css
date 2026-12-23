@@ -43,3 +43,7 @@
 .t3sheet section{display:flex;flex-direction:column;gap:.55rem}
 .t3sheet h4{margin:0 0 .2rem;font:800 var(--t2,1.6rem)/1 SWText,sans-serif;color:var(--or)}
 .t3sheet p{margin:0;display:grid;grid-template-columns:8.6rem auto;align-items:center;gap:.8rem;font:600 var(--t1)/1.2 SWText,sans-serif;color:var(--paper);white-space:nowrap}
+.t3rv{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem 1.6rem;padding:.7rem 0 0;pointer-events:none}
+.t3rv span{display:inline-flex;align-items:center;gap:.3rem}
+.t3rv b{font:600 var(--t1)/1 SWText,sans-serif;color:var(--paper2);margin-left:.3rem}
+#ui .t3rv kbd,.t3rv kbd{height:1.5rem;min-width:1.5rem;padding:0 .35rem;font-size:calc(var(--t1)*.85)}

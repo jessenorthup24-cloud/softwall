@@ -175,6 +175,7 @@ export class Viewer {
       x => (s.speed = x),
     );
     // free camera thumb controls
+    G.keys?.viewer(bt);
     this.pad = el('div', 'rpstick', r, '<i></i>');
     const ud = el('div', 'rplift', r);
     for (const [d, n, t] of [

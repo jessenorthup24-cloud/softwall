@@ -233,6 +233,32 @@ export const gun = {
     });
   },
   /** a gun off the floor takes the place of the one in hand */
+  /** a gun lying within reach that he looks at */
+  near() {
+    const P = G.player;
+    if (!cur() || acts.busy(P.op)) return null;
+    P.forward(b);
+    let r = null,
+      best = 1.5;
+    for (const d of G.humans?.D.arsenal.dropped || []) {
+      if (!d.def?.spec || d.t < 0.6) continue;
+      a.set(d.pos[0], d.pos[1], d.pos[2]);
+      const l = Math.hypot(a.x - P.pos.x, a.z - P.pos.z);
+      if (l < best && Math.abs(a.y - P.pos.y) < 1.1 && a.sub(P.eye).normalize().dot(b) > 0.72) {
+        best = l;
+        r = d;
+      }
+    }
+    return r;
+  },
+  pick(d) {
+    if (!d?.def?.spec) return;
+    const n = d.ammo?.ammo;
+    d.remove();
+    hold()?.stopReload();
+    this.take(d.def.spec, Math.max(1, n ?? 1));
+    G.audio.play('draw', { own: true });
+  },
   async take(spec, ammo) {
     const k = this.slot,
       t = ++token,
@@ -241,6 +267,8 @@ export const gun = {
     g.ammo = Math.min(g.st.mag, ammo ?? g.st.mag);
     g.reserve = g.st.mag * 2;
     slots[k] = g;
+    const h = hold();
+    if (h?.gun && !h.slung) h.drop(); // his own goes down in its place
     this.slot = '';
     this.equip(k);
   },
@@ -405,6 +433,7 @@ function step(me, dt) {
   me.ammo.reserve = g.reserve;
   if (!h) return;
   h.ext = true;
+  if (h.over?.loop && !h.over.job && !P.busy) h.over.end = true; // the work is done, hands back to the gun
   if (P.op.spec !== g.spec) {
     // what others, the sounds and the recorder see in his hands
     P.op.spec = g.spec;
