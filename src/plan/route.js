@@ -7,8 +7,9 @@ const V = THREE.Vector3,
   a = new V(),
   b = new V(),
   hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
-const OPT = { danger: 0, noVault: true, partial: false },
-  WALK = { danger: 0, vault: 5, drop: 40, partial: false };
+// barr 0: a boarded-up doorway must not bend the line on the board, that would give the defenders' work away. He smashes through it.
+const OPT = { danger: 0, noVault: true, barr: 0, partial: false },
+  WALK = { danger: 0, vault: 5, drop: 40, barr: 0, partial: false };
 export const len = p => {
   let n = 0;
   for (let i = 1; i < p.length; i++) n += hyp(p[i - 1], p[i]) + Math.abs(p[i].y - p[i - 1].y) * 0.5;

@@ -194,7 +194,15 @@ export function init() {
   document.addEventListener('pointerlockchange', () => {
     if (plan.open && document.pointerLockElement) document.exitPointerLock();
   });
+  // a kill cam or replay freezes the round, so the button goes at once instead of on the next update
+  const hide = () => {
+    shown = false;
+    last = '';
+    btn.classList.remove('on');
+  };
+  for (const n of ['opKilled', 'opDowned']) G.on(n, e => e.op?.isPlayer && hide());
   G.on('phase', e => {
+    hide();
     if (e.phase === 'prep') {
       if (plan.skip) {
         if (e.side === 'defend') plan.fortify();

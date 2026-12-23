@@ -472,6 +472,33 @@ function perform(B, od, A, s, dt) {
     aimAt(B, s, 1.5);
     if (!A.thrown) {
       if (A.t < 0.55) return;
+      // boards in the doorway? knock them out first. A wall in the way? keep it, it would only bounce back
+      const E = b.set(s.aim.x, levelY(s.l) + 0.9, s.aim.z).sub(o.eye),
+        L = E.length(),
+        h = G.world.raycast(o.eye, E.divideScalar(L), L, { ignoreGlass: true, ignoreProps: true });
+      if (h && h.dist < L * 0.72) {
+        const w = nav.openings.find(
+          q =>
+            q.barricaded &&
+            q.panel.kind === 'wall' &&
+            Math.hypot(q.center.x - h.point.x, q.center.z - h.point.z) < q.w / 2 + 0.4 &&
+            Math.abs(q.panel.O[1] - o.pos.y) < 1,
+        );
+        if (w && A.t < 12) {
+          if (hyp(o.pos, w.center) > 1.1 && A.t < 5)
+            B.move(
+              w.sides.reduce((p, q) => (p.distanceTo(o.pos) < q.distanceTo(o.pos) ? p : q)),
+              2.6,
+              { danger: 0, loose: 0.05 },
+            );
+          else B.smash(w, dt);
+          return;
+        }
+        if (k !== 'smoke') {
+          say(o, 'No line for the throw', k);
+          return 'fail';
+        }
+      }
       // never a frag into your own people: give them a moment, else keep it
       if (
         k === 'frag' &&
@@ -499,14 +526,16 @@ function perform(B, od, A, s, dt) {
       // out of the doorway and out of sight until it goes off
       if (!A.safe) {
         let bs = -1e9;
-        const f = b.set(s.aim.x, levelY(s.l) + 0.3, s.aim.z).clone();
+        const f = b.set(s.aim.x, levelY(s.l) + 0.3, s.aim.z).clone(),
+          m = o.pos.clone().setY(o.pos.y + 0.3);
         for (let q = 0; q < 18; q++) {
           const an = q * 0.7,
             i = nav.cell(a.set(o.pos.x + Math.cos(an) * (1.4 + (q % 3)), o.pos.y, o.pos.z + Math.sin(an) * (1.4 + (q % 3))), 1);
           if (i < 0) continue;
           const p = nav.pos(i);
           if (!nav.straight(o.pos, p)) continue;
-          const v = Math.min(6, hyp(p, f)) + (G.world.los(f, a.copy(p).setY(p.y + 1)) ? 0 : 5) - hyp(p, o.pos) * 0.5;
+          const v =
+            Math.min(6, hyp(p, f)) + (G.world.los(f, a.copy(p).setY(p.y + 1)) ? 0 : 5) + (G.world.los(m, a) ? 0 : 2) + Math.min(2.5, hyp(p, m)) * 0.6;
           if (v > bs) {
             bs = v;
             A.safe = p;

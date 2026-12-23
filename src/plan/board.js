@@ -240,6 +240,15 @@ export const knob = s => {
   if (T) return [T.at.x, T.at.z];
   return [x + ((ax - x) / d) * 2.5, z + ((az - z) / d) * 2.5];
 };
+// does the throw hit a wall before it gets there?
+const walled = s =>
+  crossings(
+    [
+      { x: s.x, z: s.z, l: s.l },
+      { x: s.aim.x, z: s.aim.z, l: s.l },
+    ],
+    {},
+  ).some(c => c.text);
 const AIMED = { hold: 1, breach: 1, flash: 1, smoke: 1, frag: 1, reinforce: 1, barricade: 1, mine: 1 };
 function badge(g, x, y, ic, col, on, wait) {
   const s = M.s,
@@ -296,7 +305,7 @@ function aimMark(g, m, st, on) {
     g.setLineDash([]);
   } else {
     const T = target(st);
-    g.strokeStyle = m.c.ink;
+    g.strokeStyle = throws(st.k) && walled(st) ? RED : m.c.ink;
     if (T?.wall || T?.o) {
       // the wall or doorway he works on
       const w = T.wall || T.o.panel,
@@ -695,9 +704,14 @@ function idleHint() {
   if (m.sol?.notes.length) return hint(m.sol.notes[0].text, true);
   if (!p.raw.length) return hint(`Drag from ${m.name}'s magnet to draw his route`);
   const a = p.stops.find(s => s.end);
+  if (a && throws(a.k) && walled(a)) return hint('A wall is in the way of that throw', true);
   if (a && AIMED[a.k])
     return hint(
-      throws(a.k) ? 'Drag the dot to where it should land' : a.k === 'hold' ? 'Drag the dot to point him, or the end to go on' : 'Drag the dot to pick the wall or door',
+      throws(a.k)
+        ? 'Drag the dot to where it should land'
+        : a.k === 'hold'
+          ? 'Drag the dot to point him, or the end to go on'
+          : 'Drag the dot to pick the wall or door',
     );
   hint('Drag the end to go on. Tap the line to add a stop');
 }
