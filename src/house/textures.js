@@ -40,6 +40,8 @@ const FEEL = {
   paving: [0.16, 0, 1],
   roof_tiles: [0.18, 0, 1],
   leaves: [0.3, 0, 1],
+  spray: [0.28, 0, 1],
+  blade: [0.42, 0, 1],
   grass: [0.1, 0, 1],
   carpet: [0.02, 0, 1],
   scorch: [0.05, 0, 1],

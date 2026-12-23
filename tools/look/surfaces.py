@@ -807,3 +807,21 @@ def _(r):
             stamp(q, np.dstack([g, al]), int(x), int(y), lambda o, k: np.where(k[..., 3:] > 0, k[..., :3], o))
             stamp(h, np.dstack([z * 0.02 - np.abs(v) * 0.004, al]), int(x), int(y), lambda o, k: np.where(k[..., 1] > 0, k[..., 0], o))
     return np.where(q.max(-1, keepdims=True) > 0.02, q, 0), h
+
+
+@layer('blade')
+def _(r):
+    """four single leaves of houseplants, tip to the right"""
+    q, h = np.zeros((S, S, 3), np.float32), np.zeros((S, S), np.float32)
+    f = noise(r, 6, 200, 0.9, 6, 1)
+    for i, (c, w, k) in enumerate((('#4f6b34', 0.96, 0.75), ('#5f7c3e', 0.80, 0.55), ('#3f5a30', 0.92, 1.0), ('#6d8445', 0.70, 0.65))):
+        v = (Y * 4 - i) * 2 - 1
+        u = np.clip((X - 0.02) / 0.96, 0, 1)
+        e = w * np.maximum(np.sin(np.pi * u**k), 0) ** 0.8 * (1 + 0.03 * np.sin(u * 40 + i)) - np.abs(v)
+        m = (v > -1) & (v < 1) & (e > 0) & (X > 0.02) & (X < 0.98)
+        rib = np.exp(-((v / 0.05) ** 2))
+        side = np.abs(((u * 11 - np.abs(v) * 1.6) % 1) - 0.5)
+        g = (0.92 + 0.30 * rib - 0.16 * smooth(0.10, 0.0, side) + 0.10 * np.sign(v) + f * 0.05 - 0.2 * smooth(0.12, 0, e))[..., None] * hexc(c)
+        q = np.where(m[..., None], g, q)
+        h = np.where(m, -np.abs(v) * 0.03 + rib * 0.01 + smooth(0, 0.3, side) * 0.004, h)
+    return q, h
