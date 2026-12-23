@@ -34,7 +34,7 @@ uniform highp sampler3D uLightTex; uniform mat4 uShadowMat;
 uniform highp sampler2DShadow uShadowMap;
 #endif
 uniform vec4 uDynPos[${MAX_DYN}]; uniform vec3 uDynCol[${MAX_DYN}];
-vec3 gridLight(vec3 p, vec3 n){ vec3 c = texture(uLightTex, (p + n*uLightBias - uLightMin)*uLightInv).rgb; return c*c*${LIGHT_SCALE.toFixed(1)}; }
+vec3 gridLight(vec3 p, vec3 n){ vec3 c = texture(uLightTex, (p + n*uLightBias - uLightMin)*uLightInv).rgb; c*=c; c = mix(vec3(dot(c,vec3(.33,.5,.17))), c, .72); return c*${LIGHT_SCALE.toFixed(1)}; }
 float sunShadow(vec3 p, vec3 n){
 #ifdef SHADOWS
   if(uShadowOn < .5) return 1.;
@@ -50,27 +50,60 @@ float sunShadow(vec3 p, vec3 n){
   return 1.;
 #endif
 }
-// full lighting. gloss 0..1
+// full lighting. gloss 0..1. gNg = the flat normal and gMetal, when a material knows better than the normal it passes
+vec3 gNg = vec3(0.); float gMetal = 0.;
 vec3 litColor(vec3 alb, vec3 p, vec3 n, vec3 v, float gloss, float ao){
-  vec3 amb = gridLight(p, n); float hemi = .86 + .14*n.y; vec3 L = amb*hemi*ao;
-  float nl = max(dot(n,uSunDir),0.); vec3 sp = vec3(0.);
-  if(nl>0.){ float sh = sunShadow(p,n); L += uSunCol*nl*sh;
+  vec3 ng = dot(gNg,gNg) > .5 ? gNg : n; vec3 amb = gridLight(p, ng);
+  #ifdef BUMP
+  // relief under lamps and windows: look where the light grows along the tilt
+  if(dot(p-cameraPosition,p-cameraPosition) < 100.){ vec3 a2 = gridLight(p + (n-ng)*1.3, ng); amb = max(amb*.25, amb + (a2-amb)*1.5); amb *= 1. + .55*(dot(n,v)-dot(ng,v)) + .30*(n.y-ng.y); }
+  #endif
+  float hemi = .84 + .16*n.y; vec3 L = amb*hemi*ao;
+  float nl = max(dot(n,uSunDir),0.), nv = max(dot(n,v),.02); vec3 sp = vec3(0.);
   #ifdef SPEC
-    vec3 h = normalize(uSunDir+v); sp += uSunCol*sh*pow(max(dot(n,h),0.), 8.+gloss*70.)*gloss*.5;
+  float pw = 4. + gloss*gloss*gloss*520.; float nrm = (pw+4.)*.055; vec3 f0 = mix(vec3(.04), alb*1.4, gMetal); vec3 fr = f0 + (max(vec3(gloss),f0)-f0)*pow(1.-nv,5.);
+  #endif
+  if(nl>0. && dot(ng,uSunDir)>0.){ float sh = sunShadow(p,ng); L += uSunCol*nl*sh;
+  #ifdef SPEC
+    sp += uSunCol*(sh*nl*nrm*pow(max(dot(n,normalize(uSunDir+v)),0.), pw))*f0*2.;
   #endif
   }
   for(int i=0;i<DYN;i++){ vec3 d = uDynPos[i].xyz-p; float r2 = dot(d,d), R = uDynPos[i].w; float a = clamp(1.-r2/(R*R),0.,1.); if(a>0.){ float id = inversesqrt(r2+.02); vec3 dn=d*id; a*=a; float w = max(dot(n,dn),0.)*.8+.2; L += uDynCol[i]*(a*w/(1.+r2*.35));
   #ifdef SPEC
-    sp += uDynCol[i]*a*pow(max(dot(n,normalize(dn+v)),0.),24.)*gloss*.6;
+    sp += uDynCol[i]*(a*nrm*.35*pow(max(dot(n,normalize(dn+v)),0.),max(8.,pw*.5)))*f0;
   #endif
   } }
   #ifdef SPEC
-  { float f = pow(1.-max(dot(n,v),0.),3.); sp += amb*(f*.55+.10*pow(max(reflect(-v,n).y,0.),2.))*gloss; }
+  if(gloss > .16){ // what the surface mirrors: the light of the place it looks towards, brighter above than below
+    vec3 rf = reflect(-v,n); vec3 e = gridLight(p + rf*mix(.35,1.6,gloss), ng); float up = smoothstep(-.5,.9,rf.y); e *= mix(.55,1.5,up);
+    sp += e*fr*mix(.35,1.,gloss)*ao; }
+  alb *= 1. - .85*gMetal;
   #endif
   return alb*L + sp;
 }
 vec3 fogged(vec3 c, float dist){ return mix(uFogCol, c, exp(-dist*uFogDen)); }
-vec3 tone(vec3 x){ x*=uExposure*uTint; x = clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); x = mix(pow(x, vec3(1./2.2)), vec3(1.), uFlash); return x; }
+// film: highlights lose their colour before they clip, shadows keep some
+vec3 tone(vec3 x){ x = max(x*uExposure*uTint, 0.);
+  x = mat3(.842479,.042328,.042376,.078434,.878469,.078434,.079224,.079166,.879143)*x;
+  x = clamp((log2(max(x,1e-7))+12.47393)/16.500069, 0., 1.);
+  vec3 x2 = x*x, x4 = x2*x2; x = 15.5*x4*x2 - 40.14*x4*x + 31.96*x4 - 6.868*x2*x + .4298*x2 + .1191*x - .00232;
+  float l = dot(x, vec3(.2126,.7152,.0722)); x = max(l + (pow(max(x,0.),vec3(1.24))*1.02 - l)*1.14, 0.);
+  x = mat3(1.196879,-.052897,-.052972,-.098021,1.151903,-.098043,-.099030,-.098961,1.151073)*x;
+  return mix(clamp(x,0.,1.), vec3(1.), uFlash); }
+`;
+// relief from the normal array, and the slow unevenness that hides the repeat
+export const SURF_GLSL = /* glsl */ `
+#ifdef FEEL
+#ifdef BUMP
+vec3 relief(vec3 n, vec2 uv, vec4 f){ if(f.x < -.5) return n; vec3 q0=dFdx(vW), q1=dFdy(vW); vec2 s0=dFdx(uv), s1=dFdy(uv);
+  vec2 b = texture(uBump, vec3(uv, f.x)).rg*2.007874 - 1.007874; b *= f.w;
+  vec3 a=cross(q1,n), c=cross(n,q0), T=a*s0.x+c*s1.x, B=a*s0.y+c*s1.y; float d=max(dot(T,T),dot(B,B)), k=d==0.?0.:inversesqrt(d);
+  return normalize((T*b.x + B*b.y)*k + n*sqrt(max(.05,1.-dot(b,b)))); }
+#else
+vec3 relief(vec3 n, vec2 uv, vec4 f){ return n; }
+#endif
+vec3 broad(vec3 p){ float a = .5+.25*(sin(p.x*1.31+1.7*sin(p.z*.83+p.y*1.1))+sin(p.z*1.13+p.y*1.7+1.9*sin(p.x*.71+2.))); return vec3(.89+.22*a, .895+.21*a, .905+.19*a); }
+#endif
 `;
 const all = new Set();
 export function refreshMaterials() {
@@ -88,6 +121,8 @@ function applyQ(m) {
   d.DYN = Math.max(1, Math.min(MAX_DYN, q.dynLights));
   if (q.spec && !m.userData.noSpec) d.SPEC = '';
   else delete d.SPEC;
+  if (m.uniforms.uBump && q.tier !== 'low') d.BUMP = '';
+  else if (m.uniforms.uBump) delete d.BUMP;
 }
 G.on('quality', refreshMaterials);
 /* The one surface material used by the whole game.
@@ -95,7 +130,7 @@ G.on('quality', refreshMaterials);
    gloss 0..1 | emissive (float; adds albedo*emissive, or attribute-driven through fragAlbedo) | alphaTest | side | transparent | depthWrite | skinning (auto by SkinnedMesh)
    uniforms, defines
    vertHead, vertBody   (vertBody runs after `vec3 transformed`,`vec3 objNormal` are set, before world transform; you may edit both)
-   fragHead, fragAlbedo (fragAlbedo may edit: vec4 alb, vec3 n (world), float gloss, float ao, float emis ; may `discard`)
+   fragHead, fragLight (after lighting, may edit vec3 c), fragAlbedo (may edit: vec4 alb, vec3 n (world), float gloss, float ao, float emis ; may `discard`)
    noSpec */
 export function litMaterial(o = {}) {
   const uniforms = {
@@ -113,6 +148,14 @@ export function litMaterial(o = {}) {
   if (o.mapArray) {
     uniforms.mapArr = { value: o.mapArray };
     defines.MAPARR = '';
+    if (o.mapArray.feel) {
+      uniforms.uFeel = { value: o.mapArray.feel };
+      defines.FEEL = o.mapArray.feel.length;
+      if (o.mapArray.bump) {
+        uniforms.uBump = { value: o.mapArray.bump };
+        defines.BUMP = '';
+      }
+    }
   }
   if (o.vertexColors) defines.VCOL = '';
   if (o.alphaTest) defines.ATEST = o.alphaTest.toFixed(3);
@@ -128,6 +171,9 @@ export function litMaterial(o = {}) {
       varying vec3 vW, vN; varying vec2 vUv;
       #ifdef MAPARR
       attribute float layer; flat varying float vLayer;
+      #ifdef FEEL
+      uniform vec4 uFeel[FEEL]; flat varying vec4 vFeel;
+      #endif
       #endif
       #ifdef VCOL
       attribute vec3 color; varying vec3 vCol;
@@ -141,6 +187,9 @@ export function litMaterial(o = {}) {
         vUv = uv; vec3 transformed = position; vec3 objNormal = normal; vec3 objectNormal = normal;
         #ifdef MAPARR
         vLayer = layer;
+        #ifdef FEEL
+        vFeel = uFeel[int(layer+.5)];
+        #endif
         #endif
         #ifdef VCOL
         vCol = color;
@@ -166,6 +215,12 @@ export function litMaterial(o = {}) {
       #endif
       #ifdef MAPARR
       uniform highp sampler2DArray mapArr; flat varying float vLayer;
+      #ifdef FEEL
+      flat varying vec4 vFeel;
+      #endif
+      #ifdef BUMP
+      uniform highp sampler2DArray uBump;
+      #endif
       #endif
       #ifdef VCOL
       varying vec3 vCol;
@@ -174,6 +229,7 @@ export function litMaterial(o = {}) {
       varying vec3 vICol;
       #endif
       ${LIT_GLSL}
+      ${SURF_GLSL}
       ${o.fragHead || ''}
       void main(){
         vec4 alb = vec4(uColor,1.); vec3 n = normalize(vN); if(!gl_FrontFacing) n=-n; float gloss=uGloss, ao=1., emis=uEmis;
@@ -182,6 +238,10 @@ export function litMaterial(o = {}) {
         #endif
         #ifdef MAPARR
         alb *= texture(mapArr, vec3(vUv, vLayer));
+        #ifdef FEEL
+        gloss = vFeel.y*${(o.glossK ?? 1).toFixed(2)}; gMetal = vFeel.z; gNg = n; n = relief(n, vUv, vFeel);
+        alb.rgb *= broad(vW);
+        #endif
         #endif
         #ifdef VCOL
         alb.rgb *= vCol;
@@ -195,6 +255,7 @@ export function litMaterial(o = {}) {
         #endif
         vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;
         vec3 c = litColor(alb.rgb, vW, n, V, gloss, ao) + alb.rgb*emis;
+        ${o.fragLight || ''}
         c = fogged(c, dist);
         gl_FragColor = vec4(tone(c), alb.a);
       }`,
