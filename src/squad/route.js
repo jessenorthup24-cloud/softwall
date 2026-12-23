@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { G } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
-import { levelY, levelAt, stairs, onStair, stairEnd, hatches } from './draw.js';
+import { levelY, levelAt, stairs, onStair, stairEnd, hatches } from './geo.js';
 const V = THREE.Vector3,
   a = new V(),
   b = new V(),

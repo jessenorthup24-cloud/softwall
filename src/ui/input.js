@@ -63,7 +63,7 @@ let layer,
   hid = {};
 let wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
-const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !G.plan?.open && G.match.phase !== 'menu',
+const isPlay = () => !editing && !G.paused && !G.menu?.blocking && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
 
 export const input = {
@@ -787,7 +787,7 @@ let noLock = false,
   mx = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
-  if (input.device !== 'mouse' || noLock || input.locked || G.plan?.open) return;
+  if (input.device !== 'mouse' || noLock || input.locked) return;
   const c = G.renderer?.domElement;
   if (!c?.requestPointerLock) {
     noLock = true;
@@ -1033,7 +1033,7 @@ function pad(dt) {
   }
 }
 // ------------------------------------------------------------------ gyro aim (off by default). gyro.js reads the sensor and says why when it cannot
-gateGyro(() => settings.gyro && isPlay() && !G.replay?.active && !G.plan?.open && (settings.gyro !== 'ads' || input.toggles.ads));
+gateGyro(() => settings.gyro && isPlay() && !G.replay?.active && (settings.gyro !== 'ads' || input.toggles.ads));
 export async function enableGyro(v) {
   settings.gyro = v;
   saveSettings();

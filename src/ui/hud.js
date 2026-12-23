@@ -1098,7 +1098,6 @@ function markers(m, P, dr, planted) {
   }
   if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
-  if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
   const L = G.ops.list;
   fwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
@@ -1115,13 +1114,13 @@ function markers(m, P, dr, planted) {
         if (!mine) mark(o.pos, 0.75, o.bleed < 10 ? 'mate dn late' : 'mate dn', 'plus', OR, o.dn.by ? 'Picking up' : o.name + ' ' + Math.ceil(o.bleed), true, true);
         continue;
       }
-      const doing = G.plan?.statusOf?.(o); // drawn orders: his marker colour and what he is up to
+      const doing = G.squad?.statusOf?.(o); // orders: his marker colour and what he is up to
       mark(
         o.pos,
         1.95 - (o.crouch || 0) * 0.5,
         'mate',
         'arrow',
-        G.plan?.colorOf?.(o) || US,
+        G.squad?.colorOf?.(o) || US,
         w.dot(fwd) / d > (doing ? 0.96 : 0.93) && d < (doing ? 26 : 14) ? (doing ? o.name + ', ' + doing : o.name) : '',
         false,
         false,

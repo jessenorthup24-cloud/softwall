@@ -909,7 +909,7 @@ export class Brain {
       }
       add('watchspot', 0.58 + (1 - this.aggr) * 0.22 - age * 0.05 - (cd > 14 ? 0.25 : 0), con, con.op.id);
     }
-    if (!G.plan?.goal?.(this, add)) o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M); // drawn orders come first
+    if (!G.squad?.goal?.(this, add)) o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M); // orders come first
     opt.sort((x, y) => y.u - x.u);
     if (opt.length) this.set(opt[0]);
     else this.set({ k: 'idle', key: 'idle' });
@@ -1077,7 +1077,7 @@ export class Brain {
     }
     this.relax = false;
     if (k === 'revive') return G.downed.run(this, g, dt);
-    if (k === 'order') return G.plan.run(this, dt);
+    if (k === 'order') return G.squad.run(this, dt);
     if (k === 'gather') {
       // outside, weapons cold: get low behind something, check kit, watch the windows, fly the drone
       if (!s.p) {
@@ -2282,10 +2282,9 @@ export function aiTick(dt) {
   }
   if (G.match.phase === 'prep') plan('attack');
   updateDrones(dt, (t, en, p, by) => report(t, en, p, false, by, 0.7));
-  const mine = G.plan?.open ? G.match.side : null; // your own team stands by while you draw
-  for (const o of live()) if (o.brain && o.alive && o.team !== mine) o.brain.frame(dt);
+  for (const o of live()) if (o.brain && o.alive) o.brain.frame(dt);
 }
-// for src/plan: drop the current team plan so it is made again around the men who have orders
+// for src/squad: drop the current team plan so it is made again around the men who have orders
 export function replan(t) {
   team(t).siteId = team(t).squads = null;
   for (const o of live()) if (o.team === t && o.brain) o.brain.squad = null;

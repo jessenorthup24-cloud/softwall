@@ -64,7 +64,16 @@ async function main() {
   await opt('../game/downed.js', async m => {
     await m.init();
   });
-  await opt('../plan/index.js', async m => {
+  await opt('../squad/index.js', async m => {
+    await m.init();
+  });
+  await opt('../squad/wheel.js', async m => {
+    await m.init();
+  });
+  await opt('../brief/index.js', async m => {
+    await m.init();
+  });
+  await opt('../pwa/index.js', async m => {
     await m.init();
   });
   await opt('../cams/index.js', async m => {
@@ -88,7 +97,9 @@ async function main() {
   S('audio', () => G.audio);
   S('hud', () => G.hud);
   S('downed', () => (G.match.phase === 'menu' ? null : G.downed));
-  S('plan', () => G.plan);
+  S('squad', () => (G.match.phase === 'menu' ? null : G.squad));
+  S('wheel', () => G.wheel);
+  S('brief', () => G.brief);
   S('cams', () => G.cams);
   S('replay', () => G.replay); // recorder: runs last, so it sees the finished frame
   match.setPhase('menu');

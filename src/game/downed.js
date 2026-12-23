@@ -128,7 +128,7 @@ function goDown(op, h) {
 const floor = new Set(),
   keep = g => (floor.add(g), G.replay?.track?.(g)),
   drop = g => (floor.delete(g), G.replay?.untrack?.(g));
-// drawn orders (src/plan) after a break: whatever he was in the middle of starts again from the line. A burning charge is left alone.
+// squad orders (src/squad) after a break: whatever he was in the middle of starts again from the line. A burning charge is left alone.
 function resume(op) {
   const od = op.orders;
   if (!od || od.done) return;

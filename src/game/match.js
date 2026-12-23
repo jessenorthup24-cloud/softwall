@@ -6,7 +6,7 @@ import { MODELS } from './boxkit.js';
 import { pickups } from './pickups.js';
 const V = THREE.Vector3,
   NAMES = { attack: ['Ridge', 'Mercer', 'Kova', 'Juno', 'Halden', 'Pike'], defend: ['Brick', 'Tully', 'Sable', 'Otto', 'Wren', 'Dutch'] };
-export const T = { prepAttack: 30, prepDefend: 35, action: 165, fuse: 40, plant: 5, defuse: 6, end: 6 };
+export const T = { prep: 20, action: 165, fuse: 40, plant: 5, defuse: 6, end: 6 };
 let endT = 0,
   device = null,
   beepT = 0,
@@ -180,11 +180,11 @@ export const match = {
     };
     for (let i = 1; i < n; i++) mk(me, i, mine[i % mine.length]);
     for (let i = 0; i < n; i++) mk(foe, i, theirs[i % theirs.length]);
-    this.time = me === 'attack' ? T.prepAttack : T.prepDefend;
+    this.time = T.prep;
     endT = 0;
     pickups.scatter();
     P.control = true;
-    this.setPhase('prep'); // G.plan opens the whiteboard here
+    this.setPhase('prep'); // 20 seconds: defenders fortify, attackers stage outside, the chief talks
   },
   beginAction() {
     P.control = true;
@@ -209,7 +209,7 @@ export const match = {
         }
     D.sort(() => Math.random() - 0.5);
     for (const op of G.ops.list)
-      if (op.team === 'defend' && op.alive && op.gear?.mine > 0 && D.length && !G.plan?.keepsMine?.(op)) {
+      if (op.team === 'defend' && op.alive && op.gear?.mine > 0 && D.length) {
         const [p, o] = D.pop(),
           k = o.x + 0.06;
         gadgets.rigMine(op, new V(p.origin[0] + p.u[0] * k, p.origin[1] + 0.32, p.origin[2] + p.u[2] * k), new V(...p.u));
@@ -347,11 +347,6 @@ export const match = {
       return n;
     };
     if (this.phase === 'prep') {
-      if (G.plan?.open) {
-        // whiteboard up: your own fortify clock waits, but defenders you attack keep working on the house
-        if (this.side === 'attack') this.time = Math.max(0, this.time - dt);
-        return;
-      }
       this.time -= dt;
       if (this.time <= 0) this.beginAction();
       return;

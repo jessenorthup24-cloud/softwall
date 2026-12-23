@@ -49,9 +49,9 @@ const STEPS = [
   {
     id: 'go',
     ic: 'chev',
-    when: () => live() && G.plan?.waiting().length > 0,
+    when: () => live() && G.squad?.waiting().length > 0,
     text: () => (T() ? 'Your people are set and waiting. Tap Go when you are ready.' : 'Your people are set and waiting. Press N when you are ready.'),
-    done: () => !G.plan.waiting().length,
+    done: () => !G.squad.waiting().length,
   },
   {
     id: 'fort',
@@ -78,7 +78,7 @@ const STEPS = [
     done: () => G.match.plant?.state === 'planted',
   },
 ];
-const live = () => !G.plan?.open && G.player.alive && !G.player.downed && G.player.view !== 'drone';
+const live = () => G.player.alive && !G.player.downed && G.player.view !== 'drone';
 export const coach = {
   build(H) {
     root = el('div', 'coach', H);

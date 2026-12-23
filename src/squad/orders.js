@@ -5,7 +5,7 @@ import { G, standing } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { charge, use, known, team } from '../ops/ai.js';
 import { solve, nearest, gap, len } from './route.js';
-import { roomAt, levelY, levelAt } from './draw.js';
+import { roomAt, levelY, levelAt } from './geo.js';
 const V = THREE.Vector3,
   a = new V(),
   b = new V(),
