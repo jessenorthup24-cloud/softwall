@@ -2,13 +2,13 @@ import { G, clamp } from '../core/ctx.js';
 import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
 import { icon, setIcon } from './icons.js';
 import { gyroPanel } from './gyropanel.js';
-import { input, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js';
+import { input, keyHint, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js';
 import { hud, drawBoard } from './hud.js';
 import { drawLogo } from './logo.js';
 import { lo, loadLoadouts, saveLoadouts, cfgOf, famName, famCls, gstats } from './loadouts.js';
 import { gunsmith, gunPic } from './gunsmith.js';
 import { career } from './career.js';
-import { coach } from './coach.js';
+import { coach, ordersKey, goKey } from './coach.js';
 import { setStage, stand } from './stage.js';
 import { art } from './art.js';
 import { TOUCH_K, accelCurve } from './input.js';
@@ -247,7 +247,7 @@ S.setup = {
         for (const q of sc.children) q.classList.toggle('on', q === c);
       };
     }
-    $('p', 'note', a).textContent = 'You swap sides every round. First to three wins.';
+    $('p', 'note', a).textContent = 'You swap sides every round. First to three wins. Each round starts with 20 seconds to get ready.';
     $('h3', '', b).textContent = 'Opposition';
     const dl = $('div', 'list', b);
     for (const [id, n, t] of DIFF) {
@@ -276,7 +276,7 @@ S.setup = {
     $('span', 'grow', f);
     btn(
       f,
-      'Choose deployment',
+      'Next',
       () => {
         store.set('setup', cfg);
         menu.show('deploy');
@@ -299,8 +299,7 @@ function options(side) {
   return side === 'attack' ? spawns().map((s, i) => [i, s.name]) : [[null, 'Any site'], ...sites().map(s => [s.id, s.name])];
 }
 function deployBody(p, side, compact) {
-  const L0 = () => lo.list[lo[side]],
-    wrap = $('div', 'dep', p),
+  const wrap = $('div', 'dep', p),
     pl = $('div', 'plan', wrap),
     cv = $('canvas', '', pl),
     lg = $('div', 'lv', pl),
@@ -331,7 +330,7 @@ function deployBody(p, side, compact) {
       draw();
     };
   }
-  $('h3', '', r).textContent = side === 'attack' ? 'Enter from' : 'Defend';
+  $('h3', '', r).textContent = side === 'attack' ? 'Start at' : 'Defend';
   const ol = $('div', 'opts', r);
   for (const [v, t] of options(side)) {
     const b = $('button', 'opt' + (v === cur() ? ' on' : ''), ol);
@@ -349,12 +348,20 @@ function deployBody(p, side, compact) {
       pick(h);
     }
   });
-  $('h3', '', r).textContent = 'Kit';
+  $('h3', '', r).textContent = 'Loadout';
   const ks = $('div', 'kits scroll', r);
   const drawKits = () => {
     ks.innerHTML = '';
+    const own = lo.field[side]; // put together during the last round on this side
+    if (own) {
+      const c = $('button', 'kit on', ks);
+      $('b', '', c).textContent = 'As last time';
+      const w = $('div', '', c);
+      w.append(gunPic(own.primary, 64, 22) || icon(famCls(own.primary), 14));
+      for (const g of own.gadgets) w.append(icon(gadgetIcon(g), 17));
+    }
     lo.list.forEach((l, i) => {
-      const c = $('button', 'kit' + (i === lo[side] ? ' on' : ''), ks);
+      const c = $('button', 'kit' + (i === lo[side] && !own ? ' on' : ''), ks);
       $('b', '', c).textContent = l.name;
       const w = $('div', '', c);
       w.append(gunPic(l.primary, 64, 22) || icon(famCls(l.primary), 14));
@@ -362,11 +369,12 @@ function deployBody(p, side, compact) {
       c.onclick = () => {
         click();
         lo[side] = i;
+        lo.field[side] = null;
         saveLoadouts();
         drawKits();
         if (rePick) rePick();
       };
-      if (i === lo[side])
+      if (i === lo[side] && !own)
         requestAnimationFrame(() => {
           ks.scrollLeft = c.offsetLeft - ks.clientWidth / 2 + c.offsetWidth / 2;
         });
@@ -377,7 +385,7 @@ function deployBody(p, side, compact) {
     defs = G.gadgets.defs || {};
   const drawG = () => {
     gg.innerHTML = '';
-    for (const id of L0()[side]) {
+    for (const id of cfgOf(side).gadgets) {
       const d = defs[id] || { name: id, desc: '' },
         c = $('div', 'gd', gg);
       c.append(icon(gadgetIcon(id), 24));
@@ -395,15 +403,16 @@ function deployBody(p, side, compact) {
 S.deploy = {
   build(p) {
     const side = cfg.startSide;
+    lo.field.attack = lo.field.defend = null; // a new match starts from the saved ones
     head(p, side === 'attack' ? 'Attack' : 'Defend', null, 'Round 1');
     deployBody(p, side);
     const f = $('footer', 'mf', p);
-    btn(f, 'Edit kit', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet');
+    btn(f, 'Edit loadout', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet');
     btn(f, lookOf(side)?.name ? cap(lookOf(side).name) : 'Operator', () => menu.show('operators', { side }), 'sm', 'op');
     $('span', 'grow', f);
     const b = btn(
       f,
-      'Deploy',
+      'Start',
       async () => {
         b.disabled = true;
         b.querySelector('span').textContent = 'Loading guns';
@@ -539,6 +548,8 @@ S.matchend = {
       ['Accuracy', acc + '%'],
       ['Damage', Math.round(s.damage || 0)],
       ['Breaches', s.breaches || 0],
+      ['Downs', s.downs || 0],
+      ['Revives', s.revives || 0],
       ['Best streak', t.best],
     ]) {
       const d = $('div', '', g);
@@ -571,7 +582,7 @@ S.matchend = {
     );
     btn(
       f,
-      'Change kit',
+      'Change loadout',
       () => {
         G.match.quit();
         stack = ['title', 'setup', 'deploy'];
@@ -602,6 +613,7 @@ S.pause = {
     $('h1', '', l).textContent = 'Paused';
     $('p', '', l).textContent = `Round ${G.match.round}, ${G.match.score?.[0] || 0} to ${G.match.score?.[1] || 0}`;
     btn(l, 'Resume', () => menu.resume(), 'hot big', 'play');
+    if (G.brief?.log) btn(l, "Chief's report", () => menu.show('report'), '', 'shield');
     btn(l, 'Settings', () => menu.show('settings'), '', 'gear');
     btn(l, 'How to play', () => menu.show('how'), '', 'hand');
     const q = btn(
@@ -624,6 +636,13 @@ S.pause = {
     );
     const b = $('div', 'sb on in', p);
     drawBoard(b);
+  },
+};
+// ------------------------------------------------------------------ the chief's report, to read again
+S.report = {
+  build(p) {
+    head(p, "Chief's report", null, 'Round ' + G.match.round);
+    G.brief?.page($('div', 'chf-wrap', p));
   },
 };
 // ------------------------------------------------------------------ settings
@@ -782,6 +801,8 @@ S.settings = {
         slide('Master volume', 'volume', 0, 1, 0.05, pct, '', v);
         slide('Music', 'music', 0, 1, 0.05, pct, '', v);
         tog('Hit sounds', 'hitSound', 'Tick on hit, ding on headshot, crunch on kill');
+        if (G.brief?.voice?.available)
+          tog('Chief speaks', 'chiefVoice', 'Reads his report aloud with a voice from your device', on => (on ? G.brief.voice.say('Chief Strand. You read me fine.') : G.brief.voice.stop()));
         const e = row('Test', 'Your gun, then a headshot');
         btn(
           e,
@@ -990,19 +1011,23 @@ const KEYS = [
   ['F', 'Interact'],
   ['G', 'Gadget'],
   ['X', 'Other gadget'],
-  ['V', 'Melee'],
+  [() => keyHint('melee'), 'Melee'],
+  [() => ordersKey(), 'Orders, hold'],
+  [goKey, 'Squad go'],
+  ['K', 'Loadout, first 20 s'],
   ['T', 'Drone'],
-  ['N', 'Squad go'],
   ['Z', 'Ping'],
   ['B', 'Fire mode'],
   ['Tab', 'Scores'],
 ];
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
+  ['start', 'Twenty seconds', 'Every round starts with 20 seconds. Attackers wait at the mark, defenders close up the house. The chief reports, and you can still change your loadout.'],
+  ['squad', 'Give orders', 'Your squad follows you. Look at a door, open Orders and pick one: stack up, breach, smoke, hold. Tell them to wait and they move on your Go.'],
   ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'],
-  ['drone', 'Send a drone', 'Attacking, you carry two drones. Anyone they see stays marked for your team. Tap to ping.'],
+  ['drone', 'Send a drone', 'Attacking, you carry two drones for use once the round is on. Anyone they see stays marked for your team. Tap to ping.'],
   ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
-  ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Close what you cannot watch.'],
+  ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Your squad starts closing the rooms by itself.'],
   ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],
 ];
 S.how = {
@@ -1015,7 +1040,7 @@ S.how = {
         c.classList.add('keys');
         for (const [k, n] of KEYS) {
           const q = $('div', '', c);
-          $('kbd', '', q).textContent = k;
+          $('kbd', '', q).textContent = typeof k === 'function' ? k() : k;
           $('span', '', q).textContent = n;
         }
         continue;

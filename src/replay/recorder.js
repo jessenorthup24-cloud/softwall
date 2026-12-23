@@ -159,6 +159,7 @@ export function install() {
       pos: e.op.pos.clone(),
     }),
   );
+  on('squadOrder', e => e.ok !== false && put({ k: 'order', id: e.id, g: e.group, who: G.ops.list.find(o => o.id === e.group)?.name || '' }));
   on('opRevived', e => put({ k: 'rev', i: who(e.op), by: who(e.by) }));
   on('planted', e => {
     put({ k: 'plant', i: who(e.op) });

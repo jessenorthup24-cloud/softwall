@@ -63,7 +63,7 @@ let layer,
   hid = {};
 let wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
-const isPlay = () => !editing && !G.paused && !G.menu?.blocking && G.match.phase !== 'menu',
+const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
 
 export const input = {
