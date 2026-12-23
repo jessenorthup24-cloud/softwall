@@ -542,7 +542,7 @@ function opener(T, B, o, dt) {
   // boards: boot or hammer. walls: hammer only
   const sledge = T.how === 'hammer';
   if (!T.fire) return 'set';
-  set(o, 'breach', sledge ? 'Swinging the hammer' : 'Kicking it in');
+  set(o, 'breach', sledge ? 'Hammering' : 'Kicking it in');
   if (P.o ? !boarded(P) : passable(P)) return 'done';
   const at = P.o ? (d.fr ||= snap(a.copy(P.c).addScaledVector(P.n, 0.62), 2) || P.a) : P.a;
   if (!go(B, at, 3.4, { near: 0.3 }) && (d.gt = (d.gt || 0) + dt) < 5) return '';
