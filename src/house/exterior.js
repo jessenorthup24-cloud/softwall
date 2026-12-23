@@ -576,21 +576,11 @@ function foliage(f) {
       }
       b(x + 0.1, h + R * 1.08, z, R * 0.3, 1.16, 0);
     } else if (d.kind === 'creeper') {
-      for (let i = 0; i < 8; i++)
-        f.blob(
-          -10.0 + (i % 3) * 0.05,
-          0.4 + i * 0.5,
-          2.85 + (i % 2) * 0.16,
-          0.16,
-          0.34,
-          0.32,
-          i % 3 ? TINT.green : TINT.rust,
-          300 + i,
-          0,
-          1,
-          0.12,
-          0.6,
-        );
+      for (let i = 0; i < 90; i++) {
+        const y = 0.15 + r() ** 1.3 * 4.1,
+          z = 2.95 + (r() - 0.5) * (0.95 - y * 0.12);
+        f.spray([-10.02 + r() * 0.05, y, z], [-1, 0.2, 0], 0.30 + r() * 0.12, r() < 0.2 ? TINT.rust : TINT.green, r, 0.3);
+      }
     } else {
       const k = d.k,
         t = TINT[d.tint];
@@ -598,7 +588,7 @@ function foliage(f) {
       f.blob(d.x, k * 0.62, d.z, k * 0.86, k * 0.7, k * 0.8, t.map(q => q * 0.6), d.s, near ? 1 : 0, 1, 0.1, 0.45);
       f.sprays(d.x, k * 0.68, d.z, k * 1.08, k * 0.9, k, t, r, near ? 26 : 14, k * 0.78, -0.35);
       if (d.flowers)
-        for (let j = 0; j < (near ? 4 : 2); j++) {
+        for (let j = 0; j < (near ? 9 : 3); j++) {
           const a = r() * 6.283,
             u = 0.25 + r() * 0.6,
             q = Math.sqrt(1 - u * u);
@@ -606,10 +596,10 @@ function foliage(f) {
             d.x + Math.cos(a) * q * k * 1.08,
             k * 0.72 + u * k * 0.88 - 0.02,
             d.z + Math.sin(a) * q * k,
-            0.07,
-            0.06,
-            0.07,
-            ['#rose', '#lemon', '#snow', '#lilac', '#orange'][(d.s + (j >> 1)) % 5],
+            0.045,
+            0.03,
+            0.045,
+            ['#rose', '#lemon', '#snow', '#lilac', '#orange'][d.s % 5],
             { rot: [0.4, a, 0.3], skip: 'bottom' },
           );
         }
