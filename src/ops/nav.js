@@ -936,19 +936,6 @@ export const nav = {
     while (!this.run(q, 1e6));
     return this.finish(q);
   },
-  // walking cost only, Infinity when there is no way
-  cost(p, t, o = {}) {
-    const save = job;
-    if (save) {
-      queue.unshift(save);
-      save.s = undefined;
-      job = null;
-    }
-    const q = { from: p, to: t, ...o };
-    if (!this.start(q)) return Infinity;
-    while (!this.run(q, 1e6));
-    return q.incomplete ? Infinity : g[q.found];
-  },
   request(p, t, o = {}) {
     const q = { from: p.clone(), to: t.clone(), ...o, at: G.time };
     queue.push(q);

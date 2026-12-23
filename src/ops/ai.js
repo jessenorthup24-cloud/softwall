@@ -532,6 +532,12 @@ function squadUpdate(S, P) {
     }
   }
 }
+// one search at a time through the shared queue, so that no single step pays for a whole one
+function* walkCost(p, t, o) {
+  const q = nav.request(p, t, o);
+  while (!q.done) yield;
+  return q.path ? q.cost : Infinity;
+}
 // ways through the house for the attack: cost from every way in to every way into the site, a few paths per second while they wait outside
 function* routes(P) {
   const goal = new V(...G.match.site.plant[0]),
@@ -548,16 +554,15 @@ function* routes(P) {
   }
   const L = [],
     used = new Set(),
-    ent = P.entries.filter(q => !q.wall).slice(0, 9);
+    ent = P.entries.filter(q => !q.wall).slice(0, 9),
+    reach = [];
   for (const q of ent)
     for (const g of into) {
       if (nav.cell(g.out, 2) < 0) continue;
       const direct = g.o === q.o;
-      const len = direct ? 0 : nav.cost(q.in, g.out, { danger: 0, barr: 3, noVault: true, team: 'attack' });
-      yield;
+      const len = direct ? 0 : yield* walkCost(q.in, g.out, { danger: 0, barr: 3, noVault: true, team: 'attack', partial: false });
       if (!(len < 60)) continue;
-      const c0 = nav.cost(from, q.out, { danger: 0, noVault: true, team: 'attack' });
-      yield;
+      const c0 = (reach[ent.indexOf(q)] ??= yield* walkCost(from, q.out, { danger: 0, noVault: true, team: 'attack', partial: false }));
       if (!(c0 < 90)) continue;
       L.push({ entry: q, stage: g, v: c0 * 0.35 + len + (q.o.kind === 'window' ? 2.5 : 0) + (g.o.barricaded ? 1.5 : 0) + hyp(g.in, goal) * 0.3 + rnd() * 9 });
     }
