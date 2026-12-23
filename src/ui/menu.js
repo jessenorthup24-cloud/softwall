@@ -775,6 +775,8 @@ S.settings = {
         );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
+        tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to enlarge it');
+        slide('Helmet cam size', 'camSize', 0.7, 1.5, 0.05);
         sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed');
         sw('Crosshair color', 'xhColor', XH);
         slide('Crosshair size', 'xhSize', 0.7, 1.6, 0.1);
