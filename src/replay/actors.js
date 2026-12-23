@@ -1,13 +1,15 @@
 // The people (and the things they threw or placed) during playback. Bodies are kept in a small pool between replays.
 import * as THREE from 'three';
 import { G } from '../core/ctx.js';
-import { SkinRig } from '../ops/rig.js';
-import { REST, NB } from '../ops/skeleton.js';
+import { HumanRig } from '../body/rig.js';
+import { gunDouble } from '../body/index.js';
+import { makeView } from '../dw/body/index.js';
+import { Pose } from '../dw/core/pose.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
-import { FS, MAXOPS, FL } from './recorder.js';
+import { FS, AT, JOINTS, FINGERS, PARTS, MAXOPS, FL } from './recorder.js';
 import { POS } from './world.js';
 import { unpackQ } from './stream.js';
-import { blood, level } from '../fx/blood.js';
+import { level } from '../fx/blood.js';
 const V = THREE.Vector3,
   Q = THREE.Quaternion,
   CH = 256;
@@ -22,10 +24,10 @@ const SEE = [4, 2, 0, 7, 10, 13, 16], // head, chest, hips, hands, feet
   v = new V(),
   qr = new Q(),
   FZ = new V(0, 0, 1),
+  TURN = new Q(0, 1, 0, 0), // their muzzles look down +Z, the flash was made for -Z
   sph = new THREE.Sphere(new V(), 1.6),
   fr = new THREE.Frustum(),
   zero = new Int16Array(FS);
-const pool = [];
 // How people stay readable: a team-colored edge around whoever is in plain sight, and a flat shape where something solid is in the way.
 // Both are drawn from the same skeleton. The shape goes in after the house and before the bodies, so bodies never cover each other with it.
 const SKIN = (grow, out) => `#include <common>
@@ -54,75 +56,62 @@ const ghostMat = () =>
     fragmentShader:
       'uniform vec3 c; uniform float a; varying vec3 vN, vV; void main(){ float d=abs(dot(normalize(vN),normalize(vV))); gl_FragColor=vec4(c,a*(.3+.45*(1.-smoothstep(.1,.7,d)))); }',
   });
+const range = m => {
+  const L = m.geometry.userData.lod;
+  if (L) m.geometry.setDrawRange(L[1][0], L[1][1]);
+};
 class Actor {
-  constructor() {
-    const mt = G.ops.models().material;
+  constructor(meta) {
     this.root = new THREE.Group();
     this.root.matrixAutoUpdate = false;
-    const mk = m => {
-      const b = new THREE.SkinnedMesh(new THREE.BufferGeometry(), m);
-      b.bindMode = THREE.DetachedBindMode;
+    this.p = new Pose();
+    this.human = { id: 'r', seed: meta.seed ?? 1, variant: 'soldier', dress: meta.dress, parent: this.root, out: this.p, state: 'up', hold: null };
+    this.view = makeView(this.human);
+    this.body = this.view.object;
+    this.body.layers.enable(LAYER_CAST_DYN);
+    this.body.renderOrder = 10;
+    this.skel = this.body.skeleton;
+    const mk = (m, o) => {
+      const b = new THREE.SkinnedMesh(this.body.geometry, m);
+      b.bind(this.skel, ID);
       b.frustumCulled = false;
       b.matrixAutoUpdate = false;
+      b.renderOrder = o;
+      b.onBeforeRender = () => range(b);
       this.root.add(b);
       return b;
     };
-    this.body = mk(mt);
-    this.empty = this.body.geometry;
-    this.skel = new SkinRig();
-    this.body.bind(this.skel, ID);
-    this.body.layers.enable(LAYER_CAST_DYN);
-    this.body.renderOrder = 10;
-    this.edge = mk(edgeMat());
-    this.edge.bind(this.skel, ID);
-    this.edge.renderOrder = 11;
-    this.ghost = mk(ghostMat());
-    this.ghost.bind(this.skel, ID);
-    this.ghost.renderOrder = 9;
-    this.guns = [];
-    this.P = Array.from({ length: NB }, () => new V());
-    this.Q = Array.from({ length: NB }, () => new Q());
+    this.edge = mk(edgeMat(), 11);
+    this.ghost = mk(ghostMat(), 9);
+    this.rig = new HumanRig(this); // P and Q in the game's terms: head, chest, hands, feet
+    this.P = this.rig.P;
+    this.Q = this.rig.Q;
     this.pos = new V();
     this.eye = new V();
     this.gunP = new V();
     this.gunQ = new Q();
-    this.magP = new V();
-    this.magQ = new Q();
     this.flash = -9;
-    // what the blood effects read from an operator
-    this.rig = { P: this.P, Q: this.Q };
     this.vel = new V();
     this.was = new V();
-    this.w = Array.from({ length: blood.NW }, () => new THREE.Vector4(0, -9, 0, 0));
-    blood.dress(this.body, this.w);
-  }
-  dress(meta) {
-    const set = G.ops.models().looks[meta.team],
-      lk = set.find(l => l.look.id === meta.look) || set[0];
-    this.body.geometry = this.edge.geometry = this.ghost.geometry = lk.geometry;
     const css = getComputedStyle(document.documentElement)
       .getPropertyValue(meta.mine ? '--us' : '--th')
       .trim();
     for (const m of [this.edge, this.ghost]) m.material.uniforms.c.value.set(css || (meta.mine ? '#8cc4ea' : '#ff5140')).convertLinearToSRGB(); // the renderer writes display values
-    this.guns = meta.guns.map(copy);
-    for (const g of this.guns) {
-      for (const m of g.children) m.renderOrder = 10;
-      this.root.add(g);
-    }
+    this.guns = meta.guns.map(g => (g.id ? gunDouble(g.id, this.root) : null));
+    for (const g of this.guns) g?.object.traverse(o => (o.renderOrder = 10));
     this.meta = meta;
-    this.look = meta.look;
+    this.team = meta.team;
     this.armor = meta.armor ?? 1;
     this.isPlayer = false;
-    this.vel.set(0, 0, 0);
-    this.flash = -9;
     this.on = false;
   }
   strip() {
-    for (const g of this.guns) g.removeFromParent();
+    for (const g of this.guns) g?.dispose();
     this.guns = [];
-    this.meta = null;
+    this.view.dispose();
+    this.edge.material.dispose();
+    this.ghost.material.dispose();
     this.root.removeFromParent();
-    this.body.geometry = this.edge.geometry = this.ghost.geometry = this.empty;
   }
   // a, b = stored frames around the moment, k = blend
   pose(a, ao, b, bo, k) {
@@ -138,51 +127,61 @@ class Actor {
     const f = (this.fl = k < 0.5 ? a[ao + 5] : b[bo + 5]);
     this.alive = !!(f & FL.alive);
     this.downed = !!(f & FL.downed);
+    this.human.state = this.alive ? 'up' : 'dead';
     this.hp = k < 0.5 ? a[ao + 6] : b[bo + 6];
     this.gi = k < 0.5 ? a[ao + 7] : b[bo + 7];
     this.eye.set(j(0, 8) / POS, j(0, 9) / POS, j(0, 10) / POS);
     this.ads = j(0, 11) / 1000;
     this.crouch = j(0, 12) / 1000;
-    const rel = (o, i) => o.set(this.pos.x + j(0, i) / 1000, this.pos.y + j(0, i + 1) / 1000, this.pos.z + j(0, i + 2) / 1000),
-      rot = (o, i) => {
+    const rot = (o, i) => {
         unpackQ(a, ao + i, o);
         unpackQ(b, bo + i, q2);
         if (o.dot(q2) < 0) q2.set(-q2.x, -q2.y, -q2.z, -q2.w);
         o.set(o.x + (q2.x - o.x) * k, o.y + (q2.y - o.y) * k, o.z + (q2.z - o.z) * k, o.w + (q2.w - o.w) * k).normalize();
-      };
-    rel(this.gunP, 13);
-    rot(this.gunQ, 16);
-    if (f & (FL.mag1 | FL.mag2)) {
-      rel(this.magP, 19);
-      rot(this.magQ, 22);
+      },
+      T = this.p;
+    T.p[0] = this.pos.x + j(0, AT.hips) / 1000;
+    T.p[1] = this.pos.y + j(0, AT.hips + 1) / 1000;
+    T.p[2] = this.pos.z + j(0, AT.hips + 2) / 1000;
+    for (let n = 0, i = AT.q; n < JOINTS.length; n++, i += 3) {
+      rot(q, i);
+      const m = JOINTS[n] * 4;
+      T.q[m] = q.x;
+      T.q[m + 1] = q.y;
+      T.q[m + 2] = q.z;
+      T.q[m + 3] = q.w;
     }
-    for (let n = 0, i = 25; n < NB; n++, i += 6) {
-      rel(this.P[n], i);
-      rot(this.Q[n], i + 3);
+    const fg = this.meta.guns[this.gi]?.f;
+    if (fg) for (let n = 0; n < FINGERS.length; n++) for (let a = 0; a < 4; a++) T.q[FINGERS[n] * 4 + a] = fg[n * 4 + a] || (a === 3 ? 1 : 0);
+    T.fk();
+    this.rig.read(T);
+    this.gunP.set(this.pos.x + j(0, AT.gun) / 1000, this.pos.y + j(0, AT.gun + 1) / 1000, this.pos.z + j(0, AT.gun + 2) / 1000);
+    rot(this.gunQ, AT.gq);
+    const g = this.guns[this.gi];
+    if (g) {
+      PARTS.forEach((n, i) => (g.m[n] = j(0, AT.part + i) / 1000));
+      g.m.magHand = !!(f & FL.mag1);
     }
   }
   // soaked patches at time t, straight from the recording: right after any jump, forwards or back
   stain(E, t) {
-    for (const v of this.w) v.set(0, -9, 0, 0);
-    if (level() < 2) return;
-    for (const e of E) {
-      if (e.t > t) break;
-      this.w[e.s].set(e.x, e.y, e.z, Math.min(e.r, e.r * 0.45 + (t - e.t) * blood.GROW));
-    }
+    const u = this.body.material.userData.u;
+    let n = 0;
+    if (level() === 2)
+      for (const e of E) {
+        if (e.t > t) break;
+        const age = t - e.t;
+        u.uW.value[e.s].set(e.x, e.y, e.z, e.size * (0.4 + 0.6 * (1 - Math.exp(-age / 7))));
+        u.uD.value[e.s].set(e.hole, e.blood, 0.25 + 0.75 * Math.exp(-age / 45), e.run * (1 - Math.exp(-age / 5)));
+        u.uG.value[e.s].set(e.gx, e.gy, e.gz, 0);
+        n = Math.max(n, e.s + 1);
+      }
+    u.uN.value = n;
   }
   write(noHead) {
-    const o = this.skel.boneMatrices;
-    for (let n = 0; n < NB; n++) {
-      M.compose(this.P[n], this.Q[n], ONE);
-      const r = REST[n],
-        t = M.elements,
-        k = n * 16,
-        s = noHead && (n === 3 || n === 4) ? 0 : 1; // looking out of his eyes: no head in the way
-      for (let j = 0; j < 12; j++) o[k + j] = t[j] * s;
-      for (let j = 0; j < 3; j++) o[k + 12 + j] = t[12 + j] - (t[j] * r[0] + t[4 + j] * r[1] + t[8 + j] * r[2]) * s;
-      o[k + 15] = 1;
-    }
-    this.skel.dirty = true;
+    this.view.update(this.p, 0);
+    if (noHead)
+      for (const n of [4, 5]) this.view.bones[n].matrixWorld.makeScale(0.001, 0.001, 0.001).setPosition(this.P[3].x, this.P[3].y - 0.08, this.P[3].z); // looking out of his eyes: no head in the way
   }
 }
 // meshes only, geometry and material shared with the original
@@ -208,9 +207,8 @@ export class Cast {
   constructor(rec, side) {
     this.r = rec;
     this.a = rec.ops.map(m => {
-      const a = pool.pop() || new Actor();
       m.mine = m.team === side;
-      a.dress(m);
+      const a = new Actor(m);
       G.scene.add(a.root);
       return a;
     });
@@ -219,10 +217,7 @@ export class Cast {
     this.rims = true;
   }
   close() {
-    for (const a of this.a) {
-      a.strip();
-      pool.push(a);
-    }
+    for (const a of this.a) a.strip();
     for (const i of this.items) i.o?.removeFromParent();
     const x = G.ops.extra;
     if (x) {
@@ -246,7 +241,6 @@ export class Cast {
     if (jump) (this.eye ||= new V()).copy(cam.position);
     let bn = 0,
       tn = 0,
-      mn = 0,
       fn = 0;
     this.a.forEach((a, i) => {
       const f = this.frame(n, i);
@@ -279,10 +273,12 @@ export class Cast {
       if (near) a.stain(this.wounds[i], t);
       if (vis) a.write(i === first);
       a.guns.forEach((o, j) => {
-        o.visible = near && j === a.gi;
-        if (o.visible) {
-          o.position.copy(a.gunP);
-          o.quaternion.copy(a.gunQ);
+        if (!o) return;
+        const on = (o.object.visible = near && j === a.gi);
+        if (on) {
+          o.object.position.copy(a.gunP);
+          o.object.quaternion.copy(a.gunQ);
+          o.draw();
         }
       });
       if (!near || !x) return;
@@ -293,24 +289,11 @@ export class Cast {
         if (isFinite(y)) x.blob.setMatrixAt(bn++, M.compose(p.set(c.x, y + 0.012, c.z), QI, v.set(rag ? 1.35 : 1, 1, rag ? 1.35 : 1)));
       }
       if (a.fl & FL.tool && tn < 10) x.tool.setMatrixAt(tn++, M.compose(a.P[7], a.Q[7], ONE));
-      if (a.fl & (FL.mag1 | FL.mag2) && !(a.fl & FL.shell) && mn < 16)
-        x.magM.setMatrixAt(
-          mn++,
-          M.compose(
-            p
-              .set(0, a.fl & FL.mag1 ? -0.03 : 0, 0)
-              .applyQuaternion(a.magQ)
-              .add(a.magP),
-            a.magQ,
-            ONE,
-          ),
-        );
       if (t >= a.flash && t < a.flash + 0.05 && fn < 10) {
-        p.copy(a.muzzle || (a.muzzle = muzzleOf(a.guns[a.gi])))
-          .applyQuaternion(a.gunQ)
-          .add(a.gunP);
+        const z = a.guns[a.gi]?.def.m.muzzle || [0, 0.05, 0.5];
+        p.set(z[0], z[1], z[2]).applyQuaternion(a.gunQ).add(a.gunP);
         const s = a.big ? 1.5 : 1;
-        x.flashM.setMatrixAt(fn++, M.compose(p, q.copy(a.gunQ).multiply(qr.setFromAxisAngle(FZ, a.flashR)), v.set(s, s, s)));
+        x.flashM.setMatrixAt(fn++, M.compose(p, q.copy(a.gunQ).multiply(TURN).multiply(qr.setFromAxisAngle(FZ, a.flashR)), v.set(s, s, s)));
       }
     });
     if (x) {
@@ -321,7 +304,6 @@ export class Cast {
       };
       set(x.blob, bn);
       set(x.tool, tn);
-      set(x.magM, mn);
       set(x.flashM, fn);
     }
     for (const it of this.items) this.item(it, t);
@@ -360,18 +342,5 @@ export class Cast {
     a.flash = t;
     a.big = big;
     a.flashR = Math.random() * 6;
-    a.muzzle = null;
   }
-}
-// front end of a gun model: its lowest z
-const box = new THREE.Box3(),
-  gb = new THREE.Box3();
-function muzzleOf(g) {
-  box.makeEmpty();
-  if (g)
-    for (const m of g.children) {
-      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-      box.union(gb.copy(m.geometry.boundingBox).applyMatrix4(m.matrix));
-    }
-  return new V(0, 0.06, isFinite(box.min.z) ? box.min.z : -0.6);
 }

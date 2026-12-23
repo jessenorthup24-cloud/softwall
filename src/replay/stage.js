@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { G, clamp, wrapAngle } from '../core/ctx.js';
 import { U } from '../core/materials.js';
 import * as W from './world.js';
-import { raw, tick, recorder } from './recorder.js';
+import { raw, tick, recorder, FS } from './recorder.js';
 import { Cast } from './actors.js';
 import { atlas } from '../destruct/mask.js';
 import { blood } from '../fx/blood.js';
@@ -302,9 +302,9 @@ export class Stage {
       CH = 256;
     a.pose(
       this.r.blocks[(f / CH) | 0],
-      (f % CH) * 128,
+      (f % CH) * FS,
       this.r.blocks[(g / CH) | 0],
-      (g % CH) * 128,
+      (g % CH) * FS,
       gap > 0 ? clamp((this.t - T[this.n]) / gap, 0, 1) : 0,
     );
     return a;

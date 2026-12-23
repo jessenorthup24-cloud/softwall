@@ -12,6 +12,7 @@ import { S } from '../dw/core/pose.js';
 import { attachAnim } from '../dw/motion/index.js';
 import { attachBody } from '../dw/physics/ragdoll.js';
 import { attachHold } from '../dw/weapons/index.js';
+import { Hold } from '../dw/weapons/hold.js';
 import { loadBody, makeView } from '../dw/body/index.js';
 import * as house from './house.js';
 import { litSkin } from './skin.js';
@@ -236,6 +237,29 @@ export const humans = {
       [13, 0.15],
     ])
       c.body.h.impulseAt(i, dir.x * g * w, dir.y * g * w, dir.z * g * w, ...c.body.h.x.subarray(i * 3, i * 3 + 3));
+  },
+  /** a mark that stays on the clothes. Returns what a recording needs to draw it again */
+  wound(op, p, dir, o) {
+    const c = op.human,
+      v = c?.view;
+    if (!v) return null;
+    let j = o.joint;
+    if (!j) {
+      const h = castPose(c.out, p.x - dir.x * 0.3, p.y - dir.y * 0.3, p.z - dir.z * 0.3, dir.x, dir.y, dir.z, 0.7, hitOut);
+      j = h ? h.s.joint : 'chest';
+    }
+    v.wound(j, [p.x, p.y, p.z], [dir.x, dir.y, dir.z], {
+      hole: o.armor && !o.exit ? 0.008 : o.exit ? 0.013 : 0.009,
+      blood: o.armor && !o.exit ? 0 : 1,
+      size: o.size,
+      run: o.exit ? 0.26 : 0.2,
+    });
+    const w = v.wounds.at(-1),
+      u = v.object.material.userData.u,
+      a = u.uW.value[w.slot],
+      g = u.uG.value[w.slot],
+      f = x => Math.round(x * 1e4) / 1e4;
+    return { s: w.slot, x: f(a.x), y: f(a.y), z: f(a.z), size: w.size, hole: w.hole, blood: w.blood, run: w.run, gx: f(g.x), gy: f(g.y), gz: f(g.z) };
   },
   shove(op, dir, J) {
     const c = op.human;
@@ -522,6 +546,33 @@ function relight(M) {
   f(M.mesh, false);
   f(M.glass, true);
   M.mat = M.mesh.material;
+}
+/** a gun that only plays back: same model, same moving parts, told where everything is */
+export function gunDouble(id, parent) {
+  const def = D.arsenal.byId[id],
+    data = D.arsenal.model.ready(id);
+  if (!def || !data) {
+    D.arsenal.ready(id);
+    return null;
+  }
+  const M = new D.arsenal.model.GunModel(data);
+  relight(M);
+  parent.add(M.object);
+  const m = { slide: 0, charge: 0, pump: 0, lever: 0, boltR: 0, crane: 0, eject: 0, barrels: 0, toplever: 0, cover: 0, hammer: 0, cyl: 0, cylT: 0 },
+    fake = { m, gun: def, rl: null, cyc: -1, since: 9, L: null };
+  return {
+    def,
+    object: M.object,
+    m,
+    draw() {
+      const h = m.magHand;
+      m.magHand = 0;
+      Hold.prototype.parts.call(fake, M);
+      if (h && M.has('mag')) M.part('mag', 0, -9, 0, 0, 0, 0, 0);
+      m.magHand = h;
+    },
+    dispose: () => M.dispose(),
+  };
 }
 G_.kick = (op, k) => {
   const h = op.human?.hold;
