@@ -48,6 +48,11 @@ function eyes(B, p) {
     B.glanceT = G.time + 0.1;
   }
 }
+// a fresh sound behind plaster is worth a few rounds
+function shootThrough(B) {
+  const c = known(B, 2);
+  if (c && !B.target) B.tryWall(c);
+}
 // weapon up, sweeping left and right of the way he is going
 function scan(B, p) {
   const o = B.op,
@@ -190,6 +195,9 @@ export function portal(ctx) {
 
 // left and right of the door, whoever is nearer to a side goes there, nobody crosses in front of it without need
 function share(T, men, P, clear) {
+  // what can be seen from inside through the opening is no place to walk
+  if (P.kind !== 'hatch' && open(P))
+    for (const k of [0, 0.5]) nav.addSight(men[0].team, a.copy(P.b).addScaledVector(P.n, k).clone(), Math.atan2(-P.n.x, -P.n.z), 2.5, 0.75, 8);
   const S = stackSpots(P, clear),
     lat = o => (o.pos.x - P.c.x) * P.r.x + (o.pos.z - P.c.z) * P.r.z,
     L = men.slice().sort((x, y) => lat(x) - lat(y));
@@ -249,7 +257,9 @@ function stand(T, B, o, dt) {
   const d = T.d(o),
     P = T.P,
     // once in place a nudge from a neighbour does not send him off again
-    at = go(B, d.p, hyp(o.pos, d.p) > 6 ? 4.8 : 3, { danger: 0.05, near: d.here ? 0.6 : 0.24 });
+    at = go(B, d.p, hyp(o.pos, d.p) > 6 ? 4.8 : 3.4, { danger: 1.5, near: d.here ? 0.6 : 0.24 });
+  // up against the wall is the safe place: shoot on the way there, do not stop for it in front of the opening
+  o.orders.u = 1.25;
   d.here = at;
   if (!at) {
     B.wantC = 0;
@@ -278,8 +288,10 @@ function stand(T, B, o, dt) {
   lock(B, d.look);
   B.wantC = d.k === 0 || d.k === 3 ? 1 : 0;
   o.high = d.k === 1 || d.k === 2 ? 1 : 0; // muzzle up behind a friend
+  shootThrough(B);
   // the first man on each side leans out for a look inside, if there is an inside to look at
-  if (d.k === 0 && P.kind === 'door' && (T.set || T.ph) && open(P)) o.wantLean = Math.sin(G.time * 2.1 + d.side * 1.6) > -0.2 ? (d.side ? -1 : 1) : 0;
+  if (T.lean && d.k === 0 && P.kind === 'door' && (T.set || T.ph) && open(P))
+    o.wantLean = Math.sin(G.time * 2.1 + d.side * 1.6) > -0.2 ? (d.side ? -1 : 1) : 0;
   return true;
 }
 // a spread of places to stand near p, all with a free line to it
@@ -599,6 +611,24 @@ function hot(r) {
   return false;
 }
 function sweepPlan(T, men, r) {
+  // with enough people, every other one stops where he is and holds a doorway that leads on, so nobody is shot in the back while the rest look round
+  const P0 = T.P,
+    on = nav.openings.filter(
+      o => o.panel.kind === 'wall' && o !== P0?.o && !o.barricaded && o.rooms.includes(r.id) && !outside(nav.roomById(o.rooms.find(q => q !== r.id))),
+    );
+  if (men.length > 1 && on.length) {
+    const L = men.slice(),
+      n = Math.min(on.length, Math.floor(men.length / 2));
+    on.sort((x, y) => hyp(x.center, r.id === nav.room(men[0].pos)?.id ? men[0].pos : P0?.b || x.center) - hyp(y.center, men[0].pos));
+    for (let i = 0; i < n; i++) {
+      const c = new V(on[i].center.x, on[i].panel.O[1], on[i].center.z),
+        o = L.sort((x, y) => (sees(y.pos, c, 1.5, 1.2) ? 5 : 0) - hyp(y.pos, c) - (sees(x.pos, c, 1.5, 1.2) ? 5 : 0) + hyp(x.pos, c)).shift(),
+        d = T.d(o),
+        q = around(snap(o.pos, 3) || o.pos, [o], { step: 0.6, same: true, see: c, score: p => (hyp(p, c) < 1.8 ? 4 : 0) })[0].p;
+      d.guard = { p: q, w: c.setY(c.y + 1.35) };
+    }
+    men = L;
+  }
   // corners of the room shared out, far ones first
   const R = parts(r),
     pts = [];
@@ -629,6 +659,12 @@ function sweep(T, B, o, dt) {
   const d = T.d(o),
     p = d.pts?.[(d.pi ||= 0)];
   set(o, 'clear', 'Clearing');
+  if (d.guard) {
+    if (go(B, d.guard.p, 3.2)) lock(B, d.guard.w);
+    else eyes(B, d.guard.w);
+    shootThrough(B);
+    return true;
+  }
   if (!p) {
     B.stop();
     B.sweep();
@@ -1477,6 +1513,7 @@ function follow(B, dt) {
   }
   const w = B.fd || (s.hasLook ? s.look : null);
   if (w) eyes(B, w);
+  if (!moving) shootThrough(B);
   if (!moving && o.ammo < (o.stats.mag || 30) * 0.7) B.reload();
   if (!moving && !low2) B.wantC = (o.index || 0) % 2 && I.still > 2 && inside(o) ? 1 : 0;
 }

@@ -305,7 +305,7 @@ function holdFire(o, dir, dist) {
     const t = a.dot(dir);
     if (t < 0.25 || t > dist + 0.4) continue;
     a.addScaledVector(dir, -t);
-    if (Math.hypot(a.x, a.z) < 0.42 && Math.abs(a.y) < 0.75) return true;
+    if (Math.hypot(a.x, a.z) < 0.3 + t * 0.008 && Math.abs(a.y) < 0.7) return true;
   }
   return false;
 }
