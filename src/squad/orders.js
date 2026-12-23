@@ -908,7 +908,19 @@ const ENTRY = {
       // over the threshold first, then along the wall to his corner
       const V2 = P.kind === 'window' ? { vault: 0.04, near: 0.6 } : P.kind === 'hatch' ? { drop: 0.05, near: 0.9 } : { near: 0.5 };
       if (!d.th) {
-        if (P.kind === 'wall') B.wantC = 1; // duck through the hole
+        if (P.kind === 'wall') {
+          B.wantC = 1; // duck through the hole
+          if (hyp(o.pos, P.c) < 0.9 && Math.hypot(o.vel.x, o.vel.z) < 0.4 && (d.jam = (d.jam || 0) + dt) > 0.9) {
+            // shoulders do not fit: knock the edges out
+            const k = (d.kn = (d.kn ?? -1) + 1);
+            d.jam = 0.6;
+            a.copy(P.c)
+              .addScaledVector(P.r, k % 2 ? 0.42 : -0.42)
+              .addScaledVector(P.n, 0.8)
+              .setY(P.c.y + [0.95, 0.5, 0.2, 1.3][(k >> 1) % 4]);
+            G.world.melee(a.clone(), P.n.clone().negate(), 3.2);
+          }
+        }
         if (go(B, P.b, 4, V2) || (Math.abs(o.pos.y - P.b.y) < 1 && nav.room(o.pos)?.id === P.rb?.id && P.rb)) d.th = true;
         eyes(B, d.corner);
         return;
