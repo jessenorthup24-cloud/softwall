@@ -159,6 +159,27 @@ export function extra(c, dt) {
       lz,
     );
   }
+  // properly down behind cover: the game counts on a head no higher than a sill
+  const low = smooth(clamp(op.crouch || 0, 0, 1)) * (1 - X.air);
+  if (low > 0.01 && st === 'up' && !c.body.knee) {
+    keepFeet(
+      c,
+      () => {
+        p.p[0] -= fx * 0.07 * low;
+        p.p[1] -= 0.25 * low;
+        p.p[2] -= fz * 0.07 * low;
+        p.sub(0);
+        bend(p, S.J.spine, lx, 0, lz, 0.1 * low);
+        bend(p, S.J.spine1, lx, 0, lz, 0.13 * low);
+        bend(p, S.J.chest, lx, 0, lz, 0.08 * low);
+        bend(p, S.J.neck, lx, 0, lz, -0.27 * low);
+      },
+      fx,
+      fz,
+      lx,
+      lz,
+    );
+  }
   // off the ground: over a sill, down a hole, a jump. Knees up in front, then feeling for the floor
   const a = c.drive.air;
   X.air = damp(X.air, a ? 1 : 0, a ? 16 : 12, dt);
