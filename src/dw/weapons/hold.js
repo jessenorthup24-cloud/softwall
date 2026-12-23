@@ -325,7 +325,8 @@ export class Hold {
       this.idle(dt);
       return;
     }
-    if (!this.body && this.op[1] && !B?.light && !this.slung) this.embody();
+    if (B?.fresh) this.freeBody(); // he is about to be put somewhere else: the gun follows once he stands there, or it tears at his arm
+    else if (!this.body && this.op[1] && !B?.light && !this.slung) this.embody();
     const st = c.state,
       down = DOWN[st],
       gripR = B?.grip ? B.grip.R : 1,

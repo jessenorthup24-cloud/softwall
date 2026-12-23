@@ -240,7 +240,28 @@ export const cam3 = {
     // ---- the body gets out of the way
     const nearest = o.distanceTo(t2.copy(a).setY(clamp(o.y, op.pos.y + 0.2, a.y + 0.45)));
     op.camFade = clamp(Math.max(scope, (0.78 - nearest) / 0.34), 0, 1); // 1 = gone. src/body dissolves the body with it, the gun does it here
-    for (const q of G.ops.list) if (q !== op && q.camFade) q.camFade = 0;
+    this.clear(op);
+  },
+  /** other people standing in the lens melt away too, and everybody's gun with them */
+  clear(own) {
+    const C = G.camera.position;
+    G.camera.getWorldDirection(f);
+    for (const q of G.ops.list) {
+      if (q !== own) {
+        q.camFade = 0;
+        if (q.visible && q.alive) {
+          t1.set(q.pos.x, clamp(C.y, q.pos.y + 0.2, q.pos.y + (q.downed ? 0.4 : 1.75)), q.pos.z).sub(C);
+          const l = t1.length();
+          // right at the lens, or between the lens and him while he is close
+          if (l < 1.5) q.camFade = clamp(Math.max((0.72 - l) / 0.3, own && t1.dot(f) > 0 && l < this.dist * 0.95 ? (0.55 - t1.addScaledVector(f, -t1.dot(f)).length()) / 0.25 : 0), 0, 0.94);
+        }
+      }
+      const u = q.body?.material?.userData?.u,
+        g = q.human?.hold?.model,
+        k = q.camFade || 0;
+      if (u?.uGone) u.uGone.value = k;
+      if (g?.fade) g.fade(q === own ? Math.max(k, 0) : k);
+    }
   },
   /** plain camera without a body to follow (drone, falling down dead) */
   free(dt, pos, yaw, pitch, roll, fv) {
@@ -259,7 +280,7 @@ export const cam3 = {
     C.updateMatrixWorld();
     snap = true;
     scope = this.scope = 0;
-    for (const q of G.ops.list) q.camFade = 0;
+    this.clear(null);
   },
   init() {
     this.side = settings.shoulder === -1 ? -1 : 1;

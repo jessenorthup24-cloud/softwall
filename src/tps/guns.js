@@ -308,6 +308,13 @@ export class HeldGun {
     this.dirty = false;
     this.U.pose();
   }
+  /** 0 solid .. 1 gone: the same dissolve as the body, on all of the gun */
+  fade(k) {
+    this.mesh.visible = k < 0.99;
+    const f = this.U.mat.uniforms.uFade.value;
+    if (k > 0.01) f.set(98, 99, k);
+    else f.set(0.14, 0.3, 1); // whatever comes right up to the lens
+  }
   glow(light, laser) {
     this.U.mat.uniforms.uGlow.value.set(light ? 1 : 0, laser ? 1 : 0);
   }
