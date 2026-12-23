@@ -10,7 +10,7 @@ const V = THREE.Vector3,
 const FREE = { d: 1.95, s: 0.6, h: 0.3, f: 60 },
   RUN = { d: 2.25, s: 0.52, h: 0.32, f: 65 },
   READY = { d: 1.65, s: 0.56, h: 0.27, f: 55 },
-  AIM = { d: 1.12, s: 0.46, h: 0.22, f: 42 },
+  AIM = { d: 1.28, s: 0.5, h: 0.24, f: 42 },
   LOW = { d: 1.7, s: 0.34, h: 0.5, f: 56 },
   WORK = { d: 1.75, s: 0.62, h: 0.34, f: 56 };
 const R = 0.15; // the camera keeps this much air around itself
@@ -49,7 +49,10 @@ const ray = (p, dir, l) => G.world.raycast(p, dir, l, {});
 export function chestOf(op, out) {
   const w = op.human?.out?.wp,
     J = op.human && cam3.J;
-  if (w && J && w[J.chest * 3 + 1]) return out.set(w[J.chest * 3], w[J.chest * 3 + 1], w[J.chest * 3 + 2]).lerp(t2.set(w[J.hips * 3], w[J.hips * 3 + 1] + (op.downed ? 0 : 0.36), w[J.hips * 3 + 2]), op.downed ? 0.5 : 0.2);
+  if (w && J && w[J.chest * 3 + 1])
+    return out
+      .set(w[J.chest * 3], w[J.chest * 3 + 1], w[J.chest * 3 + 2])
+      .lerp(t2.set(w[J.hips * 3], w[J.hips * 3 + 1] + (op.downed ? 0 : 0.36), w[J.hips * 3 + 2]), op.downed ? 0.5 : 0.2);
   out.copy(op.pos);
   out.y += op.downed ? 0.32 : lerp(1.3, 0.78, op.crouch || 0);
   return out;
@@ -253,7 +256,15 @@ export const cam3 = {
           t1.set(q.pos.x, clamp(C.y, q.pos.y + 0.2, q.pos.y + (q.downed ? 0.4 : 1.75)), q.pos.z).sub(C);
           const l = t1.length();
           // right at the lens, or between the lens and him while he is close
-          if (l < 1.5) q.camFade = clamp(Math.max((0.72 - l) / 0.3, own && t1.dot(f) > 0 && l < this.dist * 0.95 ? (0.55 - t1.addScaledVector(f, -t1.dot(f)).length()) / 0.25 : 0), 0, 0.94);
+          if (l < 1.5)
+            q.camFade = clamp(
+              Math.max(
+                (0.72 - l) / 0.3,
+                own && t1.dot(f) > 0 && l < this.dist * 0.95 ? (0.55 - t1.addScaledVector(f, -t1.dot(f)).length()) / 0.25 : 0,
+              ),
+              0,
+              0.94,
+            );
         }
       }
       const u = q.body?.material?.userData?.u,

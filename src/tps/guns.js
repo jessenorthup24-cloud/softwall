@@ -194,7 +194,15 @@ function define(spec, U) {
   return d;
 }
 // ------------------------------------------------------------------ the model
-const NAMES = { charge: ['charge', 'bolt'], mag: ['mag'], slide: ['slide'], pump: ['pump'], lever: ['leverpivot'], hammer: ['hammer'], trigger: ['trigger'] };
+const NAMES = {
+  charge: ['charge', 'bolt'],
+  mag: ['mag'],
+  slide: ['slide'],
+  pump: ['pump'],
+  lever: ['leverpivot'],
+  hammer: ['hammer'],
+  trigger: ['trigger'],
+};
 Object.assign(NAMES, { barrels: ['barrels'], toplever: ['toplever'], crane: ['crane'], cyl: ['cyl'], eject: ['ejector'], cover: ['cover'] });
 function model(U, O) {
   const idx = {};
@@ -396,7 +404,10 @@ export const store = {
     if (!d.magGeo) return null;
     const o = new THREE.Group(),
       m = new THREE.Mesh(d.magGeo, d.magMat);
-    m.position.copy(d.magC).negate().applyQuaternion(qa.set(0, 1, 0, 0));
+    m.position
+      .copy(d.magC)
+      .negate()
+      .applyQuaternion(qa.set(0, 1, 0, 0));
     m.quaternion.set(0, 1, 0, 0);
     o.add(m);
     return o;

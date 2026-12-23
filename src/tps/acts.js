@@ -325,7 +325,14 @@ class Act {
       const L = HAND.L;
       const Kw = qv(v3(), tg.wq.subarray(j * 4, j * 4 + 4), H.K),
         Fw = qv(v3(), tg.wq.subarray(j * 4, j * 4 + 4), H.F),
-        o = place(mk(FIST), 'L', wp, Fw, [-Kw[0] * 0 - Fw[1] * Kw[2] + Fw[2] * Kw[1], -Fw[2] * Kw[0] + Fw[0] * Kw[2], -Fw[0] * Kw[1] + Fw[1] * Kw[0]], [0.09, 0.03, 0]);
+        o = place(
+          mk(FIST),
+          'L',
+          wp,
+          Fw,
+          [-Kw[0] * 0 - Fw[1] * Kw[2] + Fw[2] * Kw[1], -Fw[2] * Kw[0] + Fw[0] * Kw[2], -Fw[0] * Kw[1] + Fw[1] * Kw[0]],
+          [0.09, 0.03, 0],
+        );
       void L;
       qv(pole, q0, set3(t0, 0.7, -0.7, -0.1));
       armIK(tg, 'L', o.p, o.q, pole, w);
@@ -357,7 +364,9 @@ class Act {
       m.position.set((o.wp[j * 3] + o.wp[r * 3]) / 2, (o.wp[j * 3 + 1] + o.wp[r * 3 + 1]) / 2 + 0.05, (o.wp[j * 3 + 2] + o.wp[r * 3 + 2]) / 2);
       const hd = S.J.head * 3;
       m.position.y += 0.02;
-      X.set(o.wp[hd], o.wp[hd + 1] + 0.1, o.wp[hd + 2]).sub(m.position).normalize();
+      X.set(o.wp[hd], o.wp[hd + 1] + 0.1, o.wp[hd + 2])
+        .sub(m.position)
+        .normalize();
       m.position.addScaledVector(X, -0.02);
       m.lookAt(X.add(m.position));
     } else {

@@ -49,6 +49,7 @@ export const hands = {
   },
   /** a bot pulled the trigger: the round leaves the gun, the arms take the kick, the action runs */
   shot(op) {
+    if (op.isPlayer) return; // the recorder repeats his shots to everybody's rig; his gun has already gone off
     const h = op.human?.hold;
     if (!h?.gun) return;
     if (h.rl) h.stopReload();
@@ -114,7 +115,9 @@ export const hands = {
       pit = op.brain ? (op.aimP ?? 0) : op.pitch || 0,
       busy = acts.busy(op);
     void cp;
-    a.set(-Math.sin(yaw) * Math.cos(pit), Math.sin(pit), -Math.cos(yaw) * Math.cos(pit)).multiplyScalar(12).add(op.eye);
+    a.set(-Math.sin(yaw) * Math.cos(pit), Math.sin(pit), -Math.cos(yaw) * Math.cos(pit))
+      .multiplyScalar(12)
+      .add(op.eye);
     this.aimAt(op, a, { ready: op.aimUp > 0.5 && !I.sprint && !op.job && !busy, ads: op.aimUp > 0.5 && !I.sprint && !op.job && op.ads > 0.5 });
     const ly = op.lookY || 0;
     if (Math.abs(ly) > 0.05 || op.lookP) {

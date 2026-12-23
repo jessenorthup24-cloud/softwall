@@ -432,7 +432,7 @@ export const ops = {
         y = op.aimY + Math.cos(t) * r,
         p = op.aimP + Math.sin(t) * r;
       c.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
-      G.ballistics?.fire({ origin: op.eye, dir: c, stats: st, shooter: op, tracerFrom: op.gunW, own: false });
+      G.ballistics?.fire({ origin: G.hands ? G.hands.origin(op, c, d) : op.eye, dir: c, stats: st, shooter: op, tracerFrom: op.gunW, own: false });
     }
     void cp;
     op.rig.fire(clamp(st.kick || st.recoilV * 60 || 0.8, 0.5, 1.8));
@@ -444,7 +444,7 @@ export const ops = {
       stats: st,
       suppressed: !!st.suppressed,
     });
-    if (!st.suppressed && !headless) {
+    if (!st.suppressed && !headless && !G.tps) {
       G.lights.flash(op.gunW, [5, 3.1, 1.3], 5.5, 0.05);
       op.flash = G.time + 0.045;
       op.flashR = Math.random() * 6;

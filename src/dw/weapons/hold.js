@@ -143,24 +143,9 @@ export class Hold {
   take(d) {
     this.free();
     const s = (this.inv[d.id] ||= { ammo: d.mag, reserve: this.c.isPlayer ? d.reserve : d.mag * 6 });
-    this.gun = Object.assign(Object.create(d), {
-      ...d,
-      get ammo() {
-        return s.ammo;
-      },
-      set ammo(v) {
-        s.ammo = v;
-      },
-      get reserve() {
-        return s.reserve;
-      },
-      set reserve(v) {
-        s.reserve = v;
-      },
-      reloading: false,
-      busy: false,
-      progress: 0,
-    });
+    this.gun = Object.assign(Object.create(d), d, { reloading: false, busy: false, progress: 0 });
+    // the count lives with whoever owns the gun (Object.assign would only have copied the numbers)
+    for (const k of ['ammo', 'reserve']) Object.defineProperty(this.gun, k, { get: () => s[k], set: v => (s[k] = v), enumerable: true, configurable: true });
     this.T = targets(d);
     this.long = d.cls !== 'pistol';
     this.since = 9;

@@ -226,7 +226,10 @@ export const gun = {
       id = G.gadgets.slots?.[G.gadgets.active]?.id;
     if (!kind) return acts.stop(P.op, true);
     hold()?.stopReload();
-    acts.play(P.op, kind === 'hammer' && sec <= 1 ? 'sledge' : kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, { id, loop: !!P.busy || sec > 1.2 });
+    acts.play(P.op, kind === 'hammer' && sec <= 1 ? 'sledge' : kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, {
+      id,
+      loop: !!P.busy || sec > 1.2,
+    });
   },
   /** a gun off the floor takes the place of the one in hand */
   async take(spec, ammo) {
@@ -324,7 +327,17 @@ export function playerFire(h) {
       .normalize();
     G.ballistics.fire({ origin: org, dir, stats: st, shooter: P.op, tracerFrom: from, own: true });
   }
-  G.emit('shot', { op: P.op, own: true, pos: from, dir: a.clone(), stats: st, suppressed: st.suppressed, left: g.ammo, max: st.mag, barrel: [bx, by, bz] });
+  G.emit('shot', {
+    op: P.op,
+    own: true,
+    pos: from,
+    dir: a.clone(),
+    stats: st,
+    suppressed: st.suppressed,
+    left: g.ammo,
+    max: st.mag,
+    barrel: [bx, by, bz],
+  });
   // what stays on the sights is the pattern of the gun, what swings back is the shove
   const pat = st.pattern,
     i = Math.min(shotN, 40),
@@ -347,8 +360,30 @@ function doMelee() {
     w = G.world.raycast(eye, a, 1.75, {}),
     h = G.ops.raycast(eye, a, w ? w.dist : 1.75, P.op);
   if (h) {
-    const r = G.ops.damage(h.op, { amount: 110, zone: h.zone, joint: h.joint, impulse: 60, dir: a.clone(), point: h.point, shooter: P.op, stats: { name: 'Melee', melee: true } }) || {};
-    G.emit('opHit', { op: h.op, zone: h.zone, point: h.point.clone(), normal: h.normal, dir: a.clone(), amount: 110, killed: !!r.killed, shooter: P.op, own: true, melee: true, dist: h.dist });
+    const r =
+      G.ops.damage(h.op, {
+        amount: 110,
+        zone: h.zone,
+        joint: h.joint,
+        impulse: 60,
+        dir: a.clone(),
+        point: h.point,
+        shooter: P.op,
+        stats: { name: 'Melee', melee: true },
+      }) || {};
+    G.emit('opHit', {
+      op: h.op,
+      zone: h.zone,
+      point: h.point.clone(),
+      normal: h.normal,
+      dir: a.clone(),
+      amount: 110,
+      killed: !!r.killed,
+      shooter: P.op,
+      own: true,
+      melee: true,
+      dist: h.dist,
+    });
     P.shake(0.25);
     G.audio.play('meleeHit', { own: true });
   } else if (w) {
@@ -455,7 +490,12 @@ function step(me, dt) {
     G.emit('ads', { on: canAds, own: true });
   }
   readyT -= dt;
-  me.ready = !P.sprint && !P.safe && !P.busy && vaultT <= 0 && (canAds || ae > 0.3 || readyT > 0 || P.downed || Math.abs(P.lean) > 0.2 || (P.op.danger ?? 0) > 0);
+  me.ready =
+    !P.sprint &&
+    !P.safe &&
+    !P.busy &&
+    vaultT <= 0 &&
+    (canAds || ae > 0.3 || readyT > 0 || (h.rl && h.rl.t < 0.9) || P.downed || Math.abs(P.lean) > 0.2 || (P.op.danger ?? 0) > 0);
   if (canAds) readyT = Math.max(readyT, 0.5);
   me.zoom = g.st.zoom;
   // ---- what his body is told
@@ -477,7 +517,8 @@ function step(me, dt) {
     hurt = v ? 1 - v.arm.R : 0,
     hs = g.st.spreadHip * 0.8 * (1 + mv * 0.55 + air * 1.6 - 0.22 * P.crouch) * (P.spreadMul || 1),
     as = g.st.spreadAds * (1 + mv * 1.3 + air * 5);
-  me.spread = lerp(hs, as, smooth(clamp((ae - 0.4) / 0.6, 0, 1))) * (1 + bloom * lerp(0.75, g.st.pellets > 1 ? 0 : 1.1, ae)) * (1 + h.one * 0.8 + hurt * 0.9);
+  me.spread =
+    lerp(hs, as, smooth(clamp((ae - 0.4) / 0.6, 0, 1))) * (1 + bloom * lerp(0.75, g.st.pellets > 1 ? 0 : 1.1, ae)) * (1 + h.one * 0.8 + hurt * 0.9);
   // ---- a breathing scope moves the picture, dot and bullet stay together
   const sway = g.st.zoom >= 2.2 ? ae * 0.0011 * g.st.sway * (1 - 0.45 * P.crouch) * (1 + clamp(P.speed, 0, 3) * 0.35) * (1 + hurt) : 0;
   P.swayX = (Math.sin(G.time * 0.71) + 0.5 * Math.sin(G.time * 1.63 + 2)) * sway;
