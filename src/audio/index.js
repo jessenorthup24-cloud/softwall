@@ -741,17 +741,18 @@ export const audio = {
     }
     // body: heartbeat, deafness after a flash or a blast
     const hp = P.op?.hp ?? 100;
-    if (ph === 'action' && P.alive && hp < 35 && hp > 0) {
+    const dn = P.alive && P.op?.downed ? P.op.dn : null;
+    if (ph === 'action' && P.alive && ((hp < 35 && hp > 0) || dn)) {
       heartT -= dt;
       if (heartT <= 0) {
-        heartT = 0.5 + hp / 70;
-        start(get('s|heart|0'), { vol: 1 - hp / 60, bus: bus.own, pr: 6 });
+        heartT = dn ? 0.62 + 0.6 * clamp(P.op.bleed / dn.max, 0, 1) : 0.5 + hp / 70;
+        start(get('s|heart|0'), { vol: dn ? 1 : 1 - hp / 60, bus: bus.own, pr: 6 });
       }
     }
     const df = Math.max(P.flashed || 0, (P.stunned || 0) * 0.8);
-    if (df > 0 || deaf._on) {
-      deaf._on = df > 0;
-      deaf.frequency.setTargetAtTime(df > 0 ? 500 + 15000 * clamp(1 - df / 1.6, 0, 1) : 20000, t, 0.08);
+    if (df > 0 || dn || deaf._on) {
+      deaf._on = df > 0 || !!dn;
+      deaf.frequency.setTargetAtTime(Math.min(dn ? 1500 : 20000, df > 0 ? 500 + 15000 * clamp(1 - df / 1.6, 0, 1) : 20000), t, 0.08); // everything is muffled on the floor
     }
     // clock ticks and music
     const m = G.match,

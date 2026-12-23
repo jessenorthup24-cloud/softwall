@@ -473,12 +473,14 @@ export class Viewer {
     if (e.k === 'plant') return void (nm(e.i), tx('planted the charge'));
     if (e.k === 'defuse') return void (nm(e.i), tx('defused the charge'));
     if (e.k === 'rev') return void (nm(e.by), tx('picked up'), nm(e.i));
+    if (e.bled) return void (nm(e.i), tx('bled out'));
     if (e.by >= 0 && e.by !== e.i) nm(e.by);
     tx(e.gun || (e.k === 'down' ? 'downed' : 'killed'));
     if (e.zone === 'head' && !e.blast) this.say.append(icon('skull', 14));
     if (e.wall) this.say.append(icon('wall', 14));
     nm(e.i);
     if (e.k === 'down') tx('down');
+    else if (e.finish) tx('finished');
   }
   close() {
     const r = this.root;

@@ -328,7 +328,7 @@ const goNow = (B, od, A) => {
   if (B.target || G.time - (B.hurtT || -9) < 1.2) return (A.go = 'contact');
   if (G.time - A.w0 > WAIT_MAX || G.match.time < 55) return (A.go = 'timeout');
   if (!lead() && G.time - A.w0 > 3) return (A.go = 'alone');
-  return !o.alive;
+  return !standing(o);
 };
 const aimAt = (B, s, y = 1.35) => {
   const o = B.op;
@@ -377,7 +377,7 @@ function blow(B, od, A, n, dt) {
     A.t = 0;
     const nr = n.hole ? new V(0, 1, 0) : n.n,
       pt = n.hole ? n.at.clone() : new V(n.at.x + (nr.x * n.wall.t) / 2, o.pos.y + 1.1, n.at.z + (nr.z * n.wall.t) / 2);
-    A.placed = charge(o, pt, nr.clone(), n.wall?.def || null, n.wait && !A.go ? { hold: () => o.alive && !A.go } : null);
+    A.placed = charge(o, pt, nr.clone(), n.wall?.def || null, n.wait && !A.go ? { hold: () => standing(o) && !A.go } : null);
     if (!A.placed) return 'fail';
     A.watch = B.watch;
     G.emit('bark', { op: o, kind: 'breaching' });

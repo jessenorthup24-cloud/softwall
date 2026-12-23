@@ -78,7 +78,7 @@ const STEPS = [
     done: () => G.match.plant?.state === 'planted',
   },
 ];
-const live = () => !G.plan?.open && G.player.alive && G.player.view !== 'drone';
+const live = () => !G.plan?.open && G.player.alive && !G.player.downed && G.player.view !== 'drone';
 export const coach = {
   build(H) {
     root = el('div', 'coach', H);

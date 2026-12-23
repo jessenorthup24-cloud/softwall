@@ -47,6 +47,7 @@ export class KillCam {
     if (foe && !own && k.dist >= 1) tag(Math.round(k.dist) + ' m');
     if (k.zone === 'head' && !k.blast) tag('Headshot', 'skull');
     if (k.wall) tag('Through the wall', 'wall');
+    if (k.bled) tag(vic.me ? 'You bled out' : 'Bled out');
     if (own) tag('Your own explosive');
     if (mate) tag('On your team');
     el('p', 'skip', root).textContent = G.input?.touch ? 'Tap to skip' : 'Click to skip';

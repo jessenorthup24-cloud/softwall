@@ -193,9 +193,14 @@ export function init() {
   rec.install();
   G.on('opKilled', e => {
     if (!e.op?.isPlayer || settings.killCam === false || replay.active) return;
-    const c = rec.recorder.cur,
-      k = c?.last;
+    const c = rec.recorder.cur;
+    let k = c?.last;
     if (!k || c.done || k.t < G.time - c.g0 - 0.05) return;
+    // bled out: nothing happened just now, so show the shot that put him down
+    if (e.bled) {
+      const d = c.ev.findLast(q => q.k === 'down' && q.i === k.i);
+      if (d) k = { ...d, bled: true };
+    }
     if (k.by < 0 && !k.blast) return; // a fall: nobody to look through
     if (!wait?.final) wait = { k, final: false, at: G.time + 0.85 };
   });

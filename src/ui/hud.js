@@ -5,6 +5,7 @@ import { icon, setIcon, hasIcon } from './icons.js';
 import { activeSlot, gadgetIcon, keyHint, promptIcon, input, wheelPos } from './input.js';
 import { career } from './career.js';
 import { coach } from './coach.js';
+import { killPoints, POINTS } from '../game/match.js';
 const E = {},
   v = new THREE.Vector3(),
   w = new THREE.Vector3(),
@@ -278,30 +279,44 @@ function hook() {
   G.on('opKilled', e => {
     feed(e);
     if (e.op?.isPlayer) kills = [];
-    if ((e.own || e.shooter?.isPlayer) && e.op && !isUs(e.op)) {
+    if (e.op && !isUs(e.op) && e.finish && !e.credit?.isPlayer && e.shooter?.isPlayer) {
+      pop(POINTS.finish, nm(e.op), [['Finished', 'skull']]);
+      hitmark('kill', false, 60);
+    } else if ((e.credit || e.shooter)?.isPlayer && e.op && !isUs(e.op)) {
       roundKills++;
       if (e.wallbang) track.wallbangs++;
       const now = G.time;
       kills = kills.filter(t => now - t < 5);
       kills.push(now);
       track.best = Math.max(track.best, kills.length);
-      const head = e.zone === 'head',
+      const head = e.zone === 'head' && !e.finish,
         gad = e.stats?.gadget,
         tags = [];
       if (head) tags.push(['Headshot', 'skull']);
       if (e.wallbang) tags.push(['Wallbang', 'wall']);
-      if (gad) tags.push([G.gadgets.defs?.[gad]?.name || gad, gadgetIcon(gad)]);
-      if (e.stats?.melee) tags.push(['Melee', 'hammer']);
+      if (e.finish) tags.push(e.bled ? ['Bled out', 'dead'] : ['Finished', 'skull']);
+      if (gad && !e.bled) tags.push([G.gadgets.defs?.[gad]?.name || gad, gadgetIcon(gad)]);
+      if (e.stats?.melee && !e.bled) tags.push(['Melee', 'hammer']);
       pop(
-        100 + (head ? 50 : 0) + (e.wallbang ? 50 : 0),
+        killPoints(e),
         nm(e.op),
         tags,
         foes() > 1 && roundKills >= foes()
           ? 'Whole team'
           : [, , 'Double kill', 'Triple kill', 'Quad kill', 'Five in a row'][Math.min(5, kills.length)],
       );
-      if (!E.hm._k || now - E.hm._k > 0.05) hitmark('kill', head, 100);
-    } else if (e.op && isUs(e.op) && !e.op.isPlayer && e.shooter && !isUs(e.shooter)) hud.callout(nm(e.op), 'is down', 'dead');
+      if (!e.bled && (!E.hm._k || now - E.hm._k > 0.05)) hitmark('kill', head, 100);
+    } else if (e.op && isUs(e.op) && !e.op.isPlayer && e.shooter && !isUs(e.shooter)) hud.callout(nm(e.op), e.bled ? 'bled out' : 'is dead', 'dead');
+  });
+  G.on('opDowned', e => {
+    feed(e, 'down');
+    if (e.shooter?.isPlayer && !isUs(e.op)) pop(POINTS.down + (e.wallbang ? 50 : 0), nm(e.op), [['Down', 'dead']]);
+    else if (isUs(e.op) && !e.op.isPlayer) hud.callout(nm(e.op), 'is down', 'plus');
+  });
+  G.on('opRevived', e => {
+    feed({ shooter: e.by, op: e.op }, 'up');
+    if (e.by?.isPlayer) pop(POINTS.revive, nm(e.op), [['Picked up', 'plus']]);
+    else if (isUs(e.op) && !e.op.isPlayer) hud.callout(nm(e.op), 'is back up', 'plus');
   });
   G.on('playerHurt', e => {
     anim(E.hurt, [{ opacity: clamp(0.3 + e.amount / 70, 0.35, 1) }, { opacity: 0 }], { duration: 420, easing: 'ease-out' });
@@ -427,7 +442,7 @@ function hitmark(k, head, amount = 30) {
   E.hm._s = k;
   E.hm._k = G.time;
   const e = E.hm,
-    kill = k === 'kill',
+    kill = k === 'kill' || k === 'down',
     s = (kill ? 1.35 : k === 'head' ? 1.15 : 0.82) + (Math.min(amount, 120) / 120) * 0.28;
   e.className = 'hm ' + k + (head ? ' hs' : '');
   anim(
@@ -480,17 +495,20 @@ function pop(pts, name, tags, multi) {
     setTimeout(() => p.remove(), 240);
   }, 1900);
 }
-function feed(e) {
+function feed(e, how) {
   const r = el('div', 'kr' + (e.shooter?.isPlayer || e.op?.isPlayer ? ' me' : ''), E.feed),
     side = o => (isUs(o) ? 'us' : 'th');
-  if (e.shooter && e.shooter !== e.op) el('span', side(e.shooter), r).textContent = nm(e.shooter);
+  if (e.shooter && e.shooter !== e.op && !e.bled) el('span', side(e.shooter), r).textContent = nm(e.shooter);
   const s = e.stats || {},
     cl = s.cls || gunCls(e.shooter),
     gi = s.gadget && gadgetIcon(s.gadget);
-  r.append(gi ? icon(gi, 15) : s.melee || e.melee ? icon('melee', 12) : s.name === 'Bomb' ? icon('bomb', 15) : icon(hasIcon(cl) ? cl : 'rifle', 12));
+  if (how === 'up') r.append(icon('plus', 13));
+  else if (!e.bled) r.append(gi ? icon(gi, 15) : s.melee || e.melee ? icon('melee', 12) : s.name === 'Bomb' ? icon('bomb', 15) : icon(hasIcon(cl) ? cl : 'rifle', 12));
   if (e.wallbang) r.append(icon('wall', 14));
   if (e.zone === 'head') r.append(icon('skull', 14));
   el('span', side(e.op), r).textContent = nm(e.op);
+  const tag = how === 'down' ? 'down' : how === 'up' ? 'back up' : e.bled ? 'bled out' : e.finish ? 'finished' : '';
+  if (tag) el('em', how === 'down' ? 'fdn' : how === 'up' ? 'fup' : '', r).textContent = tag;
   while (E.feed.children.length > (M.h / M.s < 420 ? 3 : 5)) E.feed.firstChild.remove();
   setTimeout(() => {
     r.classList.add('out');
@@ -574,7 +592,7 @@ function ping(sx, sy) {
   for (const o of G.ops.list) {
     if (!o.alive || isUs(o)) continue;
     w.copy(o.pos);
-    w.y += 1.1;
+    w.y += o.downed ? 0.3 : 1.1;
     w.sub(org);
     const d = w.length();
     if (d > max + 0.6) continue;
@@ -725,6 +743,7 @@ export const hud = {
           ic = (us ? E.aus : E.ath)[us ? 4 - k : k];
         if (!ic) continue;
         cls(ic, 'x', !o.alive);
+        cls(ic, 'dn', o.downed);
         cls(ic, 'gone', false);
         cls(ic, 'seen', !us && o.alive && o.spotted > G.time);
       }
@@ -976,7 +995,7 @@ function spectate(m, P) {
     tf(E.sph, `scaleX(${clamp(s.hp / (s.maxHp || 100), 0, 1).toFixed(2)})`);
     txt(E.sps, (input.touch ? 'Tap' : 'Click') + ' to switch');
   } else {
-    txt(E.spn, P.killer ? nm(P.killer) + ' got you' : 'You are down');
+    txt(E.spn, P.killer ? nm(P.killer) + ' got you' : 'You are out');
     txt(E.spw, P.killer?.stats?.name || '');
     setIcon(E.spi, 'skull');
     txt(E.sps, '');
@@ -1069,7 +1088,7 @@ function mark(pos, dy, kind, ic, col, name, dist, edge, alpha = 1) {
   txt(m._n, name || '');
   txt(m._d, dist ? Math.round(d) + 'm' : '');
   const r = Math.hypot(X - M.w / 2, Y - M.h / 2) / M.h; // fade near the sights, in ADS and with distance
-  op(m, alpha * clamp(1.25 - d / 70, 0.45, 1) * (kind !== 'mate' && !out ? (1 - 0.8 * (G.gun.ads || 0)) * clamp(r * 3.2 - 0.12, 0.12, 1) : 1));
+  op(m, alpha * clamp(1.25 - d / 70, 0.45, 1) * (!kind.startsWith('mate') && !out ? (1 - 0.8 * (G.gun.ads || 0)) * clamp(r * 3.2 - 0.12, 0.12, 1) : 1));
 }
 function markers(m, P, dr, planted) {
   mi = 0;
@@ -1078,7 +1097,7 @@ function markers(m, P, dr, planted) {
     return;
   }
   if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
-  else if (m.site && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
+  else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
   const L = G.ops.list;
@@ -1091,6 +1110,11 @@ function markers(m, P, dr, planted) {
       w.copy(o.pos).sub(G.camera.position);
       w.y += 1;
       const d = w.length();
+      if (o.downed) {
+        const mine = o.dn.by === P.op;
+        if (!mine) mark(o.pos, 0.75, o.bleed < 10 ? 'mate dn late' : 'mate dn', 'plus', OR, o.dn.by ? 'Picking up' : o.name + ' ' + Math.ceil(o.bleed), true, true);
+        continue;
+      }
       const doing = G.plan?.statusOf?.(o); // drawn orders: his marker colour and what he is up to
       mark(
         o.pos,
@@ -1103,7 +1127,7 @@ function markers(m, P, dr, planted) {
         false,
         d > 30 ? 0.5 : 0.9,
       );
-    } else if (o.spotted > G.time) mark(o.spotPos || o.pos, 1.1, 'foe', 'op', THEM, '', true, true);
+    } else if (o.spotted > G.time) mark(o.spotPos || o.pos, o.downed ? 0.5 : 1.1, 'foe', 'op', THEM, '', true, true);
   }
   for (let i = mi; i < mk.length; i++) op(mk[i], 0);
 }
@@ -1153,7 +1177,7 @@ export function drawBoard(root) {
       .sort((a, b) => (b.kills || 0) - (a.kills || 0))
       .map(
         o =>
-          `<tr class="${o.alive ? '' : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${o.stats?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? 'Up' : 'Down'}</td><td>${o.kills || 0}</td></tr>`,
+          `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${(o.main?.stats || o.stats)?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
       )
       .join('');
   root.innerHTML = `<div class="sbh"><b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b></div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table><table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table></div>`;

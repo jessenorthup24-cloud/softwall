@@ -1806,6 +1806,12 @@ function placeHands(g, dt) {
       H.e.lerp(b.set(-0.27, -0.4, -0.02 + w * 0.05), q);
       for (let i = 0; i < 20; i++) H.pose[i] = lerp(H.pose[i], poseArr.fist[i] * 0.72, q);
     }
+    if (s && G.player.downed && (!act?.clip || act.name === 'draw')) {
+      // on the floor the left arm props him up, so the pistol is one-handed
+      const q = smooth(clamp((G.player.low - 0.4) * 1.8, 0, 1));
+      H.p.lerp(a.set(-0.24, -0.4, -0.22), q);
+      H.e.lerp(b.set(-0.34, -0.55, 0.02), q);
+    }
     if (act?.two && act.from && act.t < 0.13) {
       const q = 1 - smooth(act.t / 0.13),
         F = s ? act.from.L : act.from.R;

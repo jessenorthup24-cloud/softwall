@@ -130,19 +130,35 @@ export function install() {
       gun: e.stats?.name || '',
       dist: from ? from.distanceTo(e.op.eye) : 0,
       pos: e.op.pos.clone(),
+      finish: !!e.finish,
+      bled: !!e.bled,
     });
     if (e.op.isPlayer && !e.op.ragdoll) {
       const o = e.op;
       cur.rag = new Ragdoll(o.rig, o.vel, {
         point: o.eye.clone(),
         dir: hurtDir || new V(),
-        power: e.blast ? 5 : 3,
+        power: e.bled ? 0 : e.blast ? 5 : 3,
         wide: !!e.blast,
         head: e.zone === 'head',
+        low: e.finish,
       });
     }
   });
-  on('opDowned', e => put({ k: 'down', i: who(e.op), by: who(e.shooter), gun: e.stats?.name || '', pos: e.op.pos.clone() }));
+  on('opDowned', e =>
+    put({
+      k: 'down',
+      i: who(e.op),
+      by: who(e.shooter),
+      zone: e.zone,
+      wall: e.wallbang,
+      blast: e.blast,
+      gadget: e.stats?.gadget || null,
+      gun: e.stats?.name || '',
+      dist: e.shooter?.eye ? e.shooter.eye.distanceTo(e.op.eye) : 0,
+      pos: e.op.pos.clone(),
+    }),
+  );
   on('opRevived', e => put({ k: 'rev', i: who(e.op), by: who(e.by) }));
   on('planted', e => {
     put({ k: 'plant', i: who(e.op) });
@@ -259,7 +275,7 @@ export function update(dt) {
   if (o) {
     if (o.alive) {
       o.ads = P.ads || 0;
-      o.job = P.busy === 'plant' || P.busy === 'defuse' ? P.busy : P.busy === 'reinforce' || P.busy === 'barricade' ? 'hammer' : null;
+      o.job = P.busy === 'plant' || P.busy === 'defuse' || P.busy === 'revive' ? P.busy : P.busy === 'reinforce' || P.busy === 'barricade' ? 'hammer' : null;
     } else if (cur.rag) cur.rag.update(dt);
   }
   cur.acc += dt;

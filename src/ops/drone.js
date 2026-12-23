@@ -66,7 +66,7 @@ export function updateDrones(dt, report) {
   for (let i = drones.length - 1; i >= 0; i--) {
     const d = drones[i];
     d.t += dt;
-    if (!d.op.alive || !['prep', 'action'].includes(G.match.phase) || d.t > 55) {
+    if (!d.op.alive || d.op.downed || !['prep', 'action'].includes(G.match.phase) || d.t > 55) {
       killDrone(d, false);
       continue;
     }
