@@ -50,6 +50,7 @@ let acc = 0,
 const tier = () => (G.q?.tier === 'low' ? 'low' : G.q?.tier === 'high' ? 'high' : 'mid');
 // how many besides the player may have full muscles just for being close
 const NEAR = { low: 0, mid: 2, high: 4 },
+  SORE = { low: 1, mid: 3, high: 6 }, // and how many more because they have just been hit
   DIST = { low: 0, mid: 5, high: 8 };
 
 export const humans = {
@@ -299,6 +300,7 @@ export const humans = {
   update(dt) {
     if (!ready || !G.ops.list.length) return;
     const t0 = performance.now();
+    house.warm(G.match.phase === 'prep' ? 4 : 0.7);
     acc += dt;
     let n = Math.floor(acc / H + 1e-6);
     if (n > 5) {
@@ -354,7 +356,6 @@ export const humans = {
         }
       }
       D.arsenal.tick(H);
-      house.tick(H);
       D.world.dyn.length;
     }
     for (const c of D.chars) {
@@ -468,7 +469,11 @@ function intent(op, c, dt, now, ticks = 1) {
   d.air = over || (op.grounded === false && (op.pos.y > f + 0.07 || op.pos.y < f - 0.3));
   d.y = op.pos.y;
   d.limpR = op.limp > G.time ? 0.5 : 0;
-  if (G.tps) return void G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
+  if (G.tps) {
+    G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
+    if (!P && I.ready) tuck(op, c);
+    return;
+  }
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
     pit = P || !op.brain ? op.pitch || 0 : (op.aimP ?? 0),
     cp = Math.cos(pit),
@@ -494,6 +499,18 @@ function intent(op, c, dt, now, ticks = 1) {
     } else I.look = null;
   }
   d.limpR = op.limp > G.time ? 0.5 : 0;
+}
+// close to a wall with nobody to shoot at: gun down, instead of its barrel through the plaster
+function tuck(op, c) {
+  if ((G.frame + op.id * 2) % 5 === 0) {
+    const p = c.pose.wp,
+      j = S.J.chest * 3,
+      L = c.tucked ? 1.05 : 0.85;
+    a.set(p[j], p[j + 1] + 0.12, p[j + 2]);
+    b.set(c.intent.aim[0] - a.x, c.intent.aim[1] - a.y, c.intent.aim[2] - a.z).normalize();
+    c.tucked = !!G.world.raycast(a, b, L, { bullet: true });
+  }
+  if (c.tucked && !op.brain?.target) c.intent.ready = c.intent.aiming = false;
 }
 // where the feet stand and what is around: the house has to exist before the body leans on it
 function around(c) {
@@ -523,7 +540,7 @@ function settle(c) {
   if (R0[0].body.IsActive()) {
     // still trembling in a heap: good enough, let him lie
     const h = c.body.h;
-    if (c.dead < 2.2) return;
+    if (c.dead < (D.q.name === 'low' ? 1.5 : 2.2)) return;
     let m = 0;
     for (const i of [0, 2, 3, 13, 14]) m = Math.max(m, Math.hypot(h.v[i * 3], h.v[i * 3 + 1], h.v[i * 3 + 2]));
     if (m > (c.dead > 5 ? 0.6 : 0.22) && c.dead < 9) return;
@@ -541,9 +558,20 @@ function levels() {
   for (const c of L) {
     const op = c.op;
     c.dist = cam ? cam.distanceTo(op.pos) : 99;
-    c.want = (op.isPlayer || c.state !== 'up' || c.hot > D.time || !op.alive) && !(c.drive.over && c.state === 'up');
+    c.want = (op.isPlayer || c.state !== 'up' || c.kn || !op.alive) && !(c.drive.over && c.state === 'up');
+    c.maybe = !c.want && c.hot > D.time && !c.drive.over && (op.visible || c.dist < 4);
   }
-  if (left) {
+  // still sore from a hit: only as many as this machine can carry, the nearest first
+  let sore = SORE[T];
+  while (sore-- > 0) {
+    let m = null;
+    for (const c of L) if (c.maybe && (!m || c.dist < m.dist)) m = c;
+    if (!m) break;
+    m.want = true;
+    m.maybe = false;
+    left--;
+  }
+  if (left > 0) {
     const near = L.filter(c => !c.want && c.op.visible && c.dist < DIST[T]).sort((p, q) => p.dist - q.dist);
     for (const c of near.slice(0, left)) c.want = true;
   }
@@ -649,6 +677,5 @@ export async function initHumans() {
   await humans.init();
 }
 export { HumanRig };
-void b;
 void blood;
 void emit;
