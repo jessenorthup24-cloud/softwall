@@ -5,6 +5,7 @@ import { U, LIT_GLSL, litMaterial } from '../core/materials.js';
 import { spriteAtlas, SPR as S } from './sprites.js';
 import { beams } from './beams.js';
 import { bodies } from './bodies.js';
+import { blood } from './blood.js';
 import { cast, R, floorAt, W, F, partExit } from '../destruct/query.js';
 import { atlas, TX } from '../destruct/mask.js';
 const V = THREE.Vector3,
@@ -266,10 +267,34 @@ const DC = 420,
 let darr,
   dib,
   dmesh,
-  dn = 0,
-  di = 0;
-const dpart = new Int32Array(DC).fill(-1);
-let ddirty = false;
+  dlo = 1e9, // slots changed since the last upload
+  dhi = -1;
+const dpart = new Int32Array(DC).fill(-1),
+  dgen = new Uint32Array(DC); // goes up when a slot is reused, so whatever still animates the old mark stops
+// Two rings in one buffer: marks on surfaces, and blood. Neither can push the other out.
+const RG = [
+    { b: 0, n: 0, i: -1, cap: 1 },
+    { b: 1, n: 0, i: -1, cap: 1 },
+  ],
+  used = () => (RG[1].n ? RG[1].b + RG[1].n : RG[0].n),
+  touch = i => {
+    if (i < dlo) dlo = i;
+    if (i > dhi) dhi = i;
+  };
+function clearDecals() {
+  const cap = Math.min(DC, G.q.decals);
+  RG[1].cap = (cap * 0.42) | 0;
+  RG[0].cap = RG[1].b = cap - RG[1].cap;
+  for (const g of RG) {
+    g.n = 0;
+    g.i = -1;
+  }
+  dpart.fill(-1);
+  for (let i = 0; i < DC; i++) dgen[i]++;
+  darr.fill(0);
+  dlo = 0;
+  dhi = DC - 1;
+}
 function makeDecals(scene) {
   darr = new Float32Array(DC * DS);
   dib = new THREE.InstancedInterleavedBuffer(darr, DS);
@@ -303,12 +328,12 @@ function makeDecals(scene) {
       },
       uMaskInv: { value: atlas.inv },
     },
-    vertHead: 'attribute vec4 dP,dX,dY,dC,dM,dN; varying vec4 vC; varying vec2 vMk; flat varying float vCh;',
+    vertHead: 'attribute vec4 dP,dX,dY,dC,dM,dN; varying vec4 vC; varying vec2 vMk; flat varying float vCh,vRv;',
     vertBody:
-      'vec2 q=position.xy; transformed=dP.xyz+dX.xyz*q.x+dY.xyz*q.y; objNormal=normalize(cross(dX.xyz,dY.xyz)); vC=dC; vCh=dM.z; vMk=dM.xy+dN.xy*q.x+dN.zw*q.y; vec2 cr=vec2(mod(dP.w,8.),floor(dP.w/8.)); vUv=(cr+vec2(q.x*.5+.5,.5-q.y*.5)*.97+.015)/8.;',
-    fragHead: 'uniform highp sampler2D uMask; uniform vec2 uMaskInv; varying vec4 vC; varying vec2 vMk; flat varying float vCh;',
+      'vec2 q=position.xy; transformed=dP.xyz+dX.xyz*q.x+dY.xyz*q.y; objNormal=normalize(cross(dX.xyz,dY.xyz)); vC=dC; vCh=dM.z; vMk=dM.xy+dN.xy*q.x+dN.zw*q.y; float cl=floor(dP.w); vRv=dP.w-cl; vec2 f=vec2(q.x*.5+.5,.5-q.y*.5)*.97+.015; vUv=cl>63.5?(vec2((cl-64.)*2.,6.)+f*2.)/8.:(vec2(mod(cl,8.),floor(cl/8.))+f)/8.;',
+    fragHead: 'uniform highp sampler2D uMask; uniform vec2 uMaskInv; varying vec4 vC; varying vec2 vMk; flat varying float vCh,vRv;',
     fragAlbedo:
-      'if(vCh>=0.){ vec2 r=texture2D(uMask,(floor(vMk*2.)+.5)*.5*uMaskInv).rg; if((vCh<.5?r.r:r.g)>.27) discard; } alb.rgb*=vC.rgb; alb.a*=vC.a; if(alb.a<.02) discard;',
+      'if(vCh>=0.){ vec2 r=texture2D(uMask,(floor(vMk*2.)+.5)*.5*uMaskInv).rg; if((vCh<.5?r.r:r.g)>.27) discard; } if(vRv>0.){ float h=alb.a-1.+vRv; if(h<0.) discard; alb.rgb*=h<.05?.7:1.; alb.a=.96; } alb.rgb*=vC.rgb; alb.a*=vC.a; if(alb.a<.02) discard;',
   });
   m.polygonOffset = true;
   m.polygonOffsetFactor = -1.5;
@@ -318,6 +343,8 @@ function makeDecals(scene) {
   dmesh.renderOrder = 10;
   dmesh.visible = false;
   scene.add(dmesh);
+  clearDecals();
+  G.on('quality', clearDecals);
 }
 const tv = new V(),
   tu = new V(),
@@ -337,10 +364,12 @@ const DK = {
   blob: [S.blob, 0, 0, 0, 0.5],
   pool: [S.splat1, 0.13, 0.006, 0.008, 0.95],
   crack: [S.crack, 0.08, 0.07, 0.06, 0.8],
+  stain: [S.drops0, 1, 1, 1, 0.94], // blood.js picks sprite and colour
 };
 function decal(kind, pos, normal, size = 0.1, o) {
   const K = DK[kind] || DK.bullet,
-    cap = Math.min(DC, G.q.decals);
+    stain = kind === 'stain',
+    ring = RG[stain || kind === 'blood' || kind === 'pool' ? 1 : 0];
   let part = -1,
     ch = -1,
     mx = 0,
@@ -357,17 +386,26 @@ function decal(kind, pos, normal, size = 0.1, o) {
         my = p.s.ay + R.v * TX;
       }
     } else if (R.what === 6) part = R.item - W.NB;
-  }
+    if (stain && (R.what < 6 ? R.what !== 1 : false)) return -1; // timber, glass, boards and steel can go away without telling a mark
+  } else if (stain) return -1;
   if (part >= 0 && !o?.force && size > 0.3) size = Math.min(size, 0.3);
-  const i = dn < cap ? dn++ : (di = (di + 1) % cap),
+  if (ring.cap < 1) return -1;
+  const i = ring.b + (ring.n < ring.cap ? ring.n++ : (ring.i = (ring.i + 1) % ring.cap)),
     a = darr,
     k = i * DS;
+  dgen[i]++;
+  touch(i);
   dpart[i] = part;
   if (Math.abs(tn.y) > 0.9) tu.set(1, 0, 0);
   else tu.set(0, 1, 0).cross(tn).normalize();
   tv.copy(tn).cross(tu);
-  const r = o?.rot ?? rnd() * 6.283,
-    c = Math.cos(r) * size,
+  let r = o?.rot ?? rnd() * 6.283;
+  if (o?.along) {
+    const x = tu.dot(o.along),
+      y = tv.dot(o.along);
+    if (x * x + y * y > 1e-4) r = Math.atan2(y, x);
+  }
+  const c = Math.cos(r) * size,
     s = Math.sin(r) * size,
     st = o?.stretch ?? 1;
   tp.copy(tu).multiplyScalar(c).addScaledVector(tv, s);
@@ -384,7 +422,7 @@ function decal(kind, pos, normal, size = 0.1, o) {
   a[k] = pos.x + tn.x * 0.004;
   a[k + 1] = pos.y + tn.y * 0.004;
   a[k + 2] = pos.z + tn.z * 0.004;
-  a[k + 3] = K[0] + (kind === 'blood' || kind === 'dust' ? (rnd() * 4) | 0 : 0);
+  a[k + 3] = (o?.spr ?? K[0] + (kind === 'blood' || kind === 'dust' ? (rnd() * 4) | 0 : 0)) + (o?.show ? Math.min(0.98, o.show) : 0);
   const t = o?.tint;
   a[k + 12] = t ? t[0] : K[1];
   a[k + 13] = t ? t[1] : K[2];
@@ -400,9 +438,18 @@ function decal(kind, pos, normal, size = 0.1, o) {
     a[k + 22] = (tp.x * p.U[0] + tp.y * p.U[1] + tp.z * p.U[2]) * TX;
     a[k + 23] = (tp.x * p.V[0] + tp.y * p.V[1] + tp.z * p.V[2]) * TX;
   }
-  ddirty = true;
   return i;
 }
+// does the mark have something behind it at each edge? Big splats next to a doorway would hang in the air otherwise
+function backed(p, n, X, Y) {
+  for (let i = 0; i < 4; i++) {
+    const s = i & 1 ? 0.8 : -0.8,
+      A = i < 2 ? X : Y;
+    if (!cast(p.x + A.x * s + n.x * 0.06, p.y + A.y * s + n.y * 0.06, p.z + A.z * s + n.z * 0.06, -n.x, -n.y, -n.z, 0.12)) return false;
+  }
+  return true;
+}
+
 // ------------------------------------------------------------------ recipes
 const q_ = { grav: 9, drag: 1.2, rot: 0, vr: 0, glow: 0, str: 0, fade: 4, floor: -1e9, bounce: 0.3, curl: 0 },
   d_ = { grav: 0.25, drag: 3.4, rot: 0, vr: 0, glow: 0, str: 0, fade: 1, floor: -1e9, bounce: 0, curl: 0.3 },
@@ -588,6 +635,33 @@ export const fx = {
     makeDecals(scene);
     makeParticles(scene);
     bodies.init(scene, dynSkins, slots);
+    blood.init({
+      S,
+      add,
+      cnt,
+      cone,
+      dust,
+      bits,
+      sparks,
+      glow,
+      decal,
+      backed,
+      setFloor: y => (fl = y),
+      gen: i => dgen[i],
+      // how much of a height-mapped mark shows, 0..1
+      show(i, v) {
+        const o = i * DS + 3;
+        darr[o] = Math.floor(darr[o]) + clamp(v, 0.01, 0.98);
+        touch(i);
+      },
+      fadeAll() {
+        const g = RG[1];
+        for (let i = g.b; i < g.b + g.n; i++) {
+          darr[i * DS + 15] = 0;
+          touch(i);
+        }
+      },
+    });
     this.meshes = { particles: mesh, decals: dmesh, beams: beams.mesh, debris: bodies.mesh };
   },
   burst(kind, pos, normal, o) {
@@ -741,37 +815,15 @@ export const fx = {
   flash(pos, size, life, col) {
     glow(pos, S.star, size, size * 0.5, life, col);
   },
+  // one bullet, blade or fragment into a body. e is an opHit event, so a replay can send the same thing again
+  hit(e) {
+    blood.hit(e);
+  },
   blood(pos, dir, amount = 20, killed) {
-    const k = clamp(amount / 40, 0.5, 1.8) * (killed ? 1.5 : 1);
-    fl = floorAt(pos.x, pos.z, pos.y + 0.05);
-    d_.curl = 0.1;
-    for (let i = cnt(3.4 * k); i > 0; i--) {
-      const v = cone(dir, 0.5, 1.7 * (0.3 + rnd()));
-      d_.rot = rnd() * 6;
-      d_.vr = rs();
-      add(pos.x, pos.y, pos.z, v.x, v.y, v.z, 0.35 + rnd() * 0.35, 0.03, 0.13 + rnd() * 0.12 * k, S.mist, 0.3, 0.02, 0.02, 0.62, d_);
-    }
-    bits(pos, dir, 6 * k, S.drop, [0.3, 0.015, 0.015], 0.011, 3.4, 9, 0.9, 0.55);
-    dirTmp.copy(dir).normalize();
-    if (cast(pos.x + dirTmp.x * 0.25, pos.y + dirTmp.y * 0.25, pos.z + dirTmp.z * 0.25, dirTmp.x, dirTmp.y, dirTmp.z, 2.8, F.NOGLASS)) {
-      const d = R.t;
-      casts.set(pos.x + dirTmp.x * (0.25 + d), pos.y + dirTmp.y * (0.25 + d), pos.z + dirTmp.z * (0.25 + d));
-      tn.set(R.nx, R.ny, R.nz);
-      decal('blood', casts.clone(), tn.clone(), (0.16 + d * 0.08) * Math.min(1.5, k));
-    }
-    if (killed || rnd() < 0.4) {
-      if (fl > -1e3)
-        decal(
-          'blood',
-          casts.set(pos.x + dir.x * 0.3 + rs() * 0.2, fl, pos.z + dir.z * 0.3 + rs() * 0.2).clone(),
-          up,
-          killed ? 0.36 + rnd() * 0.14 : 0.13,
-        );
-    }
+    blood.spray(pos, dir, clamp(amount / 40, 0.5, 1.8) * (killed ? 1.5 : 1));
   },
   pool(x, y, z, r = 0.45) {
-    const i = decal('pool', casts.set(x, y, z).clone(), up, 0.05);
-    if (i >= 0) grow.push({ i, r: r * (0.8 + rnd() * 0.4), t: 0, v: 0.05 });
+    blood.pool(x, y, z, r);
   },
   explosion(pos, radius = 2, dir = null) {
     const s = clamp(radius / 1.5, 0.6, 2.4);
@@ -846,11 +898,12 @@ export const fx = {
   },
   decal,
   killPart(k) {
-    for (let i = 0; i < dn; i++)
+    for (let i = used() - 1; i >= 0; i--)
       if (dpart[i] === k) {
         darr[i * DS + 15] = 0;
         dpart[i] = -1;
-        ddirty = true;
+        dgen[i]++;
+        touch(i);
       }
   },
   tracer(from, to, o) {
@@ -948,14 +1001,10 @@ export const fx = {
   reset() {
     n = 0;
     lastN = 0;
-    dn = 0;
-    di = 0;
-    dpart.fill(-1);
-    darr.fill(0);
-    ddirty = true;
+    clearDecals();
+    blood.reset();
     smokes.length = 0;
     jets.length = 0;
-    grow.length = 0;
     veil = 0;
     bodies.reset();
     beams.drop(b => !b.stat);
@@ -1077,36 +1126,32 @@ export const fx = {
         }
       }
     }
-    for (let i = grow.length - 1; i >= 0; i--) {
-      const g = grow[i];
-      g.t += dt;
-      const v = g.r * Math.min(1, 1 - (1 - Math.min(1, g.t / 5)) ** 2),
-        k = v / g.v;
-      g.v = v;
-      const o = g.i * DS;
-      for (let c = 4; c < 11; c++) if (c !== 7) darr[o + c] *= k;
-      ddirty = true;
-      if (g.t > 5) grow.splice(i, 1);
-    }
-    if (fallen.length) pools(dt);
+    blood.update(dt);
     motes(dt);
     stepParticles(dt);
     beams.update();
     bodies.update(dt);
     writeParticles();
-    if (ddirty) {
-      ddirty = false;
-      dmesh.geometry.instanceCount = dn;
-      dmesh.visible = dn > 0;
+    if (dhi >= 0) {
+      const c = used();
+      dmesh.geometry.instanceCount = c;
+      dmesh.visible = c > 0;
+      if (dib.updateRanges.length > 24) {
+        dib.clearUpdateRanges(); // steps without a drawn frame in between
+        dlo = 0;
+        dhi = DC - 1;
+      }
+      dib.addUpdateRange(dlo * DS, (dhi - dlo + 1) * DS);
       dib.needsUpdate = true;
+      dlo = 1e9;
+      dhi = -1;
     }
   },
 };
 export const U_SHOCK = { value: new THREE.Vector4(0, -99, 0, 9) },
   U_SHOCKP = { value: new THREE.Vector2(1, 0) };
 let shockT = 9;
-const jets = [],
-  grow = [];
+const jets = [];
 const smokes = [],
   t_ = { grav: 0, drag: 0, rot: 0, vr: 0, glow: 1, str: 0.02, fade: 0, floor: -1e9, bounce: 0, curl: 0 },
   c_ = { grav: 0, drag: 2.2, rot: 0, vr: 0, glow: 2, str: 0, fade: 3, floor: -1e9, bounce: 0, curl: 0.12 };
@@ -1165,24 +1210,6 @@ G.on('bulletPath', e => {
 G.on('explosion', e => {
   if (smokes.length) push(e.pos.x, e.pos.y, e.pos.z, 3.2, 0, 0.5, 0, 6);
 });
-// a slow pool under whoever stays down
-const fallen = [];
-G.on('opKilled', e => {
-  if (e.op) fallen.push({ op: e.op, t: 1.5 });
-});
-function pools(dt) {
-  for (let i = fallen.length - 1; i >= 0; i--) {
-    const f = fallen[i];
-    f.t -= dt;
-    if (f.t > 0) continue;
-    fallen.splice(i, 1);
-    const o = f.op;
-    if (o.alive || !G.ops?.list?.includes(o)) continue;
-    const p = (o.ragdoll && o.rig?.P?.[0]) || o.pos,
-      y = floorAt(p.x, p.z, p.y + 0.35);
-    if (y > -50 && p.y - y < 0.8) fx.pool(p.x, y, p.z);
-  }
-}
 // dust motes that only exist inside sun shafts near the camera
 let mt = 0;
 const m_ = { grav: 0.02, drag: 0.4, rot: 0, vr: 0, glow: 1, str: 0, fade: 2, floor: -1e9, bounce: 0, curl: 0.25 };
