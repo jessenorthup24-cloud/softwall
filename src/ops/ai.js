@@ -1157,6 +1157,7 @@ export class Brain {
   losing(con, D) {
     const o = this.op,
       n = this.target;
+    if (n && busy(n)) return false; // on his knees with both hands full: now or never
     if (this.goal?.k === 'cover') return true; // no turning back half way
     if (!n || !aimedAt(n, o)) return false; // he has not seen me: take the shot
     if (n.brain?.reloadT > 0.5) return false;
@@ -1288,7 +1289,7 @@ export class Brain {
       }
     }
     if (pl.state === 'planted') {
-      if (now - (this.objT || -9) < 4 && this.op.pos.distanceTo(pl.pos) < 16) add('deny', 1.0);
+      if (now - (this.objT || -9) < 7 && this.op.pos.distanceTo(pl.pos) < 16) add('deny', 1.0);
       return add('post', 0.64);
     }
     const ph = S.phase;
@@ -2968,7 +2969,7 @@ export class Brain {
       return;
     }
     if (this.burst <= 0)
-      this.burst = Math.max(1, Math.round((D < 5 ? R(6, 13) : D < 13 ? R(3, 6) : R(1.6, 3.6)) * this.sk.burst * (st.auto ? 1 : 0.5)));
+      this.burst = Math.max(1, Math.round((D < 5 ? R(6, 13) : D < 13 ? R(3, 6) : R(1.6, 3.6)) * this.sk.burst * (st.auto ? 1 : 0.5) * (n && busy(n) ? 1.6 : 1)));
     if (G.time < this.first) {
       o.aimY += R(-1, 1) * this.err * 0.7;
       o.aimP += R(-0.4, 1) * this.err * 0.5;
@@ -2983,9 +2984,10 @@ export class Brain {
     this.nextShot = G.time + (st.auto ? iv : Math.max(iv, R(0.17, 0.3)));
     this.recP += (st.recoilV || 0.01) * R(0.5, 0.85);
     this.recY += (st.recoilH || 0.004) * R(-1, 1);
-    if (this.burst <= 0) this.pause = G.time + (R(0.13, 0.42) * (D > 10 ? 1.4 : 0.8)) / this.sk.burst;
+    if (this.burst <= 0) this.pause = G.time + (R(0.13, 0.42) * (D > 10 ? 1.4 : 0.8) * (n && busy(n) ? 0.5 : 1)) / this.sk.burst;
   }
 }
+const busy = n => n.job === 'plant' || n.job === 'defuse';
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
 const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
