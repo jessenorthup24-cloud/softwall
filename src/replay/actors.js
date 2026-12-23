@@ -7,6 +7,7 @@ import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { FS, MAXOPS, FL } from './recorder.js';
 import { POS } from './world.js';
 import { unpackQ } from './stream.js';
+import { blood, level } from '../fx/blood.js';
 const V = THREE.Vector3,
   Q = THREE.Quaternion,
   CH = 256;
@@ -88,6 +89,12 @@ class Actor {
     this.magP = new V();
     this.magQ = new Q();
     this.flash = -9;
+    // what the blood effects read from an operator
+    this.rig = { P: this.P, Q: this.Q };
+    this.vel = new V();
+    this.was = new V();
+    this.w = Array.from({ length: blood.NW }, () => new THREE.Vector4(0, -9, 0, 0));
+    blood.dress(this.body, this.w);
   }
   dress(meta) {
     const set = G.ops.models().looks[meta.team],
@@ -103,6 +110,10 @@ class Actor {
       this.root.add(g);
     }
     this.meta = meta;
+    this.look = meta.look;
+    this.armor = meta.armor ?? 1;
+    this.isPlayer = false;
+    this.vel.set(0, 0, 0);
     this.flash = -9;
     this.on = false;
   }
@@ -150,6 +161,15 @@ class Actor {
       rot(this.Q[n], i + 3);
     }
   }
+  // soaked patches at time t, straight from the recording: right after any jump, forwards or back
+  stain(E, t) {
+    for (const v of this.w) v.set(0, -9, 0, 0);
+    if (level() < 2) return;
+    for (const e of E) {
+      if (e.t > t) break;
+      this.w[e.s].set(e.x, e.y, e.z, Math.min(e.r, e.r * 0.45 + (t - e.t) * blood.GROW));
+    }
+  }
   write(noHead) {
     const o = this.skel.boneMatrices;
     for (let n = 0; n < NB; n++) {
@@ -194,6 +214,7 @@ export class Cast {
       G.scene.add(a.root);
       return a;
     });
+    this.wounds = rec.ops.map((o, i) => rec.ev.filter(e => e.k === 'wound' && e.i === i));
     this.items = rec.items.map(i => ({ i, o: null, at: 0 }));
     this.rims = true;
   }
@@ -254,6 +275,8 @@ export class Cast {
       a.ghost.visible = vis && mark && a.sight < SEE.length;
       a.edge.visible = near && mark && !this.plain;
       a.ghost.material.uniforms.a.value = a.downed ? 0.6 : 1;
+      a.isPlayer = i === first; // from inside his own eyes nothing sprays into the lens
+      if (near) a.stain(this.wounds[i], t);
       if (vis) a.write(i === first);
       a.guns.forEach((o, j) => {
         o.visible = near && j === a.gi;

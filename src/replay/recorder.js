@@ -5,6 +5,7 @@ import { WorldLog, POS, isPlaying, setRecording } from './world.js';
 import { packQ } from './stream.js';
 import { Ragdoll } from '../ops/rig.js';
 import { drones } from '../ops/drone.js';
+import { blood } from '../fx/blood.js';
 const V = THREE.Vector3;
 export const FS = 128, // int16 per person per tick: pose, gun, eye, state
   MAXOPS = 12,
@@ -13,7 +14,7 @@ const STEP = 1 / 22,
   tmp = new Int16Array(FS),
   c16 = x => (x > 32767 ? 32767 : x < -32768 ? -32768 : Math.round(x));
 export const FL = { alive: 1, downed: 2, tool: 4, mag1: 8, mag2: 16, rag: 32, shell: 64, job: 128 };
-const NOFX = new Set(['init', 'reset', 'update', 'count', 'decal', 'killPart', 'layerOf', 'debris', 'beam', 'pool']); // set-up, or already stored as state
+const NOFX = new Set(['init', 'reset', 'update', 'count', 'decal', 'killPart', 'layerOf', 'debris', 'beam', 'pool', 'hit', 'replayEvent']); // set-up, or already stored as state
 let cur = null,
   depth = 0,
   hurtDir = null,
@@ -108,7 +109,12 @@ export function install() {
     if (e.own && G.player.op) G.ops.fitGun(G.player.op, e.spec);
   });
   on('playerHurt', e => (hurtDir = e.dir ? e.dir.clone() : null));
-  on('opHit', e => put({ k: 'hit', i: who(e.op), by: who(e.shooter), e: { ...opt(e), op: null, shooter: null } }));
+  on('opHit', e =>
+    put({ k: 'hit', i: who(e.op), by: who(e.shooter), e: { ...opt(e), stats: e.stats || (e.own ? G.gun.stats : e.shooter?.stats) || null } }),
+  );
+  blood.onWound = (op, s, x, y, z, r) => {
+    if (cur && !cur.done && !isPlaying()) put({ k: 'wound', i: who(op), s, x, y, z, r });
+  };
   on('opKilled', e => {
     const v = who(e.op),
       s = who(e.shooter),
@@ -169,7 +175,15 @@ function who(op) {
     if (cur.ops.length >= MAXOPS || !G.ops.list.includes(op)) return -1;
     i = cur.ops.length;
     cur.map.set(op, i);
-    cur.ops.push({ name: op.isPlayer ? 'You' : op.name, team: op.team, look: op.look, me: op.isPlayer, guns: [], gunName: op.stats?.name || '' });
+    cur.ops.push({
+      name: op.isPlayer ? 'You' : op.name,
+      team: op.team,
+      look: op.look,
+      armor: op.armor,
+      me: op.isPlayer,
+      guns: [],
+      gunName: op.stats?.name || '',
+    });
   }
   return i;
 }

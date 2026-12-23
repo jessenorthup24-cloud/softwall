@@ -268,7 +268,8 @@ let darr,
   dib,
   dmesh,
   dlo = 1e9, // slots changed since the last upload
-  dhi = -1;
+  dhi = -1,
+  frozen = false; // a replay is up: nothing may lay a mark
 const dpart = new Int32Array(DC).fill(-1),
   dgen = new Uint32Array(DC); // goes up when a slot is reused, so whatever still animates the old mark stops
 // Two rings in one buffer: marks on surfaces, and blood. Neither can push the other out.
@@ -367,6 +368,7 @@ const DK = {
   stain: [S.drops0, 1, 1, 1, 0.94], // blood.js picks sprite and colour
 };
 function decal(kind, pos, normal, size = 0.1, o) {
+  if (frozen) return -1;
   const K = DK[kind] || DK.bullet,
     stain = kind === 'stain',
     ring = RG[stain || kind === 'blood' || kind === 'pool' ? 1 : 0];
@@ -540,7 +542,23 @@ function jetOff(p, m, col, s, a = 0.8) {
       k = 0.95 + rnd() * 0.15;
     d_.rot = rnd() * 6.28;
     d_.vr = 0;
-    add(p.x, p.y, p.z, v.x, v.y, v.z, 0.16 + rnd() * 0.12, 0.025 * s, (0.07 + rnd() * 0.06) * s, S.puff0 + ((rnd() * 4) | 0), col[0] * k, col[1] * k, col[2] * k, a, d_);
+    add(
+      p.x,
+      p.y,
+      p.z,
+      v.x,
+      v.y,
+      v.z,
+      0.16 + rnd() * 0.12,
+      0.025 * s,
+      (0.07 + rnd() * 0.06) * s,
+      S.puff0 + ((rnd() * 4) | 0),
+      col[0] * k,
+      col[1] * k,
+      col[2] * k,
+      a,
+      d_,
+    );
   }
   d_.drag = 3.4;
 }
@@ -845,6 +863,12 @@ export const fx = {
   // one bullet, blade or fragment into a body. e is an opHit event, so a replay can send the same thing again
   hit(e) {
     blood.hit(e);
+  },
+  // what hangs on match events instead of calls, sent again by the replay. e.op is then one of its actors
+  replayEvent(kind, e) {
+    if (kind === 'path') smokePath(e);
+    else if (kind === 'boom') smokeBlast(e);
+    else blood.replay(kind, e);
   },
   blood(pos, dir, amount = 20, killed) {
     blood.spray(pos, dir, clamp(amount / 40, 0.5, 1.8) * (killed ? 1.5 : 1));
@@ -1213,13 +1237,13 @@ function swirl(dt) {
       R0 = h.radius * 0.78,
       a = Math.min(1, h.t / 1.2) * Math.min(1, (h.dur - h.t) / 1.5);
     v = Math.max(v, clamp((R0 - d) / 0.9 + 0.35, 0, 1) * a);
-    for (const o of G.ops?.list || [])
+    for (const o of fx.rec.people || G.ops?.list || [])
       if (o.alive && o.vel && o.pos.distanceToSquared(h.pos) < h.radius * h.radius)
         push(o.pos.x, o.pos.y + 1, o.pos.z, 1.1, o.vel.x * dt * 2.5, 0, o.vel.z * dt * 2.5, 1.6 * dt * Math.min(1, o.vel.length()));
   }
   veil = v;
 }
-G.on('bulletPath', e => {
+function smokePath(e) {
   if (!smokes.length || !e.from || !e.to) return;
   for (const h of smokes) {
     near.copy(h.pos);
@@ -1233,10 +1257,12 @@ G.on('bulletPath', e => {
     if (near.distanceTo(h.pos) > h.radius + 0.6) continue;
     for (let q = -1; q <= 1; q++) push(near.x + tp.x * q, near.y + tp.y * q, near.z + tp.z * q, 0.75, tp.x * 0.9, tp.y * 0.9, tp.z * 0.9, 0.7);
   }
-});
-G.on('explosion', e => {
+}
+function smokeBlast(e) {
   if (smokes.length) push(e.pos.x, e.pos.y, e.pos.z, 3.2, 0, 0.5, 0, 6);
-});
+}
+G.on('bulletPath', smokePath);
+G.on('explosion', smokeBlast);
 // dust motes that only exist inside sun shafts near the camera
 let mt = 0;
 const m_ = { grav: 0.02, drag: 0.4, rot: 0, vr: 0, glow: 1, str: 0, fade: 2, floor: -1e9, bounce: 0, curl: 0.25 };
@@ -1264,30 +1290,41 @@ function motes(dt) {
   }
   if (mt > 4) mt = 0;
 }
-// the replay (src/replay) swaps particles and decals out while it plays and puts them back afterwards
+// the replay (src/replay) swaps particles out while it plays and puts them back afterwards. Marks come from its own recording then
 fx.rec = {
   P,
   jets,
-  grow,
   smokes,
-  fallen,
-  get decals() {
-    return darr;
-  },
+  dpart,
+  people: null, // who walks through the smoke during playback
   get decalBuf() {
     return dib;
   },
-  dpart,
+  get frozen() {
+    return frozen;
+  },
+  freeze(on) {
+    frozen = on;
+    dlo = on ? 1e9 : 0; // everything is sent again on the way back
+    dhi = on ? -1 : DC - 1;
+  },
+  count(c) {
+    if (c === undefined) return used();
+    dmesh.geometry.instanceCount = c;
+    dmesh.visible = c > 0;
+  },
+  // the blood setting also counts for marks that were recorded with it on
+  noBlood() {
+    for (let i = RG[1].b; i < DC; i++) darr[i * DS + 15] = 0;
+  },
+  state: () => JSON.stringify([RG, [...dgen], [...dpart]]),
   get() {
-    return { n, dn, di, veil, shockT };
+    return { n, veil, shockT };
   },
   set(s) {
     if (s.n !== undefined) n = s.n;
-    if (s.dn !== undefined) dn = s.dn;
-    if (s.di !== undefined) di = s.di;
     if (s.veil !== undefined) veil = s.veil;
     if (s.shockT !== undefined) shockT = s.shockT;
     lastN = 0;
-    ddirty = true;
   },
 };
