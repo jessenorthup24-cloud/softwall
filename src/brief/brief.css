@@ -22,10 +22,15 @@
 #ui .chf-kit.on{display:flex}.chf-kit .ic{filter:brightness(0) opacity(.85)}#ui .chf-kit:active{background:var(--or)}#ui .chf-kit kbd:empty{display:none}
 #ui .chf-kit kbd{background:var(--ink);color:var(--paper);border-bottom-color:#000}
 .dead~.chf-kit,.menuing>:is(.chf,.chf-kit,.chf-plan,.fld){visibility:hidden}
+/* large HUD on a small or notched screen: he takes less room and the other notes wait for him */
+.chf-tight .chf{width:24.6rem;height:12rem;gap:.7rem}.chf-tight .chf-f{width:4.6rem;height:4.6rem}.chf-tight .chf-d{gap:.2rem}.chf-tight .chf-d i{width:.45rem;height:.45rem}.chf-tight .chf p{font-size:max(12px,1.16rem)}#ui.chf-tight .chf-x{width:6rem}
+#ui.chf-tight.chf-on :is(.obj,.coach){display:none!important}.chf-tight.chf-on .radio{display:none}
+.chf-tight .chf-plan{width:11rem;height:6.9rem}.chf-tight .chf-plan canvas{height:6.9rem}.chf-tight .chf-plan span{display:none}#ui.chf-tight .chf-kit{width:11rem;top:calc(7.9rem + var(--st));height:max(40px,3.6rem)}
 /* changing kit in the field */
 .fld{position:absolute;left:0;right:0;top:calc(4.1rem + var(--st));bottom:0;display:none;flex-direction:column;background:rgba(24,20,15,.95);pointer-events:auto;z-index:12;padding:.9rem calc(1.2rem + var(--sr)) calc(.6rem + var(--sb)*.6) calc(1.2rem + var(--sl));box-sizing:border-box}
 .fld.on{display:flex;animation:fadein .12s ease-out}
-.fld-on>:is(#touch,.hcams),.fld-on #hud>:not(.top),.fld-on>.chf{display:none!important}
+.fld-on>:is(#touch,.hcams),.fld-on #hud>:not(.top),.fld-on>:is(.chf,.chf-plan){display:none!important}
+.fld-in{flex:1;min-height:0;display:flex;flex-direction:column}
 .fld-g{flex:1;min-height:0;display:grid;grid-template-columns:15.6rem minmax(0,1fr) 23rem;gap:1.4rem}
 .fld-s{display:flex;flex-direction:column;gap:.4rem;min-height:0}
 #ui .fld-lo{flex:1;min-height:0;max-height:5.6rem;padding:.3rem .9rem;background:rgba(242,234,217,.09);display:flex;flex-direction:column;justify-content:center;gap:.2rem;text-align:left}
@@ -40,7 +45,7 @@
 #ui .fld-b button{flex:none;height:max(38px,3.8rem);padding:0 1.2rem;background:rgba(242,234,217,.09);font-size:var(--t1);font-weight:800;white-space:nowrap}
 .fld-k{display:flex;flex-direction:column;min-height:0}.fld-kg{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
 #ui .fld-gb{height:max(44px,4.8rem);padding:0 .7rem;background:rgba(242,234,217,.09);display:flex;align-items:center;gap:.7rem;text-align:left}.fld-gb span{font-size:var(--t1);font-weight:800;line-height:1.1}.fld-gb.lock{box-shadow:inset 0 0 0 .2rem var(--or)}
-.fld-k p{margin:.7rem 0 0;font-size:var(--t1);font-weight:600;line-height:1.3;color:var(--paper2)}
+.fld-k p{padding-top:.8rem;font-size:var(--t1);font-weight:600;line-height:1.3;color:var(--paper2)}
 .fld-ft{flex:none;display:flex;align-items:center;gap:1.4rem;height:5.2rem;margin-top:.7rem}
 .fld-c{flex:1;min-width:0;display:flex;align-items:center;gap:.9rem;height:4.4rem}.fld-c canvas{width:4rem;height:4rem;image-rendering:pixelated;flex:none}.fld-c span{font-size:var(--t1);font-weight:650;line-height:1.25;max-height:3.9rem;overflow:hidden}
 .fld-t{font:400 3rem/1 SWDisplay,Impact;min-width:5.4rem;text-align:right}.fld-t.hurry{color:var(--or)}

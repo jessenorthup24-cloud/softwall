@@ -374,7 +374,7 @@ function deployBody(p, side, compact) {
         drawKits();
         if (rePick) rePick();
       };
-      if (i === lo[side])
+      if (i === lo[side] && !own)
         requestAnimationFrame(() => {
           ks.scrollLeft = c.offsetLeft - ks.clientWidth / 2 + c.offsetWidth / 2;
         });

@@ -1,7 +1,7 @@
 // The first 20 seconds: the chief's situation report over the radio, the loadout button, the mark around the staging point.
 // Later in the round he comes on the air a few times, one short line each.
 import { G } from '../core/ctx.js';
-import { el } from '../ui/settings.js';
+import { el, M as UI } from '../ui/settings.js';
 import { icon } from '../ui/icons.js';
 import { chiefFace } from '../ui/art.js';
 import { drawPlan } from '../ui/plan.js';
@@ -24,6 +24,7 @@ let ui,
   folding = 0,
   said = 0,
   saidAt = -99,
+  ticks = 0,
   done = new Set();
 
 export const brief = {
@@ -41,7 +42,7 @@ export const brief = {
     const M = G.match,
       prep = M.phase === 'prep';
     if (M.phase === 'action') {
-      memory.watch();
+      if (++ticks % 6 === 0) memory.watch();
       radioTimes(M);
     }
     if (field.isOpen) {
@@ -59,6 +60,7 @@ export const brief = {
       E.key.textContent = input.touch ? '' : 'K';
     }
     if (folding > 0 && (folding -= dt) <= 0) this.stop();
+    if (prep && ++ticks % 30 === 1) ui.classList.toggle('chf-tight', (UI.w - UI.sl - UI.sr) / (10 * UI.s) < 73);
     if (this.open && !folding) type(dt);
   },
   // the same words for the loadout screen's strip
@@ -175,12 +177,12 @@ function onAir(kind, prio = 0) {
   if (!t) return;
   said++;
   saidAt = G.time;
-  G.hud.radio?.(CHIEF.call, t, 'shield');
+  G.hud.callout(CHIEF.call, t, 'shield');
   ui.querySelector('.radio .rc:last-child')?.classList.add('chf-r');
   voice.say(t);
 }
 function radioTimes(M) {
-  if (G.frame % 12) return;
+  if (ticks % 12) return;
   if (M.time < 60 && M.time > 50 && M.plant.state !== 'planted') onAir('minute_' + M.side);
   let us = 0,
     them = 0;
@@ -266,6 +268,7 @@ export function init() {
     }
   });
   G.on('roundEnd', e => memory.end(e));
+  G.on('menu', n => n && n !== 'roundend' && voice.stop());
   G.on('planted', () => onAir('planted_' + G.match.side, 1));
   addEventListener('resize', () => setTimeout(() => brief.log && G.match.phase === 'prep' && plan(E.cv, brief.log), 300));
 }

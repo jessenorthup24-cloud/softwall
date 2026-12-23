@@ -398,18 +398,39 @@ function pick(pool, f, tag) {
   used.add(q.id);
   return typeof q.x === 'function' ? q.x(f) : q.x;
 }
+const ORDER = ['goal', 'last', 'score', 'count', 'ways', 'light', 'advice'];
+let stood = -1; // where he heard the ground described last
 export function report(f = facts()) {
   const B = [],
-    add = (kind, ...t) => (t = t.filter(Boolean)).length && B.push({ kind, text: t.join(' ') }),
     s = f.side;
-  add('goal', s === 'attack' ? pick(FROM[f.from], f, 'from' + f.from) : null, pick(GOAL[s][f.site], f, 'goal' + s + f.site));
-  if (f.last)
-    add('last', pick(LAST[s][(f.last.won ? 'won_' : 'lost_') + f.last.reason], f, 'last' + s + f.last.won + f.last.reason), pick(SCORE, f, 'score'));
-  add('count', pick(COUNT[s], f, 'count' + s));
-  add('ways', pick(WAYS[s][f.site], f, 'ways' + s + f.site));
-  if (!f.last || rnd() < 0.3) add('light', pick(LIGHT[s], f, 'light' + s));
-  add('advice', pick(ADVICE[s], f, 'adv' + s));
-  return B;
+  let len = 0;
+  // the clock is short: what matters most is chosen first, the rest only while there is time to read it
+  const add = (kind, max, ...t) => {
+    if (len > max) return;
+    const x = t.map(q => q()).filter(Boolean);
+    if (!x.length) return;
+    if (x.join(' ').length > 135) x.forEach(text => B.push({ kind, text }));
+    else B.push({ kind, text: x.join(' ') });
+    len += x.join(' ').length;
+  };
+  if (f.round <= 1) stood = -1;
+  const news = s === 'attack' && f.from !== stood;
+  if (s === 'attack') stood = f.from;
+  add(
+    'goal',
+    999,
+    () => news && pick(FROM[f.from], f, 'from' + f.from),
+    () => pick(GOAL[s][f.site], f, 'goal' + s + f.site),
+  );
+  if (f.last) {
+    add('last', 999, () => pick(LAST[s][(f.last.won ? 'won_' : 'lost_') + f.last.reason], f, 'last' + s + f.last.won + f.last.reason));
+    add('score', 999, () => pick(SCORE, f, 'score'));
+  }
+  add('advice', 999, () => pick(ADVICE[s], f, 'adv' + s));
+  add('ways', 350, () => pick(WAYS[s][f.site], f, 'ways' + s + f.site));
+  add('count', 390, () => pick(COUNT[s], f, 'count' + s));
+  add('light', f.last ? 280 : 400, () => pick(LIGHT[s], f, 'light' + s));
+  return B.sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));
 }
 export const call = k => pick(CALLS[k], null, 'call' + k);
 // for tests: how much there is to say, and every sentence with the facts given

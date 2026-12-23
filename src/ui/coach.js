@@ -113,6 +113,7 @@ export const coach = {
   },
   onPhase(e) {
     this.clear();
+    if (e.phase === 'action') hold = 3.4; // the start banner has that spot first
     if (e.phase === 'menu' && got.size >= STEPS.length) setSetting('coach', false);
   },
   clear() {

@@ -137,7 +137,9 @@ async function use(d) {
 // ------------------------------------------------------------------ screen
 function draw() {
   root.textContent = '';
-  const g = el('div', 'fld-g', root);
+  const box = el('div', 'fld-in', root),
+    g = el('div', 'fld-g', box);
+  box.style.zoom = M.s0 ? M.s0 / M.s : 1; // the HUD size setting is for the match; here everything has to fit
   // saved loadouts
   const a = el('div', 'fld-s', g),
     now = matchSaved();
@@ -246,7 +248,7 @@ function draw() {
   E.n = el('p', '', r);
   E.n.textContent = info || 'You carry two. Tap one to swap it in.';
   // the chief goes on talking; the clock runs
-  const f = el('div', 'fld-ft', root);
+  const f = el('div', 'fld-ft', box);
   E.c = el('div', 'fld-c', f);
   chiefFace(el('canvas', '', E.c), false);
   E.l = el('span', '', E.c);
@@ -260,7 +262,6 @@ function draw() {
   field.update();
   if (on) F.scrollLeft = on.offsetLeft - F.clientWidth / 2 + on.offsetWidth / 2;
   if (on2) B.scrollLeft = on2.offsetLeft - B.clientWidth / 2 + on2.offsetWidth / 2;
-  void M;
 }
 // start loading the guns he looks at, so the swap is instant when the screen closes
 function warm() {

@@ -85,6 +85,7 @@ export function measure(root) {
   M.h = M.sideways ? iw : ih;
   const touch = G.input?.touch !== false;
   M.s = clamp(Math.min(M.w / 844, M.h / 390), 0.78, touch ? 1.45 : 1.3);
+  M.s0 = M.s;
   if (G.match && G.match.phase !== 'menu' && !G.menu?.blocking) M.s *= settings.hudScale;
   S.fontSize = 10 * M.s + 'px';
   document.documentElement.classList.toggle('sideways', M.sideways);

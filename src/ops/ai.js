@@ -376,7 +376,9 @@ function planDefend(P) {
     const side = s[0] ? 0 : s[1] ? 1 : o.rooms[0] && !nav.roomById(o.rooms[0])?.outdoor ? 0 : 1;
     if (n === 1 && !(o.outside ? rnd() < 0.95 : rnd() < 0.55)) continue;
     if (n === 0 && !(o.outside && rnd() < 0.45)) continue;
-    tasks.push({ kind: 'barricade', o, pos: o.sides[side], at: o.center, pr: n ? (o.outside ? 7 : 4) : 2, dur: R(1.4, 1.9) });
+    const i = nav.cell(o.sides[side], 1.5);
+    if (i < 0 || hyp(nav.pos(i, b2), o.sides[side]) > 0.6 || Math.abs(b2.y - o.sides[side].y) > 0.5) continue; // over the stairwell: nobody can stand there
+    tasks.push({ kind: 'barricade', o, pos: o.sides[side], at: o.center, pr: n ? (o.outside ? 8.4 : 4) : 2, away: !n, dur: R(1.4, 1.9) });
   }
   P.tasks = tasks;
   const n = bots.length,
@@ -1019,7 +1021,8 @@ export class Brain {
       if (t.done || t.by) continue;
       if (t.kind === 'reinforce' && (G.match.reinforceLeft?.defend ?? 9) <= 0) continue;
       const D = hyp(t.pos, this.op.pos) + Math.abs(t.pos.y - this.op.pos.y) * 3;
-      if (D / 4 + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
+      const back = t.away ? hyp(t.pos, a.set(...G.match.site.defend[0])) + Math.abs(t.pos.y - G.match.site.defend[0][1]) * 3 : 0;
+      if ((D + back) / 3.3 + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
       const s = t.pr * 0.8 - D * 0.55;
       if (s > bs) {
         bs = s;
