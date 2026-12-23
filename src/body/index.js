@@ -20,7 +20,7 @@ import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
 import { fallcam } from './fallcam.js';
-import { goDown, getUp, follow, extra, hands } from './states.js';
+import { goDown, getUp, follow, extra, hands, kneel } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
   H = 1 / 60,
@@ -77,7 +77,6 @@ export const humans = {
       if (!D.world) return;
       const t = TIERS[tier()];
       Object.assign(D.q, { name: t.name, substeps: t.substeps });
-      D.world.substeps = t.substeps === 1 ? 1 : 2;
     });
     G.on('opDowned', e => goDown(e.op, e, (c, s) => this.wake(c, s)));
     G.on('opRevived', e => getUp(e.op));
@@ -223,6 +222,7 @@ export const humans = {
     const c = op.human;
     if (!c || c.body.light) return;
     if (c.asleep) c.asleep = false;
+    c.dead = 0;
     around(c);
     c.body.wake();
   },
@@ -290,6 +290,7 @@ export const humans = {
     acc -= n * H;
     if (acc < 0) acc = 0;
     for (const c of D.chars) intent(c.op, c, dt, false, n);
+    for (const c of D.chars) if (c.op.job || c.kn) kneel(c, (q, s) => this.wake(q, s));
     levels();
     let any = false,
       full = 0;
@@ -298,14 +299,16 @@ export const humans = {
         any = true;
         full++;
       }
+    if (any) D.world.tune(D.q.substeps === 2 && full <= (D.q.name === 'high' ? 4 : 1) ? 2 : 1);
     for (let i = 0; i < n; i++) {
       D.time += H;
       D.tick++;
       for (const c of D.chars) {
         if (c.asleep) continue;
         if (c.body.light) {
+          if (c.skip && (D.tick + c.id) % c.skip) continue; // further off or unseen: fewer, longer ticks
           c.prev.copy(c.pose);
-          if (c.skip && (D.tick + c.id) % c.skip) continue; // far or unseen: fewer, longer ticks
+          c.tk = D.tick;
           const h = H * (c.skip || 1);
           c.anim.update(h);
           c.extra(h);
@@ -365,10 +368,11 @@ export const humans = {
       if (op.body) op.body.visible = vis;
       const o = c.out;
       if (vis || !c.body.light || D.tick % 4 === c.id % 4) {
+        const k = c.body.light && c.skip ? clamp((D.tick - c.tk + al) / c.skip, 0, 1) : al;
         o.copy(c.prev);
-        o.blend(c.pose, al);
+        o.blend(c.pose, k);
         o.fk();
-        c.hold.render(al, dt, o);
+        c.hold.render(k, dt, o);
         if (vis) c.view?.update(o, dt);
         op.rig.read(o);
         if (c.asleep) c.drawn = true;
@@ -483,7 +487,17 @@ const loose = () => {
 // a dead man who has come to rest is furniture
 function settle(c) {
   if (c.state !== 'dead' || c.body.dying) return;
-  if (c.body.h.R[0].body.IsActive()) return;
+  c.dead = (c.dead || 0) + H;
+  const R0 = c.body.h.R;
+  if (R0[0].body.IsActive()) {
+    // still trembling in a heap: good enough, let him lie
+    const h = c.body.h;
+    if (c.dead < 2.2) return;
+    let m = 0;
+    for (const i of [0, 2, 3, 13, 14]) m = Math.max(m, Math.hypot(h.v[i * 3], h.v[i * 3 + 1], h.v[i * 3 + 2]));
+    if (m > (c.dead > 5 ? 0.6 : 0.22) && c.dead < 9) return;
+    for (const r of R0) D.world.bi.DeactivateBody(r.body.GetID());
+  }
   c.asleep = true;
   c.drawn = false;
   c.prev.copy(c.pose);
@@ -508,7 +522,7 @@ function levels() {
       first(c);
       c.back = D.time + 0.8;
     } else if (!c.want && !c.body.light && c.state === 'up' && (c.drive.over || (D.time > (c.back || 0) && calm(c)))) c.body.setLight(true);
-    c.skip = c.body.light ? (c.op.visible ? (c.dist > 22 || (T === 'low' && c.dist > 12) ? 2 : 0) : 3) : 0;
+    c.skip = c.body.light ? (c.op.visible ? (c.dist > (T === 'high' ? 14 : T === 'mid' ? 7 : 3) ? 2 : 0) : 3) : 0;
   }
 }
 const calm = c => {

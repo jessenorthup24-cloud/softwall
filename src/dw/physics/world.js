@@ -448,6 +448,14 @@ class World {
     }
   }
 
+  /** 2 collision steps with few iterations, or 1 with more: half the price, a little less sure-footed */
+  tune(sub) {
+    if (this.substeps === sub) return;
+    this.substeps = sub;
+    const ps = this.sys.GetPhysicsSettings();
+    ps.mNumVelocitySteps = sub === 1 ? 8 : 5;
+    this.sys.SetPhysicsSettings(ps);
+  }
   // ── stepping ──
   step(dt) {
     this.time += dt;

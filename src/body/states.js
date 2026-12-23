@@ -44,6 +44,27 @@ export function getUp(op) {
     b.getup();
   }
 }
+const JOBS = { revive: 1, plant: 1, defuse: 1 };
+/** down on one knee beside the wounded or the device, up again when the work is done */
+export function kneel(c, wake) {
+  const b = c.body,
+    on = JOBS[c.op.job] === 1 && !c.op.downed && c.op.alive;
+  if (on && !c.kn) {
+    if (b.st !== 'up' || b.knee) return;
+    if (Math.hypot(c.drive.vx, c.drive.vz) > 0.35) return;
+    wake(c, 1);
+    if (b.fresh) return; // muscles first, the next frame does the rest
+    c.kn = true;
+    b.kneelDown('R', { hold: 1e9, bow: 0.12 });
+  } else if (c.kn) {
+    if (!b.knee) c.kn = false;
+    else if (!on) {
+      c.kn = false;
+      b.knee.hold = Math.max(0, b.knee.t - b.knee.drop);
+      b.knee.up = 0.75;
+    } else c.hot = D.time + 1;
+  }
+}
 // ---------------------------------------------------------------- where he is
 /** after the ticks of a frame: a body that was thrown takes its operator along */
 export function follow(c, dt) {
@@ -88,7 +109,7 @@ export function extra(c, dt) {
   if (!J.L)
     for (const s of ['L', 'R'])
       J[s] = { hand: S.J['hand' + s] * 3, arm: S.J['arm' + s] * 3, foot: S.J['foot' + s] * 3, thigh: S.J['thigh' + s] * 3, fq: S.J['foot' + s] * 4 };
-  if (st !== 'up') {
+  if (st !== 'up' && st !== 'kneel') {
     X.lean = X.work = 0;
     return;
   }
@@ -99,7 +120,7 @@ export function extra(c, dt) {
     lz = -fx;
   // round the corner: hips out a little, the trunk over them, feet where they were
   X.lean = damp(X.lean, clamp(op.lean || 0, -1, 1), 11, dt);
-  if (Math.abs(X.lean) > 0.02) {
+  if (Math.abs(X.lean) > 0.02 && st === 'up') {
     const w = op.yaw + PI,
       rx = -Math.cos(w),
       rz = Math.sin(w), // his right, seen from above
@@ -110,7 +131,7 @@ export function extra(c, dt) {
       p.p[0] += rx * k * 0.17;
       p.p[1] -= Math.abs(k) * 0.035;
       p.p[2] += rz * k * 0.17;
-      p.fk();
+      p.sub(0);
       bend(p, S.J.spine, ax, 0, az, k * 0.1);
       bend(p, S.J.spine1, ax, 0, az, k * 0.16);
       bend(p, S.J.chest, ax, 0, az, k * 0.13);
@@ -127,7 +148,7 @@ export function extra(c, dt) {
       f = X.fold;
     if (f > 0.02) {
       p.p[1] -= 0.2 * f * k;
-      p.fk();
+      p.sub(0);
       bend(p, S.J.spine1, lx, 0, lz, 0.32 * f * k);
       bend(p, S.J.chest, lx, 0, lz, 0.2 * f * k);
       bend(p, S.J.neck, lx, 0, lz, -0.35 * f * k);
@@ -145,10 +166,10 @@ export function extra(c, dt) {
       footAt(yaw, lerp(0.45, 0.2, f));
       legTo(p, s, lerp(p.wp[F], x, k), lerp(p.wp[F + 1], y, k), lerp(p.wp[F + 2], z, k), fx + lx * g * 0.2, 0.2, fz + lz * g * 0.2, fq);
     }
-    p.fk();
+    p.sub(0);
   }
   // busy hands: over a wounded man, over the device
-  const job = op.job === 'revive' || op.job === 'plant' || op.job === 'defuse';
+  const job = JOBS[op.job] === 1;
   X.work = damp(X.work, job ? 1 : 0, job ? 6 : 9, dt);
   c.body.handsBusy.L = Math.max(c.body.handsBusy.L, X.work > 0.3 && job ? 1 : 0);
   if (!job && X.was) c.body.handsBusy.L = 0;
@@ -164,7 +185,7 @@ export function extra(c, dt) {
 /** after the gun has its hands: the free one works */
 export function hands(c) {
   const X = c.x;
-  if (!X || X.work < 0.05 || c.state !== 'up') return;
+  if (!X || X.work < 0.05 || (c.state !== 'up' && c.state !== 'kneel')) return;
   const p = c.target,
     yaw = c.root.yaw,
     fx = Math.sin(yaw),
@@ -200,7 +221,7 @@ function keepFeet(c, f, fx, fz, lx, lz) {
     for (let i = 0; i < 4; i++) fq[i] = KF[o + 3 + i];
     legTo(p, s, KF[o], KF[o + 1], KF[o + 2], fx + lx * g * 0.16, 0, fz + lz * g * 0.16, fq);
   });
-  p.fk();
+  p.sub(0);
 }
 function footAt(yaw, pitch) {
   const a = yaw / 2,

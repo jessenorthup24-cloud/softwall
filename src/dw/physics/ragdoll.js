@@ -601,7 +601,7 @@ class Body {
       qmul(TQ, 8, TQ, 4, g.q, i * 4);
       qnlerp(TQ, 12, wq, j * 4, TQ, 8, b);
       p.setWorldQ(j, TQ[12], TQ[13], TQ[14], TQ[15]);
-      p.fk(j);
+      p.sub(j);
     }
     // slide the whole trunk so that the chest stays on its line; the legs reach for the same footprints as before
     const e = w * 0.9,
@@ -620,7 +620,7 @@ class Body {
     p.p[0] += mx;
     p.p[1] += my - g.low;
     p.p[2] += mz;
-    p.fk();
+    p.sub(0);
     let need = 0;
     for (let n = 0; n < 2; n++) {
       const s = n ? 'R' : 'L',
@@ -642,7 +642,7 @@ class Body {
         mzk = (wp[a + 2] + F[o + 2]) / 2;
       legTo(p, s, F[o], F[o + 1], F[o + 2], (F[o + 7] - mxk) * 5 + sy * 0.3, (F[o + 8] - myk) * 5, (F[o + 9] - mzk) * 5 + cy * 0.3, q4);
     }
-    p.fk();
+    p.sub(0);
   }
   /** the knee gives way for a moment while he keeps walking: pelvis drops toward that side, trunk pitches, feet stay where the gait puts them */
   dipPose(p, dt) {
@@ -677,7 +677,7 @@ class Body {
     p.p[0] += lx * side * 0.35;
     p.p[1] -= y;
     p.p[2] += lz * side * 0.35;
-    p.fk();
+    p.sub(0);
     bend(p, 0, fx, 0, fz, -side * 0.9);
     bend(p, 0, lx, 0, lz, pitch * 0.4);
     bend(p, J.spine1, lx, 0, lz, pitch * 0.4);
@@ -690,7 +690,7 @@ class Body {
       for (let a = 0; a < 4; a++) q4[a] = F[o + 3 + a];
       legTo(p, n ? 'R' : 'L', F[o], F[o + 1], F[o + 2], fx + lx * g * 0.12, 0, fz + lz * g * 0.12, q4);
     }
-    p.fk();
+    p.sub(0);
   }
   buckle(s, k = 1, o = {}) {
     if (this.dips.length > 2) this.dips.shift();
@@ -784,7 +784,7 @@ class Body {
     r.z += dz;
     p.p[0] += dx;
     p.p[2] += dz;
-    p.fk();
+    p.sub(0);
     const sx = p.wp[0],
       sy = p.wp[1],
       sz = p.wp[2],
@@ -825,7 +825,7 @@ class Body {
     p.p[0] = x;
     p.p[1] = y;
     p.p[2] = z;
-    p.fk();
+    p.sub(0);
     bend(p, 0, lx, 0, lz, pitch * 0.4);
     bend(p, 0, fx, 0, fz, roll);
     bend(p, J.spine, lx, 0, lz, pitch * 0.22);
@@ -852,7 +852,7 @@ class Body {
     footQ(q4, Y, 2.35 * d * (1 - smooth(0.2, 0.8, e)) * (1 - 0.45 * smooth(0.1, 0.5, q)));
     const down = -0.7 * d * (1 - e);
     legTo(p, K.bad, ax, ay, az, fx - lx * SGN[K.good] * 0.06, down, fz - lz * SGN[K.good] * 0.06, q4);
-    p.fk();
+    p.sub(0);
     if (q >= 1) {
       this.knee = null;
       this.grace = 0.8;
@@ -2488,7 +2488,7 @@ class Body {
     emit('dead', { char: c, by, how });
     if (how === 'head') this.limpNow();
     else {
-      this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.8, 3.4);
+      this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.1, 2.4);
       if (this.vol > 0.8 && this.volT === G.tick) {
         this.collapse = 1;
         for (const k of SIDES) for (const n of LEGB[k]) this.inh[n] = 0.97;
