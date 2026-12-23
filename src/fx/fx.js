@@ -1313,6 +1313,11 @@ fx.rec = {
     dmesh.geometry.instanceCount = c;
     dmesh.visible = c > 0;
   },
+  // draw what is there now without moving anything on
+  paint() {
+    writeParticles();
+    this.count(used());
+  },
   // the blood setting also counts for marks that were recorded with it on
   noBlood() {
     for (let i = RG[1].b; i < DC; i++) darr[i * DS + 15] = 0;

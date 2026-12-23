@@ -134,7 +134,7 @@ export class Stage {
       o.instanceMatrix.array.set(a);
       o.instanceMatrix.needsUpdate = true;
     }
-    fx.update(0); // particles as they were, not the ones from the replay
+    fx.rec.paint(); // particles as they were, not the ones from the replay
     G.world.rec.draw(c.position); // index lists for the camera we came from, so the very next frame is right
     G.shadow.last = -9;
     G.shadow.dirty = true;
