@@ -19,7 +19,6 @@ import { litSkin } from './skin.js';
 import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
-import { fallcam } from './fallcam.js';
 import { goDown, getUp, follow, extra, hands, kneel } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
@@ -77,6 +76,24 @@ export const humans = {
       if (!D.world) return;
       const t = TIERS[tier()];
       Object.assign(D.q, { name: t.name, substeps: t.substeps });
+    });
+    // a gun lying on what has just been blown away
+    G.on('worldChanged', e => {
+      for (const g of D.arsenal?.dropped || []) {
+        const p = g.pos;
+        if (
+          g.handle?.body &&
+          p[0] > e.min[0] - 0.6 &&
+          p[0] < e.max[0] + 0.6 &&
+          p[2] > e.min[2] - 0.6 &&
+          p[2] < e.max[2] + 0.6 &&
+          p[1] > e.min[1] - 0.6 &&
+          p[1] < e.max[1] + 1
+        ) {
+          house.need(p[0], p[1], p[2], 0.6);
+          D.world.bi.ActivateBody(g.handle.body.GetID());
+        }
+      }
     });
     G.on('opDowned', e => goDown(e.op, e, (c, s) => this.wake(c, s)));
     G.on('opRevived', e => getUp(e.op));
@@ -281,7 +298,6 @@ export const humans = {
   // ---------------------------------------------------------------- the frame
   update(dt) {
     if (!ready || !G.ops.list.length) return;
-    fallcam();
     const t0 = performance.now();
     acc += dt;
     let n = Math.floor(acc / H + 1e-6);
