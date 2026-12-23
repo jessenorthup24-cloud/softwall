@@ -72,7 +72,8 @@ function window4() {
       x1 = Math.max(x1, e.offsetLeft + e.offsetWidth);
       y1 = Math.max(y1, e.offsetTop + e.offsetHeight);
     }
-  const c = x1 > x0 ? `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${x0}px ${y0}px,${x1}px ${y0}px,${x1}px ${y1}px,${x0}px ${y1}px,${x0}px ${y0}px)` : '';
+  const c =
+    x1 > x0 ? `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${x0}px ${y0}px,${x1}px ${y0}px,${x1}px ${y1}px,${x0}px ${y1}px,${x0}px ${y0}px)` : '';
   if (E.w._p !== c) E.w.style.clipPath = E.w._p = c;
 }
 // the man the player is picking up, or the man picking up the player

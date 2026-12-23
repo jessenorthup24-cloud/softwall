@@ -58,6 +58,7 @@ function goDown(op, h) {
   const C = RULES,
     n = (op.downs = (op.downs || 0) + 1),
     max = C.bleed[Math.min(n, C.bleed.length) - 1];
+  if (op.isPlayer && G.player.view === 'drone') G.gadgets.toggleDrone(); // back into his own body first
   op.downed = true;
   op.hp = C.bodyHp;
   op.bleed = max;
@@ -87,7 +88,6 @@ function goDown(op, h) {
   op.wantLean = 0;
   if (op.isPlayer) {
     const P = G.player;
-    if (P.view === 'drone') G.gadgets.leaveDrone();
     P.busy = null;
     P.plate = 0;
     if (G.input.toggles) G.input.toggles.ads = false;
@@ -326,7 +326,8 @@ export const downed = {
       // the round comes first
       if (o.team === 'attack') {
         if (o.job === 'plant' || (M.time < 28 && M.plant.state === 'none')) u -= 0.5;
-        if (M.plant.state === 'planted') u -= D > 5 ? 0.3 : 0; // guard the charge
+        if (M.plant.state === 'planted')
+          u -= D > 5 ? 0.3 : 0; // guard the charge
         else if (M.time > 60) u += 0.04; // they have time and need the numbers
       } else if (M.plant.state === 'planted') {
         if (B.goal?.k === 'defuse' || M.plant.timer < 18) u -= 0.8;
