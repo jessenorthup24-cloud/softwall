@@ -1,0 +1,30 @@
+{
+  "id": "softwall",
+  "name": "Softwall",
+  "short_name": "Softwall",
+  "description": "A tactical siege shooter in a house where any wall can be a door. Lead a squad of four against AI, attack or defend, fully offline.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#1a1512",
+  "theme_color": "#1a1512",
+  "categories": ["games", "entertainment"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/mono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome" }
+  ],
+  "screenshots": [
+    { "src": "icons/shot-wide-1.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Give an order: stack up, breach, clear" },
+    { "src": "icons/shot-wide-2.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Every wall can be opened" },
+    { "src": "icons/shot-phone-1.jpg", "sizes": "1688x780", "type": "image/jpeg", "form_factor": "narrow", "label": "The orders wheel on a phone" },
+    { "src": "icons/shot-phone-2.jpg", "sizes": "1688x780", "type": "image/jpeg", "form_factor": "narrow", "label": "Your squad's helmet cams, live" }
+  ]
+}

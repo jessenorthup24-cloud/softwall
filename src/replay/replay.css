@@ -30,6 +30,7 @@
 .rptrack>i{position:absolute;display:block}.rptrack .rpprep{left:0;top:0;bottom:0;background:repeating-linear-gradient(115deg,rgba(20,17,13,.5) 0 .4rem,transparent .4rem .8rem)}
 .rptrack .rpfill{inset:0;background:var(--or);transform-origin:0 50%;transform:scaleX(0)}
 .rptrack .rpboom{top:0;bottom:0;width:.25rem;margin-left:-.12rem;background:#ffd08a}
+.rptrack .rpord{top:auto;bottom:-.5rem;width:.5rem;height:.5rem;margin-left:-.25rem;background:var(--us);transform:rotate(45deg)}
 .rptrack .rpm{bottom:100%;margin-bottom:.35rem;transform:translateX(-50%);pointer-events:none}.rptrack .rpm::after{content:"";position:absolute;left:50%;top:100%;width:.3rem;height:1.05rem;margin-left:-.15rem;background:currentColor}
 .rptrack .rpm.own{color:var(--us)}.rptrack .rpm.foe{color:var(--th)}.rptrack .rpm.plant,.rptrack .rpm.defuse{color:var(--or)}.rptrack .rpm.down{height:.35rem;width:.35rem}
 .rptrack .rpknob{left:0;top:50%;width:2rem;height:2rem;margin:-1rem;background:var(--paper);border-radius:50%;box-shadow:0 0 0 .3rem rgba(20,17,13,.6)}.rptl.dr .rpknob{box-shadow:0 0 0 .4rem var(--or)}

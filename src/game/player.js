@@ -34,6 +34,38 @@ let stride = 0,
   lastTouchAim = 0;
 const DOWN_KEYS = ['jump', 'swap', 'melee', 'gadget', 'gadgetNext', 'drone', 'alt'];
 
+// The first 20 seconds. Attackers stay in a small circle at the staging point, defenders at the house. Both edges are soft: steps outward
+// get shorter and shorter, everything else stays free. `P.edge` 0..1 = how close to it he is (the marks on the ground light up).
+export const STAGE_R = 4.2;
+function leash(P, dt) {
+  let nx, nz, d;
+  if (P.safe) {
+    nx = P.pos.x - P.home.x;
+    nz = P.pos.z - P.home.z;
+    d = Math.hypot(nx, nz) - STAGE_R;
+  } else {
+    const F = G.world.layout.footprint;
+    if (!F || P.op?.team !== 'defend') return;
+    const m = 1.9;
+    nx = P.pos.x - clamp(P.pos.x, F.min[0], F.max[0]);
+    nz = P.pos.z - clamp(P.pos.z, F.min[1], F.max[1]);
+    d = Math.hypot(nx, nz);
+    if (d < 0.01) return void (P.edge = 0);
+    d -= m;
+  }
+  P.edge = clamp(1 + d / 1.8, 0, 1);
+  const l = Math.hypot(nx, nz) || 1,
+    out = (P.vel.x * nx + P.vel.z * nz) / l;
+  if (out <= 0 || d < -1.3) return;
+  const k = d >= 0 ? 1 : (d + 1.3) / 1.3,
+    cut = out * k * k + (d > 0.02 ? Math.min(d * 6, 2) : 0);
+  P.vel.x -= (nx / l) * cut;
+  P.vel.z -= (nz / l) * cut;
+  if (d > -0.25 && !(P.stageT > G.time)) {
+    P.stageT = G.time + 5;
+    G.hud.toast(P.safe ? 'Hold here until the start' : 'Stay with the house until they move', 'warn');
+  }
+}
 export const player = {
   pos: new V(0, 0, 8),
   eye: new V(0, 1.62, 8),
@@ -58,6 +90,7 @@ export const player = {
   slowMul: 1,
   plate: 0,
   safe: false,
+  edge: 0,
   home: null,
   stepOff: 0,
   bob: 0,
@@ -100,6 +133,7 @@ export const player = {
     this.slowMul = 1;
     this.plate = 0;
     this.home = this.pos.clone();
+    this.edge = this.stageT = 0;
     this.stepOff = 0;
     this.low = 0;
     vaulting = null;
@@ -230,24 +264,12 @@ export const player = {
       else if (P.vel.y <= 0) P.vel.y = -0.5;
       fallV = Math.min(fallV, P.vel.y);
       const y0 = P.pos.y;
+      if (G.match.phase === 'prep') leash(P, dt);
       const res = G.world.moveCapsule(P.pos, RADIUS, height, P.vel, dt, { step: dn ? 0.26 : 0.38 });
       {
         const dy = P.pos.y - y0;
         if (P.grounded && res.grounded && Math.abs(dy) > 0.012 && Math.abs(dy) < 0.45) P.stepOff = clamp(P.stepOff - dy, -0.45, 0.45);
         P.stepOff = damp(P.stepOff, 0, 13, dt);
-      }
-      if (P.safe && P.home) {
-        const dx = P.pos.x - P.home.x,
-          dz = P.pos.z - P.home.z,
-          d = Math.hypot(dx, dz);
-        if (d > 4) {
-          P.pos.x = P.home.x + (dx / d) * 4;
-          P.pos.z = P.home.z + (dz / d) * 4;
-          if (!(P.stageT > G.time)) {
-            P.stageT = G.time + 4;
-            G.hud.toast('Hold here until the breach', 'warn');
-          }
-        }
       }
       const was = P.grounded;
       P.grounded = !!res.grounded;

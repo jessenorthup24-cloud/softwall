@@ -23,7 +23,7 @@ const GA = [
     ['mine', 'impact'],
     ['wire', 'c4'],
   ];
-export const lo = { list: [], attack: 0, defend: 1, edit: 0, looks: { attack: null, defend: null } };
+export const lo = { list: [], attack: 0, defend: 1, edit: 0, looks: { attack: null, defend: null }, field: { attack: null, defend: null } }; // field: a kit put together during a round, for this match only
 const good = s => {
   try {
     return s && G.arsenal.families?.[s.family]
@@ -67,6 +67,7 @@ export function saveLoadouts() {
   store.set('loadouts', { list: lo.list, attack: lo.attack, defend: lo.defend });
 }
 export const cfgOf = side => {
+  if (lo.field[side]) return { ...lo.field[side], look: lo.looks[side] || undefined };
   const l = lo.list[lo[side]];
   return { primary: l.primary, secondary: l.secondary, gadgets: l[side].slice(), look: lo.looks[side] || undefined };
 };

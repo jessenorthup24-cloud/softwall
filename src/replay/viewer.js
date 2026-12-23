@@ -9,6 +9,26 @@ const V = THREE.Vector3,
   v = new V(),
   SPEEDS = [0.25, 0.5, 1, 2, 4],
   clock = t => `${(t / 60) | 0}:${String((t % 60) | 0).padStart(2, '0')}`;
+// what the player told his squad, as the caption says it
+const DID = {
+    follow: 'follow me',
+    stack: 'stack up',
+    breach: 'breach',
+    frag: 'frag',
+    smoke: 'smoke',
+    flash: 'flash',
+    hold: 'hold',
+    clear: 'clear the room',
+    move: 'move there',
+    cover: 'cover that',
+    regroup: 'regroup',
+    plant: 'plant',
+    disarm: 'disarm',
+    revive: 'pick him up',
+    fortify: 'fortify',
+    trap: 'set a trap',
+  },
+  ORDER = e => `Order, ${{ all: 'everyone', red: 'Red', blue: 'Blue' }[e.g] || e.who || 'one man'}: ${DID[e.id] || e.id}`;
 const click = n => G.audio.play?.(n || 'click');
 export class Viewer {
   constructor(root, rec, onExit) {
@@ -130,6 +150,8 @@ export class Viewer {
         if (e.t - last < span / 160) continue;
         last = e.t;
         el('i', 'rpboom', tr).style.left = at(e.t);
+      } else if (e.k === 'order') {
+        el('i', 'rpord', tr).style.left = at(e.t);
       } else if (e.k === 'kill' || e.k === 'down' || e.k === 'plant' || e.k === 'defuse') {
         const m = el('i', 'rpm ' + e.k, tr),
           who = R.ops[e.k === 'plant' || e.k === 'defuse' ? e.i : e.i];
@@ -454,7 +476,7 @@ export class Viewer {
     let e = null;
     for (const q of R.ev) {
       if (q.t > s.t) break;
-      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'end') if (s.t - q.t < 2.8) e = q;
+      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'order' || q.k === 'end') if (s.t - q.t < 2.8) e = q;
     }
     if (this.said !== e) {
       this.said = e;
@@ -470,6 +492,7 @@ export class Viewer {
       },
       tx = t => (el('span', '', this.say).textContent = t);
     if (e.k === 'end') return void tx(R.result?.winner === 'us' ? 'Round won' : 'Round lost');
+    if (e.k === 'order') return void tx(ORDER(e));
     if (e.k === 'plant') return void (nm(e.i), tx('planted the charge'));
     if (e.k === 'defuse') return void (nm(e.i), tx('defused the charge'));
     if (e.k === 'rev') return void (nm(e.by), tx('picked up'), nm(e.i));
