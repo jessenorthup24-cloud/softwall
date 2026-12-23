@@ -87,7 +87,8 @@ export const menu = {
     this.blocking = name !== 'roundend';
     root.parentNode.classList.toggle('menuing', this.blocking);
     if (G.match.phase === 'menu') G.vmVisible = false;
-    if (this.blocking) {
+    // the round end screen has a button on it, so a mouse player needs his cursor back
+    if (this.blocking || input.device === 'mouse') {
       input.releaseAll?.();
       if (document.pointerLockElement) document.exitPointerLock();
     }
@@ -162,6 +163,8 @@ export const menu = {
       this.show('title');
   },
 };
+// a mouse has to be fetched first, so the round end screen stays a little longer for it
+const stay = () => (input.device === 'mouse' ? 4800 : 2600);
 const nextSide = () => {
   const m = G.match,
     s = m.score || [0, 0];
@@ -176,13 +179,17 @@ export function buildMenu(r) {
     const show = () => {
       if (G.match.phase !== 'end') return;
       menu.show('roundend', { back: true, e });
-      roundT = performance.now() + 2600;
+      roundT = performance.now() + stay();
     };
     if (!G.replay?.finale?.(e, show)) show(); // the deciding kill plays first
   });
   G.on('matchEnd', e => {
     roundT = 0;
     menu.show('matchend', { back: true, e });
+  });
+  addEventListener('keydown', e => {
+    if (e.code !== 'KeyR' || e.repeat || e.ctrlKey || e.metaKey || G.replay?.active || (cur !== 'roundend' && cur !== 'redeploy')) return;
+    root.querySelector('.wr')?.click();
   });
   document.addEventListener('pointerdown', () => G.audio.unlock?.(), true);
   document.addEventListener('keydown', () => G.audio.unlock?.(), true);
@@ -453,7 +460,7 @@ S.redeploy = {
     $('span', 'sub', h).textContent = 'Round ' + (G.match.round + 1);
     this.c = $('span', 'cd', h);
     watchBtn(p, h);
-    this.t = performance.now() + 3400;
+    this.t = performance.now() + 9000 - stay();
     const apply = () => {
       const c = G.match.cfg;
       if (!c) return;
@@ -480,8 +487,10 @@ S.redeploy = {
 function watchBtn(p, at, c = 'sm') {
   const r = G.replay?.rounds?.at(-1);
   if (!r || r.round !== G.match.round) return;
-  const b = btn(at, 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
+  const b = btn(at, input.device === 'mouse' ? 'Watch replay (R)' : 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
   void p;
+  b.addEventListener('pointerenter', e => e.pointerType === 'mouse' && (held = performance.now()));
+  b.addEventListener('pointerleave', e => e.pointerType === 'mouse' && (held = 0));
   // a slow, held press counts too: browsers send no click after one. The next screen waits while the finger is down
   let at0 = null;
   b.addEventListener('pointerdown', e => {

@@ -53,7 +53,7 @@ const MARK = {
 };
 let marks = null;
 const ON = /landing|terrace/i,
-  STAIR = { main: 'main stairs', basement: 'basement stairs', cellar: 'cellar steps', terrace: 'terrace stairs' };
+  STAIR = { main: 'main stairs', basement: 'basement stairs', cellar: 'cellar steps', garden: 'garden steps', terrace: 'terrace stairs' };
 export function stairAt(p) {
   for (const s of G.world.layout.stairs || []) {
     const len = Math.hypot(s.to[0] - s.from[0], s.to[2] - s.from[2]),

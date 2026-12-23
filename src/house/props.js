@@ -1704,7 +1704,7 @@ const CLUTTER = new Set([
   'cuerack',
   'heights',
 ]);
-export function buildProps({ rooms, panels, roof }) {
+export function buildProps({ rooms, stairs, panels, roof }) {
   const props = [],
     lamps = [],
     n = {},
@@ -2052,9 +2052,9 @@ export function buildProps({ rooms, panels, roof }) {
   at('workshop', 'e', -3.3, 'shelving', 0, 2.2, 4, ['tin', 'box', 'toolsrow', 'binders'], 43, WL);
   at('workshop', 's', 1.2, 'lumber');
   on('workshop', 1.3, -2.85, 'canoe', 0);
-  on('workshop', 0.62, -5.55, 'vacuum', 1.0);
+  on('workshop', 2.7, -4.85, 'vacuum', 1.0);
   at('workshop', 'e', -5.7, 'toolchest');
-  at('workshop', 'n', 0.6, 'cage', 1.9, L('l_work3', 0.6, -1.0, -6.1, BULB, 0.6));
+  at('workshop', 'n', 1.75, 'cage', 1.9, L('l_work3', 1.75, -1.0, -6.1, BULB, 0.6));
   hang('workshop', -1.35, -5.4, 'strip', 'l_work', COOL, 0.85, 1.5);
   hang('workshop', 0.6, -2.6, 'bulb', 'l_work2', BULB, 0.5);
   on('workshop', -2.45, -1.0, 'crate', 0.3, 0, 0.7, true);
@@ -2062,7 +2062,7 @@ export function buildProps({ rooms, panels, roof }) {
   props.at(-1).yaw = 0;
   at('workshop', 'w', -2.4, 'bike', 0, '#mustard');
   props.at(-1).pos[0] += 0.18;
-  on('workshop', 0.55, -5.95, 'paint');
+  on('workshop', 1.85, -6.1, 'paint');
   at('workshop', 's', 2.4, 'ladder');
   at('workshop', 'w', -2.4, 'art', 1.4, 'poster_band', 0.024);
   // ── rec room
@@ -2134,6 +2134,12 @@ export function buildProps({ rooms, panels, roof }) {
     noDoor = [];
   const used = [];
   for (const p of props) for (const q of p.parts) if (p.type !== 'rug') used.push(boxOf(p, q));
+  // no leaf folded back into the outside steps
+  for (const s of stairs)
+    if (s.mat === 'concrete') {
+      const h = s.w / 2;
+      used.push([s.from[0] + 0.05, s.from[1], s.from[2] - h, s.to[0], s.to[1], s.from[2] + h]);
+    }
   const clash = b => used.some(u => u[0] < b[3] && u[3] > b[0] && u[1] < b[4] && u[4] > b[1] && u[2] < b[5] && u[5] > b[2]);
   for (const p of walls)
     for (const o of p.openings)

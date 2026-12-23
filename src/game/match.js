@@ -6,7 +6,7 @@ import { MODELS } from './boxkit.js';
 import { pickups } from './pickups.js';
 const V = THREE.Vector3,
   NAMES = { attack: ['Ridge', 'Mercer', 'Kova', 'Juno', 'Halden', 'Pike'], defend: ['Brick', 'Tully', 'Sable', 'Otto', 'Wren', 'Dutch'] };
-export const T = { prep: 20, action: 165, fuse: 40, plant: 5, defuse: 6, end: 6 };
+export const T = { prep: 20, action: 165, fuse: 40, plant: 5, defuse: 6, end: 9 };
 let endT = 0,
   device = null,
   beepT = 0,
