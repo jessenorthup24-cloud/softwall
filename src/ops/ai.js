@@ -527,7 +527,7 @@ function squadUpdate(S, P) {
     if (G.time > at) {
       set('assault');
       bark(al[0], 'go');
-      for (const o of al) o.brain.tradeT = G.time + 2.5;
+      if (S.threw) for (const o of al) o.brain.tradeT = G.time + 2.5; // in while they cannot see
     }
   }
 }
@@ -928,7 +928,7 @@ export class Brain {
               (1 + this.alert * 0.6) *
               mate *
               (G.time < this.startle ? 0.35 : 1) *
-              (this.arrived && (this.goal?.k === 'hold' || this.goal?.k === 'roam' || this.goal?.k === 'order') && o.vel.lengthSq() < 0.3 ? 1.4 : 1) *
+              (this.arrived && STILL.has(this.goal?.k) && o.vel.lengthSq() < 0.3 ? 1.4 : 1) *
               (s.part === 'chest' ? 1 : 0.75);
           }
         }
@@ -1125,7 +1125,7 @@ export class Brain {
       us = 1;
     for (const k of this.mem.values()) if (standing(k.op) && G.time - k.seenT < 1.5) them++;
     for (const m of live()) if (m !== o && m.team === o.team && standing(m) && m.brain?.target === n) us++;
-    return us < 2 || o.hp < 40 || them > us || o.ammo < 5; // alone it is an even trade at best: play for time until somebody comes
+    return us < 2 || o.hp < 65 || them >= us || o.ammo < 5; // alone it is an even trade at best: play for time until somebody comes
   }
   near(rad) {
     let n = 0;
@@ -1465,14 +1465,14 @@ export class Brain {
           this.scare = G.time + 1.6;
           this.rethink = 0;
         }
-        if (D < 2.2) s.mode = 'back';
+        if (D < 1.4) s.mode = 'back';
         else if (!onMe && rnd() < 0.3 + this.sk.calm * 0.6) s.mode = 'still'; // he has not seen me: a steady shot beats dancing
         else if (help && o.hp > 60 && D > 4 && D < 10 && rnd() < this.sk.coop * 0.2) s.mode = 'wide'; // two against one: open the angle
         else if (q > 0.55 && D > 4) {
           // down on one knee and steady: smaller to hit, better aim
           s.mode = 'still';
           s.crouch = q > 0.72;
-        } else s.mode = q < 0.1 ? 'still' : q < 0.5 ? 'side' : o.hp > n.hp ? 'push' : 'side';
+        } else s.mode = q < 0.1 ? 'still' : 'side';
         this.strafe = rnd() < 0.5 ? -1 : 1;
       }
       this.stop();
@@ -1589,7 +1589,7 @@ export class Brain {
       const n = g.data;
       s.w ||= new V();
       if (!s.end) {
-        s.end = G.time + 2 + this.sk.calm * 4 + rnd() * 2;
+        s.end = G.time + 2.5 + this.sk.calm * 7 + rnd() * 3;
         s.c = rnd() < 0.4;
         s.l = rnd() < 0.5 ? pick([-1, 1]) : 0;
         // not from the middle of the floor: a step or two to something
@@ -1608,7 +1608,7 @@ export class Brain {
       this.tryNade(n);
       this.trySupp(n);
       if (G.time > s.end || (this.supp > 0.7 && !this.target)) {
-        this.angleCD = G.time + R(6, 10);
+        this.angleCD = G.time + R(3, 6);
         this.rethink = 0;
       }
       return;
@@ -2161,7 +2161,7 @@ export class Brain {
   quietNear() {
     if (G.match.time < 45 || G.time - (this.shotAt || -9) < 3) return false;
     const c1 = known(this, 12);
-    return !!c1 && c1.pos.distanceTo(this.op.pos) < 11;
+    return !!c1 && c1.pos.distanceTo(this.op.pos) < 9 + this.sk.calm * 5;
   }
   // more than one of them right behind the door I hold: answer, or go
   stack(q, con) {
@@ -2929,6 +2929,7 @@ export class Brain {
   }
 }
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
+const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
 let gt = 0;
 export function aiTick(dt) {
