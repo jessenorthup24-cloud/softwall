@@ -465,7 +465,8 @@ function squadUpdate(S, P) {
         }
       }
       const fl = al.find(o => o !== ch && (o.gear?.flash > 0 || o.gear?.frag > 0));
-      if (fl && rnd() < 0.75) {
+      // a grenade ahead of us when there is somebody in there to throw it at, now and then on suspicion
+      if (fl && rnd() < (count(fl.brain, q.in, 7, 10) ? 0.9 : 0.25)) {
         S.nade = { op: fl, at: S.go - 0.1, target: q.in.clone().add(a.copy(q.in).sub(q.out).setY(0).setLength(1.6)) };
         if (!ch) S.go += 1.1;
       }
@@ -521,7 +522,7 @@ function squadUpdate(S, P) {
     if (!S.threw && !S.hot && G.time > at - 1.5 && S.stage) {
       S.threw = true;
       const n = al.find(o => (o.gear?.flash > 0 || o.gear?.frag > 0) && hyp(o.pos, S.stage.out) < 5);
-      if (n && rnd() < 0.4 + n.brain.sk.coop * 0.6)
+      if (n && rnd() < (count(n.brain, S.stage.in, 8, 15) ? 0.5 : 0.1) + n.brain.sk.coop * 0.5)
         use(n, n.gear.flash > 0 ? 'flash' : 'frag', { target: S.stage.in.clone().add(a.copy(S.stage.in).sub(S.stage.out).setY(0).setLength(1.8)) });
     }
     if (G.time > at) {
@@ -2238,7 +2239,7 @@ export class Brain {
     bark(o, 'suppress');
   }
   // nobody of ours along that line
-  clear(dir, L) {
+  clear(dir, L, wide = 0.9) {
     const o = this.op;
     for (const q of live())
       if (q.alive && q.team === o.team && q !== o) {
@@ -2246,7 +2247,7 @@ export class Brain {
           .setY(q.pos.y + 1)
           .sub(o.eye);
         const t = c.dot(dir);
-        if (t > 0 && t < L + 2 && c.addScaledVector(dir, -t).length() < 0.9) return false;
+        if (t > 0 && t < L + 2 && c.addScaledVector(dir, -t).length() < wide) return false;
       }
     return true;
   }
@@ -2917,7 +2918,7 @@ export class Brain {
     if (!want) return;
     d.set(-Math.sin(o.aimY) * Math.cos(o.aimP), Math.sin(o.aimP), -Math.cos(o.aimY) * Math.cos(o.aimP));
     const f = G.ops.raycast(o.eye, d, D + 1, o);
-    if (f && f.op.team === o.team) {
+    if ((f && f.op.team === o.team) || !this.clear(d, n ? D - 2.2 : D, 0.5)) {
       this.pause = G.time + 0.15;
       this.strafeT = 0;
       return;
