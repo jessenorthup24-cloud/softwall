@@ -117,6 +117,7 @@ let queueAlt = 0,
   lastShot = -9,
   prev = false,
   buf = 0,
+  holdT = 0,
   burstLeft = 0,
   heat = 0,
   bloom = 0,
@@ -1295,6 +1296,8 @@ function dry(g) {
   S.rx.v += 0.25;
 }
 // ------------------------------------------------------------------ per frame
+const HOLD_REPEAT = 0.18,
+  SEMI_GAP = 0.142;
 function step(me, dt) {
   const g = cur(),
     P = G.player,
@@ -1324,6 +1327,7 @@ function step(me, dt) {
   const fire = live && !!I.held?.fire,
     tap = live && (I.pressed('fire') || (fire && !prev));
   prev = fire;
+  holdT = fire ? holdT + dt : 0;
   const mode = g.st.modes[g.mode] || 'semi';
   if (tap) buf = g.st.rpm < 200 ? 0.3 : 0.14;
   if (fire || tap) idleT = 0;
@@ -1367,7 +1371,10 @@ function step(me, dt) {
       cycle(g, false);
     }
   }
-  const want = mode === 'auto' ? fire || (buf > 0 && tap) : mode === 'burst' ? burstLeft > 0 || buf > 0 : buf > 0;
+  // Keeping the trigger down repeats semis, bursts and hand-cycled guns. The short wait means one tap is always one shot, and the gun's
+  // own cooldown and cycle still set the pace, so holding is never faster than tapping. A rifle switched to semi repeats at a calmer rate.
+  const again = fire && holdT > HOLD_REPEAT && (mode !== 'semi' || g.st.modes.length < 2 || G.time - lastShot > SEMI_GAP),
+    want = mode === 'auto' ? fire || (buf > 0 && tap) : mode === 'burst' ? burstLeft > 0 || buf > 0 || again : buf > 0 || again;
   if (want && g.mag > 0 && canFire(g) && !needCycle) {
     if (mode === 'burst' && burstLeft <= 0) burstLeft = 3;
     let n = 0;
