@@ -413,8 +413,9 @@ function wallSpot(p, S) {
     }
   return p.center.clone();
 }
-// how much the attackers want the device down: base, extra when they are there, less per enemy known within `near` m in the last `fresh` s
-const PLANT = { want: 0.6, close: 0.24, hot: 0.16, near: 8, fresh: 4 };
+// how much the attackers want the device down: base, extra when they are there, less per enemy known in the last `fresh` s
+// who can see the place (`hot`) or is only near it (`warm`). `reach`: that close, a man need not wait for the others
+const PLANT = { want: 0.62, close: 0.36, hot: 0.17, warm: 0.05, near: 7, fresh: 4, reach: 7 };
 function squadUpdate(S, P) {
   // squad phase machine: everyone reads it, nobody waits forever
   const al = S.members.filter(o => standing(o) && !bound(o)); // men under somebody's command are his
@@ -1283,7 +1284,7 @@ export class Brain {
     if (ph === 'approach' || ph === 'breach') add('stack', 0.5, S, 'stack' + S.id);
     else if (ph === 'advance' || ph === 'stage') add('stage', 0.52, S, 'stage' + S.id);
     else add('clear', 0.5, S);
-    if (ph === 'assault' || M.time < 45) {
+    if (ph === 'assault' || M.time < 45 || (inSite(this.op.pos) && this.op.pos.y - M.site.plant[0][1] < 1)) {
       // the device wins rounds: the man nearest to a place for it goes as soon as nobody is known to be right there,
       // sooner when the clock runs, and the others stop hunting and watch the ways in for him
       const far = o => Math.min(...M.site.plant.map(q => Math.hypot(q[0] - o.pos.x, q[2] - o.pos.z) + Math.abs(q[1] - o.pos.y) * 3));
@@ -1305,9 +1306,12 @@ export class Brain {
       const D = who ? far(who) : 99,
         rush = clamp((60 - M.time) / 60, 0, 1) + (M.time < 30 ? 0.3 : 0);
       if (who === this.op) {
+        const at = c.set(...M.site.plant.reduce((p, q) => (Math.hypot(q[0] - who.pos.x, q[2] - who.pos.z) < Math.hypot(p[0] - who.pos.x, p[2] - who.pos.z) ? q : p)));
+        at.y += 0.7;
         let hot = 0;
-        for (const k of this.mem.values()) if (standing(k.op) && now - k.t < PLANT.fresh && far(k) < PLANT.near) hot++;
-        add('plant', clamp(PLANT.want + (D < 9 ? PLANT.close : 0) + (now - S.t) * 0.012 - hot * PLANT.hot + rush + (who.job === 'plant' ? 0.1 : 0), 0, 1.3), null);
+        for (const k of this.mem.values())
+          if (standing(k.op) && now - k.t < PLANT.fresh && k.pos.distanceTo(at) < 14) hot += G.world.los(a.copy(k.pos).setY(k.pos.y + 1.4), at) ? PLANT.hot : k.pos.distanceTo(at) < PLANT.near ? PLANT.warm : 0;
+        add('plant', clamp(PLANT.want + (D < PLANT.reach ? PLANT.close : 0) + (now - S.t) * 0.01 - hot + rush + (who.job === 'plant' ? 0.12 : 0), 0, 1.3), null);
       } else if (who && who.brain.goal?.k === 'plant' && D < 8 && who.pos.distanceTo(this.op.pos) < 16) add('post', 0.84); // watch his back
     }
   }
