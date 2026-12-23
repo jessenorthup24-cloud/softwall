@@ -132,6 +132,7 @@ export const gun = {
     const P = G.player;
     if (!cur() || P.safe || P.busy || acts.busy(P.op)) return;
     hold()?.stopReload();
+    readyT = Math.max(readyT, 1.2);
     acts.play(P.op, 'melee', 0.56, { ev: [[0.36, doMelee]] });
     cam3.kick(-0.012, 0.012);
     G.audio.play('swing', { own: true, vol: 0.7 });
