@@ -13,6 +13,7 @@ const DOOR = {
   door_patio: 'the patio door',
   door_mud_e: 'the mud room door',
   door_cellar: 'the cellar door',
+  door_garden: 'the workshop door',
   door_terrace: 'the terrace door',
 };
 export const nameOf = o => DOOR[o.id] || 'the ' + (roomName(o) || 'back') + (o.kind === 'window' ? ' window' : ' door');
@@ -210,7 +211,7 @@ const WAYS = {
       'Bathroom and kids room share a soft wall. A charge makes that a door.',
     ],
     cellar: [
-      'Two stairs down: the cellar door outside at the back, and the steps in the hall.',
+      'Three ways down: two sets of steps outside at the back, and the stairs in the hall.',
       'The dining room hatch drops into the workshop, the living room hatch into the rec room.',
       'The outside walls down there are concrete. The inside ones are not.',
       'The cellar door leads to the boiler room, and that opens to both rooms.',
@@ -233,7 +234,7 @@ const WAYS = {
       'They can come by the hall stairs or over the terrace. Hold the landing and you see both.',
     ],
     cellar: [
-      'Only two stairs down, the cellar door and the hall. The rest comes through the ceiling.',
+      'Three ways down: the cellar door, the workshop door and the hall stairs. The rest comes through the ceiling.',
       'Three hatches above you: kitchen, dining room, living room. Steel goes on hatches too.',
       'The boiler room is the back way in. It opens to both your rooms.',
       'Concrete outside, soft walls inside. Steel the ones by the boiler room.',
@@ -333,6 +334,8 @@ const SCORE = [
 const RB = f => f.mates.length > 2;
 const ADVICE = {
   attack: [
+    [() => G.plan?.open, 'Draw two ways in on the board, make both men wait at the door, then give one Go.'],
+    [() => G.plan?.open, 'Give the man with the charge a line straight through the wall. He opens it on the way.'],
     [RB, 'Stack Red on one door and Blue on another. Tell them to wait, then give the Go.'],
     [f => f.smoke.length, f => `${f.smoke[0]} has smoke. Have him put it on a window before you cross the open.`],
     [
@@ -355,6 +358,7 @@ const ADVICE = {
     'Point at a door, open the orders, stack up. Then open the door.',
   ],
   defend: [
+    [() => G.plan?.open, 'Mark on the board who takes which wall. They start on it the moment you leave the board.'],
     [f => f.steel > 0, f => `You carry ${num(f.steel)} sheets of steel. Put them on soft walls, not next to a door you leave open.`],
     [RB, 'Have Blue hold the way in and keep Red in the room with you.'],
     [f => f.site === 'upper', 'Order two men to hold the landing. That is where it will be decided.'],

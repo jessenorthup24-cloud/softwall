@@ -1,7 +1,7 @@
 // Moving with the player: a file on his own footsteps indoors, a loose wedge outdoors, and when he stops everyone takes a corner to watch.
 import { G, clamp, wrapAngle } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
-import { V, hyp, outside, snap, sees } from './geo.js';
+import { V, hyp, outside, snap, sees, exposure } from './geo.js';
 const a = new V(),
   b = new V(),
   trail = [], // where he has walked, newest last
@@ -120,6 +120,7 @@ function settle(men) {
           c += 2.5;
         }
         if (w && !sees(b, a.copy(w.p).setY(w.p.y - 1.35), 1.45, 1.3)) c += 1.2;
+        if (c < bs) c += exposure(b) * 3;
         if (c < bs) {
           bs = c;
           best = b.clone();

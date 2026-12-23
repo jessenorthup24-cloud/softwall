@@ -194,6 +194,8 @@ const STYLES = [
   { id: 'forward', roles: ['anchor', 'forward', 'far', 'forward', 'cross'], w: 0.8 },
 ];
 let lastStyle = '';
+// down in the cellar a man at the foot of every stair is no contest: the spare men go up into the house and delay there
+const LOOSE = { stairs: 'roam', forward: 'roam' };
 export function defence(P, bots, site) {
   const S = new Set(site.rooms),
     into = gates.filter(g => g.rooms.filter(r => S.has(r)).length === 1 && !(g.kind === 'window' && g.floor > 1) && g.kind !== 'stairs'),
@@ -226,7 +228,8 @@ export function defence(P, bots, site) {
     second = null;
   const order = bots.slice().sort((x, y) => x.brain.aggr - y.brain.aggr);
   order.forEach((o, i) => {
-    const role = st.roles[i % st.roles.length];
+    let role = st.roles[i % st.roles.length];
+    if (site.level < 0) role = LOOSE[role] || role;
     let p = null;
     const opt = { taken, team: 'defend' };
     if (role === 'anchor' && g1) first = p = pickPost(g1, [roomOf(g1)], opt);

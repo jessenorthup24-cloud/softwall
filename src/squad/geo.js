@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { G } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
+import { survey } from '../ops/posts.js';
 export const V = THREE.Vector3;
 const a = new V(),
   b = new V(),
@@ -107,6 +108,7 @@ export function portalOf(ctx, from) {
     P.r = new V(P.f.z, 0, -P.f.x);
     return P;
   }
+  if (ctx.stair) return stairWay(ctx.stair, ctx.up);
   const w = ctx.wall || ctx.opening?.panel;
   if (!w || w.kind !== 'wall') return null;
   const o = ctx.opening || null,
@@ -165,12 +167,45 @@ export function portalOf(ctx, from) {
     rb: nav.room(Bp),
   };
 }
+// up or down a flight of stairs: we line up at the near end, the room begins at the far end
+const flights = new Map();
+function stairWay(s, up) {
+  const k = s.id + up,
+    was = flights.get(k);
+  if (was && was.v === nav.version) return was.P;
+  const from = new V(...(up ? s.from : s.to)),
+    to = new V(...(up ? s.to : s.from)),
+    n = new V(from.x - to.x, 0, from.z - to.z).normalize(),
+    A = snap(a.copy(from).addScaledVector(n, 0.7), 2),
+    Bp = snap(a.copy(to).addScaledVector(n, -0.7), 2),
+    P =
+      A && Bp
+        ? {
+            kind: 'stairs',
+            o: null,
+            wall: null,
+            stair: s,
+            foot: from,
+            c: to,
+            n,
+            r: new V(n.z, 0, -n.x),
+            w: s.w,
+            a: A,
+            b: Bp,
+            ra: nav.room(A),
+            rb: nav.room(Bp),
+          }
+        : null;
+  flights.set(k, { v: nav.version, P });
+  return P;
+}
 export const boarded = P => !!P.o && G.world.isBarricaded(P.o.id);
 export const steel = P => !!P.wall && !!G.world.isReinforced(P.wall.id);
 // can a man go through right now?
 export function open(P) {
   if (P.kind === 'hatch') return G.world.floorAt(P.c.x, P.c.z, P.c.y + 0.5) < P.c.y - 1;
   if (P.o) return !boarded(P);
+  if (P.stair) return true;
   return P.hole || nav.straight(P.a, P.b);
 }
 /* Places against the wall beside a way in, best first: [left list, right list], left and right as seen facing it.
@@ -184,6 +219,20 @@ export function stackSpots(P, clear, max = 3) {
       if (q && hyp(q, P.c) > clear && nav.room(q)?.id === P.ra?.id && L0.every(z => hyp(z, q) > 0.8)) L0.push(q);
     }
     out[1] = L0;
+    return out;
+  }
+  if (P.stair) {
+    // near the end of the stairs and out of sight of whoever looks down (or up) them
+    const L0 = [];
+    for (let ring = 0; ring < 4; ring++)
+      for (let i = 0; i < 12; i++) {
+        const R = 0.7 + ring * 0.7,
+          q = snap(a.set(P.a.x + Math.cos(i * 0.5236) * R, P.a.y, P.a.z + Math.sin(i * 0.5236) * R), 0.5);
+        if (!q || outside(nav.room(q)) !== outside(P.ra) || !nav.straight(P.a, q) || nav.doorNear(q, 0.8)) continue;
+        L0.push({ q, s: R * 0.35 + exposure(q) * 2 + (sees(P.b, q, 1.5, 1.2) ? 2 : 0) + (sees(P.c, q, 1.5, 1.2) ? 1.5 : 0) });
+      }
+    L0.sort((x, y) => x.s - y.s);
+    for (const z of L0) if (out[1].length < max + 1 && out[1].every(q => hyp(q, z.q) > 0.8)) out[1].push(z.q);
     return out;
   }
   for (const s of [0, 1]) {
@@ -261,3 +310,45 @@ export function lane(eye, q, far = 0.72) {
   return !h || h.dist > D * far;
 }
 export const sees = (p, q, hp = 1.5, hq = 1) => G.world.los(b.set(p.x, p.y + hp, p.z), c.set(q.x, q.y + hq, q.z));
+
+// ---------------------------------------------------------------- how much of the house can shoot at a man standing there
+// Most men are hit from another room, down a long line through a doorway. 0 = out of all those lines, 1 = on a shooting range.
+const seenFrom = new Map(),
+  cleared = new Map();
+let expoV = -1;
+export const clearedRoom = r => r && cleared.set(r.name + r.level, G.time);
+export function resetExposure() {
+  seenFrom.clear();
+  cleared.clear();
+}
+const ea = new V(),
+  eb = new V();
+export function exposure(p) {
+  if (G.match.phase !== 'action' || !survey.spots.size) return 0;
+  if (expoV !== nav.version || seenFrom.size > 4000) {
+    expoV = nav.version;
+    seenFrom.clear();
+  }
+  const i = nav.cell(p, 1),
+    r0 = nav.room(p);
+  let L = seenFrom.get(i);
+  if (!L) {
+    seenFrom.set(i, (L = []));
+    ea.copy(p).y += 1.45;
+    for (const [id, S] of survey.spots) {
+      const r = nav.roomById(id);
+      if (!r || id === r0?.id || (r0 && r.name === r0.name && r.level === r0.level) || Math.abs(r.level - (r0?.level ?? 0)) > 1) continue;
+      let n = 0;
+      const st = Math.max(1, Math.ceil(S.length / 9));
+      for (let k = 0; k < S.length; k += st) {
+        const q = S[k].pos;
+        if (hyp(q, p) > 12 || Math.abs(q.y - p.y) > 3.6) continue;
+        if (G.world.los(ea, eb.copy(q).setY(q.y + 1.45))) n++;
+      }
+      if (n) L.push([r.name + r.level, n]);
+    }
+  }
+  let s = 0;
+  for (const [k, n] of L) s += n * (G.time - (cleared.get(k) ?? -99) < 40 ? 0.3 : 1);
+  return Math.min(1, s / 9);
+}

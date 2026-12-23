@@ -1,8 +1,13 @@
 import { G, clamp, damp } from '../core/ctx.js';
 import * as S from './synth.js';
 import { settings } from '../ui/settings.js';
+import { pack } from './pack.js';
+import { places, reach, refill } from './place.js';
+import { KINDS, baseKind, quiet } from './kinds.js';
 /* Playback: a pool of voices (lowpass -> gain -> pan) into world / own / ui / music / ambience buses, then ducking, a deafness filter and a limiter.
-   Sounds are synthesised in idle slices after load, or on the spot the first time one is needed early. */
+   Every voice also sends to the room it is made in and the one we stand in (place.js).
+   Guns, hands, boots, impacts and blasts are files (pack.js, tools/sound). Menus, music, voices and wind are synthesised here in idle slices;
+   the same synth stands in for a file that did not arrive. */
 let ctx = null,
   bus = {},
   master,
@@ -12,10 +17,7 @@ let ctx = null,
   room,
   deaf,
   comp,
-  sendIn,
-  sendOut,
-  revIn,
-  revOut,
+  wet,
   voices = [],
   ready = false,
   unlocked = false;
@@ -26,8 +28,10 @@ const bank = new Map(),
 let inside = 0,
   insideT = 0,
   insideNow = false,
-  ownTail = null,
-  occBudget = 6,
+  slow = 1,
+  dw = false,
+  low = false,
+  lastOwn = -9,
   heartT = 0,
   debrisT = 0,
   boomT = -1,
@@ -35,7 +39,6 @@ let inside = 0,
   music = null,
   musicName = '',
   musicGain = 0,
-  shotN = 0,
   dogT = 24,
   tickS = -1,
   lx = 0,
@@ -80,8 +83,11 @@ const VAR = {
 };
 // name -> [real sound, volume, rate]. Everything the other systems may ask for lands on something sensible.
 const ALIAS = {
+  casing: ['casing_hard', 1],
+  casingSoft: ['casing_soft', 1],
+  shellDrop: ['shell_hard', 1],
+  hitarmour: ['plateHit', 1],
   grenadeBounce: ['bounce', 0.8],
-  tile: ['brick', 0.9],
   concrete: ['brick', 1],
   stone: ['brick', 1],
   grass: ['dirt', 0.8],
@@ -97,7 +103,6 @@ const ALIAS = {
   board: ['boards', 1],
   metalSlam: ['reinforce', 1],
   plant: ['stick', 1],
-  pin: ['throw', 0.6],
   jump: ['cloth', 1],
   vault: ['cloth', 1.3],
   melee: ['sledge', 0.9],
@@ -106,14 +111,56 @@ const ALIAS = {
   dryfire: ['dry', 1],
   drill: ['reinforce', 1],
   defuse: ['click', 1],
-  eject: ['open', 0.8, 1.2],
-  shell: ['shellDrop', 1],
-  meleeWall: ['sledge', 0.85, 1.12],
-  swap: ['cloth', 1.2],
+  shell: ['shell_hard', 1],
+  swap: ['draw', 0.9],
   medkit: ['heal', 1],
 };
 // base loudness per sound
 const VOL = {
+  select: 0.3,
+  slap: 0.5,
+  pmagOut: 0.45,
+  pmagIn: 0.5,
+  slideBack: 0.45,
+  slideFwd: 0.55,
+  pumpBack: 0.65,
+  pumpFwd: 0.7,
+  leverDown: 0.55,
+  leverUp: 0.6,
+  cylOpen: 0.45,
+  cylClose: 0.5,
+  eject: 0.4,
+  open: 0.5,
+  closeup: 0.6,
+  draw: 0.35,
+  magOut: 0.45,
+  magIn: 0.55,
+  bolt: 0.6,
+  shellIn: 0.5,
+  pump: 0.7,
+  dry: 0.4,
+  gunDrop: 0.6,
+  casing_wood: 0.2,
+  casing_hard: 0.22,
+  tink_hard: 0.2,
+  tink_wood: 0.18,
+  tink_soft: 0.08,
+  tink_hull: 0.2,
+  magtap: 0.4,
+  casing_soft: 0.12,
+  shell_hard: 0.22,
+  shell_soft: 0.12,
+  gear: 0.16,
+  thud: 0.7,
+  helmet: 0.7,
+  tile: 0.5,
+  crack: 1,
+  pin: 0.4,
+  throw: 0.35,
+  meleeWall: 0.8,
+  wire: 0.4,
+  bounce: 0.45,
+  stick: 0.45,
   heal: 0.6,
   plate: 0.6,
   plateHit: 0.8,
@@ -132,10 +179,8 @@ const VOL = {
   kill: 0.8,
   click: 0.35,
   back: 0.35,
-  equip: 0.5,
+  equip: 0.35,
   tick: 0.3,
-  casing: 0.3,
-  casingSoft: 0.25,
   magdrop: 0.5,
   rack: 0.7,
   rackfwd: 0.75,
@@ -143,7 +188,6 @@ const VOL = {
   boltdown: 0.75,
   belt: 0.7,
   meleeHit: 0.9,
-  shellDrop: 0.2,
   drywall: 0.5,
   wood: 0.5,
   brick: 0.5,
@@ -161,12 +205,12 @@ const VOL = {
   step_soft: 0.5,
   step_grass: 0.5,
   step_metal: 0.55,
-  whizz: 0.75,
+  whizz: 0.6,
   debris: 0.6,
   bark: 0.42,
   squelch: 0.3,
-  cloth: 0.4,
-  ads: 0.5,
+  cloth: 0.2,
+  ads: 0.22,
   beep: 0.7,
   ring: 0.5,
   heart: 0.8,
@@ -186,6 +230,10 @@ const VOL = {
   start: 0.6,
 };
 const REF = {
+    crack: 6,
+    gunDrop: 4,
+    bodyfall: 4,
+    debris: 5,
     steelBuckle: 6,
     chargeBeep: 5,
     step_above: 4.5,
@@ -200,6 +248,33 @@ const REF = {
     glass: 4,
     hammer: 4,
   },
+  // how much of the room a sound gets. Shots and blasts all of it, a click next to the ear hardly any
+  WET = {
+    explosion: 1,
+    bigExplosion: 1,
+    breach: 1,
+    flashbang: 1,
+    crack: 0.5,
+    whizz: 0.15,
+    ring: 0,
+    heart: 0,
+    cloth: 0.08,
+    ads: 0.05,
+    gear: 0.1,
+    casing_hard: 0.45,
+    casing_wood: 0.3,
+    glass: 0.5,
+    reinforce: 0.6,
+    sledge: 0.6,
+  },
+  // everything that is not a gun, against a shot. The distance between them is what makes a shot loud
+  LEVEL = [
+    [/xplosion|breach|flashbang|crack|ring/, 1],
+    [/^(debris|glass|sledge|reinforce|steelBuckle|launch|flesh|plateHit|helmet|meleeHit|ricochet|gunDrop|bodyfall)$/, 0.7],
+    [/^(drywall|wood|brick|tile|metal|glassTick|dirt|plastic|electronics)$/, 0.6],
+    [/^step/, 0.5],
+  ],
+  AIR = 343, // m/s: far shots and blasts are heard late
   SPAN = t => performance.now() - t;
 
 function toBuf(b) {
@@ -239,16 +314,6 @@ function get(k, now = true) {
   bank.set(k, b);
   return b;
 }
-const urgent = (...ks) => {
-  for (const k of ks.reverse())
-    if (!bank.has(k)) {
-      const i = queue.indexOf(k);
-      if (i >= 0) queue.splice(i, 1);
-      pend.add(k);
-      queue.unshift(k);
-    }
-  if (!running) idle();
-};
 let running = false;
 const want = (...ks) => {
   for (const k of ks)
@@ -325,11 +390,11 @@ function build() {
     };
   master = g(settings.volume);
   comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -13;
-  comp.knee.value = 9;
-  comp.ratio.value = 7;
-  comp.attack.value = 0.0025;
-  comp.release.value = 0.13;
+  comp.threshold.value = -15; // lets the edge of a shot through, then leans on what follows, the way an ear does
+  comp.knee.value = 10;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.006;
+  comp.release.value = 0.16;
   const lim = ctx.createDynamicsCompressor();
   lim.threshold.value = -2.5;
   lim.knee.value = 0;
@@ -358,6 +423,7 @@ function build() {
   bus.ui = g(1);
   mus = g(0);
   amb = g(0);
+  amb._v = 0;
   ambF = lp(18000);
   room = g(0);
   bus.world.connect(deaf);
@@ -368,30 +434,14 @@ function build() {
   ambF.connect(amb);
   amb.connect(deaf);
   room.connect(deaf);
-  sendIn = g(0);
-  sendOut = g(0);
-  const conv = b => {
-    const c = ctx.createConvolver();
-    c.normalize = true;
-    c.buffer = b;
-    return c;
-  };
-  const low = G.q?.tier === 'low';
-  revIn = conv(toBuf(S.ir(low ? 0.32 : 0.55, 0.5, ctx.sampleRate)));
-  sendIn.connect(revIn);
-  revIn.connect(deaf);
-  bus.world.connect(sendIn);
-  bus.boom.connect(sendIn);
-  if (!low) {
-    revOut = conv(toBuf(S.ir(1.1, 0.22, ctx.sampleRate)));
-    sendOut.connect(revOut);
-    revOut.connect(deaf);
-    bus.world.connect(sendOut);
-  }
+  low = G.q?.tier === 'low';
+  wet = g(1);
+  wet.connect(deaf);
+  places.init(ctx, wet, low);
   const n = low ? 24 : G.q?.tier === 'high' ? 44 : 32;
   for (let i = 0; i < n; i++) {
     const f = lp(20000),
-      v = { f, g: g(0), p: ctx.createStereoPanner ? ctx.createStereoPanner() : null, src: null, end: 0, pr: 0, h: null };
+      v = { f, g: g(0), a: g(0), b: g(0), p: ctx.createStereoPanner ? ctx.createStereoPanner() : null, src: null, end: 0, pr: 0, h: null };
     f.connect(v.g);
     if (v.p) {
       v.g.connect(v.p);
@@ -435,27 +485,28 @@ function voice(pr) {
   }
   return null;
 }
-const occ = (x, y, z) => {
-  if (!G.world.openness || occBudget <= 0) return 1;
-  occBudget--;
-  P1.set(x, y, z);
-  return clamp(G.world.openness(G.camera.position, P1) ?? 1, 0, 1);
-};
 let P1 = null;
 function start(b, o) {
-  // o: {pos, vol, rate, own, bus, pr, ref, loop, delay}
+  // b: a buffer or a slice of one {buf, at, dur}. o: {pos, vol, rate, own, bus, pr, ref, loop, delay, wet, air}
   if (!ready || !b || ctx.state !== 'running') return null;
   const v = voice(o.pr ?? 1);
   if (!v) return null;
-  const t = ctx.currentTime + (o.delay || 0),
-    s = ctx.createBufferSource();
-  s.buffer = b;
+  let t = ctx.currentTime + (o.delay || 0);
+  const s = ctx.createBufferSource(),
+    to = o.bus || bus.world,
+    ui = to === bus.ui;
+  v.rt = o.rate || 1;
+  v.ui = ui;
+  s.buffer = b.buf || b;
   s.loop = !!o.loop;
-  s.playbackRate.value = o.rate || 1;
+  s.playbackRate.value = v.rt * (ui ? 1 : slow);
   let vol = o.vol ?? 1,
     cut = o.cut || 20000,
     pan = 0,
-    hr = false;
+    hr = false,
+    q = 1,
+    far = 1, // the room carries further than the straight way
+    from = places.here;
   if (o.pos) {
     const dx = o.pos.x - lx,
       dy = o.pos.y - ly,
@@ -463,9 +514,12 @@ function start(b, o) {
       d = Math.hypot(dx, dy, dz) || 0.01,
       ref = o.ref || 3.2;
     vol *= ref / (ref + Math.max(0, d - 1) * 0.75);
+    far = (ref + Math.max(0, d - 1) * 0.75) / (ref + Math.max(0, d - 1) * 0.3);
     cut = Math.min(cut, 21000 / (1 + d * 0.045));
+    if (o.air) t += d / AIR;
+    from = places.of(o.pos);
     if (d > 1.2) {
-      const q = occ(o.pos.x, o.pos.y, o.pos.z);
+      q = reach(o.pos.x, o.pos.y, o.pos.z, ctx.currentTime);
       vol *= 0.42 + 0.58 * q;
       cut = Math.min(cut, 520 + 19500 * q * q);
     }
@@ -482,8 +536,25 @@ function start(b, o) {
     }
     if (vol < 0.004) return null;
   }
-  const to = o.bus || bus.world;
   v.g.disconnect();
+  if (o.wet) {
+    // the place it is in answers, and what comes through to us fills ours; through a closed wall the wall itself hums
+    const same = from === places.here,
+      A = places.input(from),
+      B = same || o.wet < 0.5 ? null : places.input(q < 0.3 ? 'wall' : places.here);
+    if (A) {
+      v.a.disconnect();
+      v.a.connect(A);
+      v.a.gain.value = o.wet * far * (same ? 1 : 0.3 + 0.35 * q);
+      v.g.connect(v.a);
+    }
+    if (B) {
+      v.b.disconnect();
+      v.b.connect(B);
+      v.b.gain.value = o.wet * far * 0.6;
+      v.g.connect(v.b);
+    }
+  }
   if (hr && to === bus.world) v.g.connect(v.h);
   else if (v.p) {
     v.g.connect(v.p);
@@ -499,11 +570,12 @@ function start(b, o) {
   v.g.gain.setValueAtTime(vol, ctx.currentTime);
   if (v.p) v.p.pan.value = pan;
   s.connect(v.f);
-  s.start(t);
+  if (b.buf) s.start(t, b.at, b.dur);
+  else s.start(t);
   v.src = s;
   v.pr = o.pr ?? 1;
   v.loop = !!o.loop;
-  v.end = o.loop ? Infinity : t + b.duration / (o.rate || 1);
+  v.end = o.loop ? Infinity : t + (b.dur || b.duration) / s.playbackRate.value;
   v.vol = vol;
   v.id = (v.id || 0) + 1;
   s.onended = () => {
@@ -518,8 +590,48 @@ function start(b, o) {
   };
   return v;
 }
+// what the synth has instead, should the files be missing
+const OLD = {
+  casing_hard: 'casing',
+  casing_wood: 'casing',
+  casing_soft: 'casingSoft',
+  tink_hard: 'casingSoft',
+  tink_wood: 'casingSoft',
+  tink_soft: 'casingSoft',
+  tink_hull: 'casingSoft',
+  magtap: 'magdrop',
+  shell_hard: 'shellDrop',
+  shell_soft: 'casingSoft',
+  crack: 'whizz',
+  tile: 'brick',
+  pin: 'throw',
+  meleeWall: 'sledge',
+  eject: 'open',
+  slap: 'magIn',
+  pmagIn: 'magIn',
+  pmagOut: 'magOut',
+  slideBack: 'rack',
+  slideFwd: 'rackfwd',
+  pumpBack: 'rack',
+  pumpFwd: 'rackfwd',
+  leverDown: 'rack',
+  leverUp: 'rackfwd',
+  cylOpen: 'open',
+  cylClose: 'coverclose',
+  closeup: 'coverclose',
+  thud: 'bodyfall',
+  gear: 'cloth',
+  select: 'click',
+  helmet: 'plateHit',
+  gunDrop: 'magdrop',
+};
 const rnd = (a, b) => a + Math.random() * (b - a);
+const known = n => pack.has(n) || S.isSound(OLD[n] || n);
 function pick(n) {
+  const f = pack.take(n);
+  if (f) return f;
+  n = OLD[n] || n;
+  if (!S.isSound(n)) return null;
   const k = VAR[n] || 1;
   let i = 0;
   if (k > 1) {
@@ -531,8 +643,8 @@ function pick(n) {
 }
 const rate = new Map();
 function limited(n, ms) {
-  const t = performance.now(),
-    p = rate.get(n) || -1e9;
+  const t = ctx ? ctx.currentTime * 1000 : 0,
+    p = rate.get(n) ?? -1e9;
   if (t - p < ms) return true;
   rate.set(n, t);
   return false;
@@ -545,12 +657,36 @@ function duck(node, to, back, at = 0.004) {
   g.setTargetAtTime(node._v ?? 1, t + 0.05, back);
 }
 
+// the synth's shot, for the first seconds and for a missing file
+function oldShot(stats, pos, own, op, sm) {
+  const cls = S.gunClass({ ...stats, suppressed: sm }, stats.cls || G.arsenal.families?.[op?.spec?.family]?.cls),
+    g = S.GUNS[cls];
+  start(get(`${own ? 'g' : 'f'}|${cls}|${(Math.random() * 2) | 0}`), {
+    pos: own ? null : pos,
+    vol: g.vol,
+    rate: rnd(0.97, 1.03),
+    bus: own ? bus.own : bus.world,
+    pr: own ? 9 : 5,
+    ref: sm ? 3 : 10,
+    wet: 1,
+  });
+}
+const landing = (n, s) =>
+  /fabric|carpet|grass|dirt/.test(s || '')
+    ? n.replace('hard', 'soft')
+    : n === 'casing_hard' && /wood|boards|osb|deck/.test(s || '')
+      ? 'casing_wood'
+      : n;
 export const audio = {
   get ctx() {
     return ctx;
   },
   bank,
-  names: S.NAMES,
+  get names() {
+    return [...new Set([...S.NAMES, ...pack.names()])];
+  },
+  pack,
+  places,
   unlock() {
     if (!ready && !build()) return;
     if (ctx.state !== 'running') {
@@ -582,7 +718,8 @@ export const audio = {
       vol = al[1];
       rt = al[2] || 1;
     }
-    if (!S.isSound(n)) {
+    if (n === 'casing_hard' || n === 'shell_hard') n = landing(n, G.player.surface);
+    if (!known(n)) {
       if (!last.has('?' + n)) {
         last.set('?' + n, 1);
         console.warn('[audio] unknown sound ' + name);
@@ -591,15 +728,18 @@ export const audio = {
     }
     const boom = n === 'explosion' || n === 'bigExplosion' || n === 'breach';
     if (boom) {
-      boomT = performance.now();
+      boomT = ctx.currentTime;
       blast(o.pos, n === 'bigExplosion' ? 1.6 : 1);
     }
     if (n === 'flashbang') duckAll(0.35, 0.5);
     const ui = !o.pos && !o.own && /^(click|back|equip|tick|squelch|bark|win|lose|start|countdown|ping|static|hit|hitarm|head|kill)$/.test(n);
     return start(pick(n), {
       pos: o.own && !boom ? null : o.pos,
-      vol: vol * (VOL[n] ?? 0.6) * (o.vol ?? 1),
+      vol:
+        vol * (VOL[n] ?? 0.6) * (ui || !pack.has(n) ? 1 : (LEVEL.find(q => q[0].test(n))?.[1] ?? 0.42)) * (o.vol ?? 1) * (ui ? 1 : rnd(0.88, 1.08)),
       rate: rt * (o.rate || 1) * (ui ? 1 : rnd(0.96, 1.04)),
+      wet: ui || (low && (WET[n] ?? 0.3) < 0.5) ? 0 : (WET[n] ?? 0.3),
+      air: boom || n === 'flashbang' || n === 'crack',
       up: o.up,
       bus: ui ? bus.ui : boom || n === 'flashbang' ? bus.boom : o.own ? bus.own : bus.world,
       pr: boom ? 9 : ui ? 5 : o.own ? 4 : 2,
@@ -607,20 +747,22 @@ export const audio = {
       delay: o.delay,
     });
   },
-  gunshot({ stats = {}, pos, own, op } = {}) {
+  gunshot({ stats = {}, pos, own, op, gun } = {}) {
     if (!ready || ctx.state !== 'running') return;
-    const cls = S.gunClass(stats, stats.cls || G.arsenal.families?.[op?.spec?.family]?.cls),
-      g = S.GUNS[cls],
-      d = own || !pos ? 0 : Math.hypot(pos.x - lx, pos.y - ly, pos.z - lz),
-      sm = stats.suppressed;
+    const base = baseKind((own ? G.gun?.spec?.family : op?.spec?.family) || gun?.id, stats),
+      sm = stats.suppressed ?? gun?.supp,
+      kind = sm ? quiet(base) : base,
+      K = KINDS[kind],
+      t = ctx.currentTime,
+      take = pack.take(kind);
+    if (own ? limited('own', 14) : limited('g' + (op?.id ?? kind), 28)) return;
+    if (!take) return oldShot(stats, pos, own, op, sm);
+    const snub = gun?.id === 'snub' ? 1.12 : 1;
     if (own) {
-      if (limited('own', 14)) return;
-      shotN = (shotN + 1 + ((Math.random() * 2) | 0)) % 3;
-      start(get(`g|${cls}|${shotN}`), { vol: g.vol * 0.95, rate: rnd(0.975, 1.025), bus: bus.own, pr: 9 }); // one rolling tail per gun: the newest shot takes over so full-auto stays tight
-      const T = get(`t|${g.tail}|${insideNow ? 0 : 1}`);
-      if (ownTail && ownTail.v.id === ownTail.id) ownTail.v.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.035);
-      const v = start(T, { vol: (sm ? 0.3 : 0.62) * (insideNow ? 0.9 : 0.7), rate: rnd(0.95, 1.05), bus: bus.own, pr: 6 });
-      ownTail = v ? { v, id: v.id } : null;
+      // held down: each round adds its answer to the ones still in the room, so each one asks for a little less
+      const run = t - lastOwn < 0.13;
+      lastOwn = t;
+      start(take, { vol: K.vol * rnd(0.93, 1), rate: rnd(0.978, 1.022) * snub, bus: bus.own, pr: 9, wet: run ? 0.72 : 1 });
       if (!sm) {
         duck(bus.world, 0.5, 0.14);
         duck(amb, (amb._v || 0) * 0.3, 0.5);
@@ -628,10 +770,7 @@ export const audio = {
       }
       return;
     }
-    if (limited('g' + (op?.id ?? cls), 28)) return;
-    start(get(`f|${cls}|${(Math.random() * 2) | 0}`), { pos, vol: g.vol * (sm ? 0.7 : 1.05), rate: rnd(0.95, 1.04), pr: 5, ref: sm ? 3 : 10 });
-    if (!sm && (G.q?.tier !== 'low' || d > 8))
-      start(get(`t|${g.tail}|${insideNow ? 0 : 1}`), { pos, vol: 0.34 + Math.min(0.3, d * 0.012), rate: rnd(0.92, 1.02), pr: 1, ref: 14 });
+    start(take, { pos, vol: K.vol * rnd(0.98, 1.12), rate: rnd(0.965, 1.03) * snub, pr: 5, ref: sm ? 3 : 10, wet: 1, air: true });
   },
   loop(name, o = {}) {
     if (!ready) return { stop() {}, setVol() {}, setPos() {}, setRate() {} };
@@ -705,31 +844,36 @@ export const audio = {
     const rl = Math.hypot(rx, rz) || 1;
     rx /= rl;
     rz /= rl;
-    occBudget = 6;
+    refill(8);
     P1 ||= c.position.clone();
     for (const h of loops) h.tick();
     if (ctx.state !== 'running') return;
+    // slow motion drags everything down with it, not quite as far as the picture
+    const sl = Math.max(0.4, Math.pow((G.timeScale ?? 1) * (G.slow ?? 1), 0.7));
+    if (Math.abs(sl - slow) > 0.015) {
+      slow = sl;
+      for (const v of voices) if (v.src && !v.ui && !v.loop) v.src.playbackRate.setTargetAtTime(v.rt * slow, ctx.currentTime, 0.05);
+    }
     const t = ctx.currentTime,
       P = G.player,
       ph = G.match.phase;
-    if (boomPend && performance.now() - boomPend.t > 60) {
+    if (boomPend && t - boomPend.t > 0.06) {
       const b = boomPend;
       boomPend = null;
-      if (Math.abs(b.t - boomT) > 400) audio.play(b.power > 2 ? 'bigExplosion' : 'explosion', { pos: b.pos });
+      if (Math.abs(b.t - boomT) > 0.4) audio.play(b.power > 2 ? 'bigExplosion' : 'explosion', { pos: b.pos });
     }
     insideT -= dt;
     if (insideT <= 0) {
       insideT = 0.3;
       insideNow = !!G.world.roomAt?.(c.position) && ph !== 'menu';
+      places.here = places.of(c.position);
       const q = insideNow ? 1 : 0;
       if (q !== inside) {
         inside = q;
-        sendIn.gain.setTargetAtTime(q ? 0.32 : 0.03, t, 0.2);
-        sendOut.gain.setTargetAtTime(q ? 0.04 : 0.2, t, 0.2);
-        amb._v = q ? 0.34 : 0.62;
+        amb._v = q ? 0.05 : 0.12;
         amb.gain.setTargetAtTime(amb._v, t, 0.4);
         ambF.frequency.setTargetAtTime(q ? 620 : 16000, t, 0.3);
-        room.gain.setTargetAtTime(q ? 0.16 : 0, t, 0.4);
+        room.gain.setTargetAtTime(q ? 0.05 : 0, t, 0.4);
       }
     }
     dogT -= dt;
@@ -817,6 +961,128 @@ function blast(pos, k) {
     }
   }
 }
+const feet = new Map();
+// what Deadweight's soldiers and guns report (forwarded as dw:*): real contacts instead of guesses
+function bodies(brass) {
+  let real = false; // cases fall and bounce for themselves
+  const mine = e => !!e.op?.isPlayer,
+    at = p => (p ? (p.x === undefined ? { x: p[0], y: p[1], z: p[2] } : p) : null),
+    kind = e => KINDS[baseKind(e.gun?.family && e.op?.spec ? e.op.spec.family : e.gun?.id, {})],
+    pistol = e => /slide/.test(e.gun?.act || '');
+  const live = n => (e, f) => ((dw = true), n(e, f));
+  const shots = new Map(),
+    now = () => ctx?.currentTime ?? 0;
+  G.on('shot', e => e.op && shots.set(e.op, now()));
+  // the game's own shot event says the same thing; whichever comes first is heard
+  G.on(
+    'dw:shot',
+    live(e => {
+      const t = shots.get(e.op) ?? -9;
+      if (now() - t < 0.03) return;
+      shots.set(e.op, now());
+      audio.gunshot({ stats: e.op?.stats || {}, pos: at(e.muzzle), own: mine(e), op: e.op, gun: e.gun });
+    }),
+  );
+  const MECH = {
+    magout: e => (pistol(e) ? 'pmagOut' : 'magOut'),
+    magin: e => (pistol(e) ? 'pmagIn' : 'magIn'),
+    slap: () => 'slap',
+    rack: e => (pistol(e) ? 'slideBack' : 'rack'),
+    bolt: e => (pistol(e) ? 'slideFwd' : 'rackfwd'),
+    latch: e =>
+      e.gun?.act === 'revolver'
+        ? e.gun._cyl
+          ? ((e.gun._cyl = 0), 'cylClose')
+          : ((e.gun._cyl = 1), 'cylOpen')
+        : e.gun?.act === 'break'
+          ? 'open'
+          : 'cover',
+    cover: e => (e.gun?.act === 'break' ? 'closeup' : 'coverclose'),
+    belt: () => 'belt',
+    shell: () => 'shellIn',
+    shells: () => 'shellIn',
+    eject: e => (e.gun?.act === 'break' ? null : 'eject'),
+    pump1: () => 'pumpBack',
+    pump2: () => 'pumpFwd',
+    lever1: () => 'leverDown',
+    lever2: () => 'leverUp',
+    bolt1: () => 'boltup',
+    bolt2: () => 'boltdown',
+    draw: () => 'draw',
+    holster: () => 'cloth',
+  };
+  G.on(
+    'dw:mech',
+    live(e => {
+      const n = MECH[e.kind]?.(e);
+      if (n) audio.play(n, { own: mine(e), pos: at(e.point) || e.op?.pos, vol: mine(e) ? 1 : 0.8 });
+    }),
+  );
+  G.on(
+    'dw:empty',
+    live(e => (mine(e) ? limited('dry', 90) : 0) || audio.play('dry', { own: mine(e), pos: at(e.point) })),
+  );
+  G.on(
+    'dw:casing',
+    live(e => {
+      const p = at(e.p);
+      if (real || !p || (!mine(e) && Math.hypot(p.x - lx, p.y - ly, p.z - lz) > 9)) return;
+      brass(kind(e), e.op?.surface || (mine(e) ? G.player.surface : ''), mine(e) ? null : p, 0.42, mine(e) ? 1 : 1.4);
+    }),
+  );
+  G.on(
+    'dw:foot',
+    live(e => {
+      if (!e.op) return;
+      feet.set(e.op, now());
+      const own = mine(e),
+        up = !own && e.op.pos.y - G.player.pos.y > 1.7,
+        foe = e.op.team !== G.match.side,
+        k = clamp(0.25 + (e.speed || 0) * 0.17, 0.2, 1.1);
+      if (limited('ft' + e.op.id, 120)) return;
+      audio.play(up ? 'step_above' : stepOf(e.op.surface || (own && G.player.surface) || 'wood'), {
+        pos: e.op.pos,
+        own,
+        up,
+        vol: k * (own ? 0.5 : foe ? 1.7 : 0.75),
+      });
+      if (Math.random() < 0.2 + (e.speed || 0) * 0.09) audio.play('gear', { pos: e.op.pos, own, vol: k * (own ? 0.7 : 0.8), delay: 0.03 });
+      if (up && Math.random() < 0.2) audio.play('creak', { pos: e.op.pos, up, vol: k });
+    }),
+  );
+  G.on(
+    'dw:tink',
+    live(e => {
+      real = true;
+      const p = at(e.p);
+      if (!p || limited('tk', 22)) return;
+      const s = G.world.surfaceAt?.(p) || (P1 && Math.hypot(p.x - lx, p.z - lz) < 5 ? G.player.surface : '') || 'wood',
+        n = e.big ? 'tink_hull' : /fabric|carpet|grass|dirt/.test(s) ? 'tink_soft' : /wood|boards|osb|deck/.test(s) ? 'tink_wood' : 'tink_hard';
+      audio.play(n, { pos: p, vol: 1 / Math.max(1, e.k || 1) });
+    }),
+  );
+  G.on(
+    'dw:thud',
+    live(e => {
+      if (e.mag) return void audio.play('magtap', { pos: at(e.point), vol: clamp((e.speed || 1) * 0.3, 0.2, 1) });
+      if (e.speed < 1.2 || limited('th' + (e.op?.id ?? 0), 90)) return;
+      const heavy = e.speed > 3.2 && !limited('bf' + (e.op?.id ?? 0), 700);
+      audio.play(heavy ? 'bodyfall' : 'thud', { pos: e.op?.pos || at(e.point), vol: clamp(e.speed * 0.2, 0.2, 1.1) });
+    }),
+  );
+  G.on(
+    'dw:drop',
+    live(e => audio.play('gunDrop', { pos: at(e.handle?.pos) || e.op?.pos, delay: 0.38 })),
+  );
+  G.on(
+    'dw:pickup',
+    live(e => audio.play('draw', { pos: e.op?.pos, own: mine(e) })),
+  );
+  G.on(
+    'dw:state',
+    live(e => (e.to === 'crawl' || e.to === 'getup') && audio.play('gear', { pos: e.op?.pos, own: mine(e), vol: 1.6 })),
+  );
+}
 const stepOf = s =>
   /wood|boards|osb/.test(s)
     ? 'step_wood'
@@ -844,8 +1110,6 @@ export async function initAudio() {
     's|back|0',
     's|mTitle|0',
     's|windOut|0',
-    ...gunKeys('rifle'),
-    ...gunKeys('pistol'),
     's|hit|0',
     's|hit|1',
     's|head|0',
@@ -855,9 +1119,18 @@ export async function initAudio() {
     's|mPrep|0',
     's|start|0',
   );
-  for (const c of ['smg', 'shotgun', 'rifle762', 'sniper', 'supp', 'dmr', 'lmg', 'revolver', 'suppbig', 'fifty']) want(...gunKeys(c));
-  for (const n of ['explosion', 'breach', 'flashbang', 'reinforce']) want(`s|${n}|0`);
-  for (const n of S.NAMES) for (let i = 0; i < (VAR[n] || 1); i++) want(`s|${n}|${i}`);
+  const rest = () => {
+    for (const n of S.NAMES) if (!pack.has(n)) for (let i = 0; i < (VAR[n] || 1); i++) want(`s|${n}|${i}`);
+    idle();
+  };
+  pack
+    .load(ctx, (n, s, g) => places.add(n, s, g))
+    .then(rest, e => {
+      console.warn('[audio] files missing, using the synth: ' + e.message);
+      for (const c of ['rifle', 'pistol', 'smg', 'shotgun', 'rifle762', 'sniper', 'supp', 'dmr', 'lmg', 'revolver', 'suppbig', 'fifty'])
+        want(...gunKeys(c));
+      rest();
+    });
   idle();
   const amb0 = () => {
     const w = bank.get('s|windOut|0'),
@@ -873,8 +1146,8 @@ export async function initAudio() {
       s.connect(d);
       s.start();
     }
-    amb._v = 0.62;
-    amb.gain.setTargetAtTime(0.62, ctx.currentTime, 1);
+    amb._v = 0.12;
+    amb.gain.setTargetAtTime(0.12, ctx.currentTime, 1);
     inside = -1;
   };
   amb0();
@@ -887,8 +1160,6 @@ export async function initAudio() {
   for (const t of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(t, () => audio.unlock(), { capture: true, passive: true });
   G.on('settings', () => audio.setVolumes());
   G.on('equip', e => {
-    const c = e?.spec && S.gunClass(G.arsenal.stats?.(e.spec) || {}, G.arsenal.families?.[e.spec.family]?.cls);
-    if (c) urgent(...gunKeys(c));
     audio.play('equip', { own: true, vol: 0.8 });
   });
   // ---- game events
@@ -896,23 +1167,26 @@ export async function initAudio() {
     audio.gunshot(e);
     if (!e.own) return;
     if (!G.gun.stub) return;
-    const st = e.stats || {},
-      fam = G.arsenal.families?.[G.gun.spec?.family]?.action,
-      cls = S.gunClass(st, st.cls);
-    if (st.casing !== false && cls !== 'revolver' && fam !== 'break') {
-      const soft = /fabric|grass|dirt/.test(G.player.surface || '');
-      start(pick(cls === 'shotgun' ? 'shellDrop' : soft ? 'casingSoft' : 'casing'), {
-        vol: VOL.casing * (cls === 'shotgun' ? 1.3 : 1),
-        rate: cls === 'fifty' ? 0.6 : rnd(0.94, 1.08),
-        bus: bus.own,
-        pr: 0,
-        delay: rnd(0.42, 0.56) + (fam === 'pump' || fam === 'boltgun' || fam === 'lever' ? 0.3 : 0),
-      });
-    }
-    if (fam === 'pump' || fam === 'lever')
-      start(pick('pump'), { vol: 0.5, rate: fam === 'lever' ? 1.18 : 1, bus: bus.own, pr: 5, delay: fam === 'lever' ? 0.13 : 0.2 });
-    else if (fam === 'boltgun') start(pick('bolt'), { vol: 0.55, rate: 0.9, bus: bus.own, pr: 5, delay: 0.34 });
+    const k = KINDS[baseKind(G.gun.spec?.family, e.stats)];
+    if (!dw && k.brass !== undefined && k.act !== 'revolver')
+      brass(k, G.player.surface, null, k.act === 'lever' || k.act === 'boltgun' ? 0.75 : 0.45);
+    else if (!dw && k.act === 'pump') brass(k, G.player.surface, null, 0.8);
+    if (dw) return;
+    const cyc = { pump: ['pump', 0.2], lever: ['leverDown', 0.14, 'leverUp', 0.34], boltgun: ['boltup', 0.34, 'boltdown', 0.8] }[k.act];
+    if (cyc) for (let i = 0; i < cyc.length; i += 2) audio.play(cyc[i], { own: true, delay: cyc[i + 1] });
   });
+  const brass = (k, surface, pos, delay, vol = 1) => {
+    const n = landing(k.shell ? 'shell_hard' : 'casing_hard', surface);
+    start(pick(n), {
+      pos,
+      vol: VOL[n] * 0.6 * vol,
+      rate: (k.brass || 1) * rnd(0.94, 1.07),
+      bus: pos ? bus.world : bus.own,
+      pr: 0,
+      delay: delay + rnd(0, 0.1),
+      wet: low ? 0 : 0.35,
+    });
+  };
   G.on('opHit', e => {
     if (e.own) {
       if (e.op?.team === G.match.side || settings.hitSound === false) return;
@@ -924,9 +1198,8 @@ export async function initAudio() {
     if (e.point && !limited('flesh', 40)) {
       const v = e.own ? 0.7 : 1,
         plate = e.zone === 'torso' && e.op?.armor < 0.9;
-      audio.play('flesh', { pos: e.point, vol: plate ? v * 0.6 : v });
-      if (plate) audio.play('metal', { pos: e.point, vol: v * 0.4, rate: 1.35 }); // plate rings over the thud
-      else if (e.zone === 'head' || e.killed) audio.play('flesh', { pos: e.point, vol: v * 0.7, rate: 0.72, delay: 0.05 });
+      audio.play(plate ? 'plateHit' : e.zone === 'head' && e.op?.armor < 1 ? 'helmet' : 'flesh', { pos: e.point, vol: v });
+      if (!plate && (e.zone === 'head' || e.killed)) audio.play('flesh', { pos: e.point, vol: v * 0.7, rate: 0.72, delay: 0.05 });
     }
   });
   G.on('opKilled', e => {
@@ -934,18 +1207,46 @@ export async function initAudio() {
       audio.play('kill');
       if (e.zone === 'head') audio.play('head', { vol: 1.1 });
     }
-    if (e.op?.pos) audio.play('bodyfall', { pos: e.op.pos, own: e.op.isPlayer, delay: 0.28 });
+    if (e.op?.pos && !(dw && e.op.human)) audio.play('bodyfall', { pos: e.op.pos, own: e.op.isPlayer, delay: 0.28 });
   });
   G.on('playerHurt', e => {
     audio.play('hurt', { own: true, vol: clamp(0.55 + (e.amount || 10) / 70, 0.6, 1.3) });
   });
-  G.on('nearMiss', e => {
-    if (!limited('wz', 55)) audio.play('whizz', { pos: e.pos, vol: clamp(1.3 - e.dist * 0.7, 0.3, 1) });
+  // a round going past: the whip of a fast one comes before the report of the gun, a slow one only hisses
+  G.on('bulletPath', e => {
+    if (!ready || e.own || !e.to || limited('bp', 24)) return;
+    P1 ||= G.camera.position.clone();
+    const P2 = P1.copy(e.to).sub(e.from),
+      L = P2.length();
+    if (L < 2) return;
+    P2.divideScalar(L);
+    const ax = lx - e.from.x,
+      ay = ly - e.from.y,
+      az = lz - e.from.z,
+      k = ax * P2.x + ay * P2.y + az * P2.z;
+    if (k < 1.5 || k > L + 1.5) return;
+    const p = P1.clone().multiplyScalar(Math.min(k, L)).add(e.from),
+      d = Math.hypot(p.x - lx, p.y - ly, p.z - lz),
+      st = e.shooter?.stats || {},
+      K = KINDS[baseKind(e.shooter?.spec?.family, st)],
+      fast = K.v > 420;
+    if (fast && d < 9)
+      start(pick('crack'), { pos: p, vol: 0.95 / (1 + d * 0.45), rate: rnd(0.9, 1.12), pr: 4, ref: 9, wet: 0.5, delay: k / K.v + d / AIR });
+    if (d < (fast ? 1.1 : 2.4))
+      start(pick('whizz'), {
+        pos: p,
+        vol: 0.55 / (1 + d * 0.6),
+        rate: rnd(0.9, 1.15) * (fast ? 1.25 : 1),
+        pr: 3,
+        ref: 4,
+        wet: 0.12,
+        delay: Math.max(0, k / K.v - 0.09),
+      });
   });
   G.on('impact', e => {
     const s = e.surface || 'drywall';
     if (limited('im' + s, 26) || limited('imp', 9)) return;
-    const n = s === 'glass' ? 'glassTick' : S.isSound(s) && !/^step/.test(s) ? s : ALIAS[s] ? s : 'drywall';
+    const n = s === 'glass' ? 'glassTick' : known(s) && !/^step/.test(s) ? s : ALIAS[s] ? s : 'drywall';
     audio.play(n, { pos: e.point, vol: clamp(0.55 + (e.energy ?? 1) * 0.45, 0.4, 1.1) });
     if ((s === 'metal' || s === 'brick' || s === 'concrete') && Math.random() < (s === 'metal' ? 0.5 : 0.16))
       audio.play('ricochet', { pos: e.point });
@@ -957,7 +1258,7 @@ export async function initAudio() {
         ? 'electronics'
         : /glass|window|mirror|vase|bottle/i.test((e.type || '') + (e.surface || ''))
           ? 'glass'
-          : S.isSound(e.surface || '')
+          : known(e.surface || '')
             ? e.surface
             : ALIAS[e.surface]
               ? e.surface
@@ -973,12 +1274,13 @@ export async function initAudio() {
     audio.play('debris', { pos: p, delay: 0.1 });
   });
   G.on('explosion', e => {
-    if (e.pos) boomPend = { t: performance.now(), pos: e.pos.clone ? e.pos.clone() : e.pos, power: e.power || 1 };
+    if (e.pos && ctx) boomPend = { t: ctx.currentTime, pos: e.pos.clone ? e.pos.clone() : e.pos, power: e.power || 1 };
   });
   G.on('flashed', e => {
     start(get('s|ring|0'), { vol: 0.3 + 0.5 * (e?.amount ?? 1), bus: bus.own, pr: 7 });
   });
   G.on('footstep', e => {
+    if (!e.land && feet.get(e.op) > ctx?.currentTime - 1) return; // his real feet are heard already
     if (!e.own && limited('ft' + (e.op?.id ?? 0), 90)) return;
     const up = !e.own && e.pos && e.pos.y - G.player.pos.y > 1.7,
       n = e.land && e.own ? 'land' : up ? 'step_above' : stepOf(e.surface || 'wood'),
@@ -988,12 +1290,14 @@ export async function initAudio() {
     if (e.own && ++steps % 3 === 0) audio.play('cloth', { own: true, vol: 0.35 * (e.loud ?? 0.5) });
   });
   G.on('reload', e => {
+    if (dw) return; // the hands report every part themselves
     const n = { out: 'magOut', in: 'magIn', bolt: 'bolt', shell: 'shellIn' }[
       e.stage === 'in' && (e.cls === 'shotgun' || e.family === 'lever' || e.family === 'revolver') ? 'shell' : e.stage
     ];
     if (n) audio.play(n, { own: e.own, pos: e.pos, vol: e.own ? 0.9 : 0.7 });
   });
-  G.on('dryfire', () => audio.play('dry', { own: true }));
+  G.on('dryfire', () => limited('dry', 90) || audio.play('dry', { own: true }));
+  bodies(brass);
   G.on('ads', () => audio.play('ads', { own: true }));
   G.on('vault', e => {
     audio.play('cloth', { own: e.own, pos: e.pos, vol: 1.4 });
