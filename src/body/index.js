@@ -120,6 +120,10 @@ export const humans = {
     op.human = c;
     if (!headless) {
       makeView(c);
+      const u = c.view.object.material.userData.u,
+        at = op.team === 'attack';
+      u.uCamo.value.setRGB(...(at ? [0.5, 0.6, 0.8] : [1.05, 0.97, 0.82]));
+      u.uTeam.value.setRGB(...(at ? [0.1, 0.24, 0.42] : [0.4, 0.2, 0.06]));
       op.body = c.view.object;
       op.body.layers.enable(LAYER_CAST_DYN);
       op.body.visible = false;

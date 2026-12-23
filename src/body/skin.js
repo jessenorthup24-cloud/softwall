@@ -13,6 +13,7 @@ export function litSkin(map, tex) {
     tOrm: { value: tex.orm },
     tNorm: { value: tex.normal },
     uTeam: { value: new THREE.Color(0, 0, 0) },
+    uCamo: { value: new THREE.Color(1, 1, 1) },
     uDress: { value: new THREE.Vector4(1, 1, 1, 0) },
   };
   const det = !!tex.detail,
@@ -26,7 +27,7 @@ export function litSkin(map, tex) {
     vertHead: 'attribute float aMat; varying vec3 vBind; varying float vMat;',
     vertBody: 'vBind = position; vMat = aMat;',
     fragHead: `${FRAG}
-      uniform sampler2D tOrm, tNorm; uniform vec3 uTeam; uniform vec4 uDress;
+      uniform sampler2D tOrm, tNorm; uniform vec3 uTeam, uCamo; uniform vec4 uDress;
       vec3 bump(vec3 n, vec3 q0, vec3 q1, vec2 s0, vec2 s1, vec3 mp){
         vec3 a=cross(q1,n), b=cross(n,q0), T=a*s0.x+b*s1.x, B=a*s0.y+b*s1.y; float d=max(dot(T,T),dot(B,B)), k=d==0.?0.:inversesqrt(d);
         return normalize(T*k*mp.x+B*k*mp.y+n*mp.z); }`,
@@ -46,7 +47,7 @@ export function litSkin(map, tex) {
       #endif
       gloss = clamp(1. - rough, 0., 1.); gloss = gloss*gloss*1.1 + met*.12;
       alb.rgb *= 1.12; // jackets are darker than plaster: a touch of lift keeps the folds readable in shade
-      { vec3 vv = normalize(cameraPosition - vW); float rim = 1. - max(dot(n, vv), 0.); rim *= rim*rim; alb.rgb += uTeam*rim; }
+      { vec3 vv = normalize(cameraPosition - vW); float rim = 1. - max(dot(n, vv), 0.); rim *= rim*rim; alb.rgb = alb.rgb*(vMat < .5 || vMat > 1.5 ? uCamo : vec3(1.)) + uTeam*rim*.4; emis += rim*.35; }
       if (vMat > 5.5 && vMat < 6.5) { vec3 rr = reflect(-normalize(cameraPosition - vW), n); emis += .0; alb.rgb += (vec3(.10,.13,.17)*smoothstep(-.02,.75,rr.y) + vec3(.16,.14,.11)*exp(-pow(rr.y*5.,2.))*.5)*(1.-min(1.,gBlood.x)); gloss = .9; }`,
   });
   m.userData.u = u;
