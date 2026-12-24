@@ -17,13 +17,13 @@ register(
 const { layout } = await import(new URL('src/house/layout.js', ROOT)),
   { pools, CHIEF } = await import(new URL('src/brief/report.js', ROOT));
 void CHIEF;
-const sets = { common: [], mate: [], foe: [], host: [], you: [], chief: [] };
+const sets = { common: [], fight: [], mate: [], foe: [], host: [], you: [], chief: [] };
 const have = {};
 const put = (set, key, spoken, heat = 1) => {
   const k = set + '|' + key.toLowerCase();
   if (have[k]) return;
   have[k] = 1;
-  sets[set].push([key, spoken || key, heat]);
+  sets[set].push([key, spoken || key + (heat > 1 ? '!' : ''), heat]);
 };
 const each = (set, heat, L) => L.forEach(q => (Array.isArray(q) ? put(set, q[0], q[1], heat) : put(set, q, heat > 1 ? q.replace(/!?$/, '!') : q + '.', heat)));
 
@@ -37,6 +37,8 @@ const rooms = [...new Set(layout.rooms.map(r => r.name))],
 for (const n of PLACE) {
   put('common', `${on(n) ? 'on' : 'in'} the ${n}`, `Contact, {${on(n) ? 'on' : 'in'} the ${n}}!`);
   put('common', n, `Breaching, {${n}}!`);
+  // what is called out most in a fight comes in one breath, not in parts. In calm the game takes the parts
+  for (const h of ['One', 'Two', 'Man down']) put('fight', `${h} ${on(n) ? 'on' : 'in'} the ${n}`, 0, 2);
 }
 for (const m of 'by the fireplace|behind the sofa|by the piano|behind the island|by the fridge|at the table|by the sideboard|by the pool table|by the arcade machines|at the bar|by the jukebox|at the workbench|by the saw|by the lumber|by the canoe|by the boiler|by the tank|behind the car|by the freezer|by the tool chest|by the washers|by the bunk beds|by the tent|by the bed|by the wardrobe|by the dresser|by the tub|by the sink|behind the clothes rail|by the desk|by the filing cabinet|by the clock|by the wine rack|by the barrel|by the grill|behind the van|by the shed|by the playhouse'.split(
   '|',

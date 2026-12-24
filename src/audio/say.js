@@ -1,10 +1,12 @@
 // Spoken lines. assets/voice holds one file per voice, many small recordings one behind the other (tools/voice). A line is put together from
 // as few of them as possible: "Two" + "in the kitchen" + "by the fridge". What has no recording is not said at all.
+import { quicken } from './pace.js';
 const BASE = new URL('../../assets/voice/', import.meta.url),
   TH = 0.02, // as in tools/voice/build.py
   PAUSE = { ',': 0.085, ':': 0.1, '.': 0.24, '!': 0.16, '?': 0.24 },
+  TIGHT = 0.35, // what is left of a pause when he is in a hurry
   KEEP = 48; // finished lines kept for the next time
-let index = null, // voice -> { file, clips: Map(words -> [offset, bytes, lead s, length s]), longest, data }
+let index = null, // voice -> { file, clips: Map(words -> [offset, bytes, lead s, length s, only for a fight]), longest, data }
   loading = null;
 const plans = new Map(),
   made = new Map(),
@@ -29,7 +31,7 @@ function unpack(I) {
         const [n, lead, dur] = q.at[i++],
           L = words(k);
         if (n) {
-          clips.set(L.map(x => x.w).join(' '), [at, n, lead / 1000, dur / 1000]);
+          clips.set(L.map(x => x.w).join(' '), [at, n, lead / 1000, dur / 1000, s === 'fight']);
           longest = Math.max(longest, L.length);
         }
         at += n;
@@ -39,8 +41,8 @@ function unpack(I) {
   return out;
 }
 /** the parts a line is made of, or null. Fewest parts win */
-function plan(v, text) {
-  const key = v + '|' + text;
+function plan(v, text, hurry) {
+  const key = v + '|' + text + (hurry ? '|!' : '');
   if (plans.has(key)) return plans.get(key);
   const V = index?.get(v);
   if (!V) return null;
@@ -54,13 +56,12 @@ function plan(v, text) {
           .map(x => x.w)
           .join(' '),
       );
-      if (c) best[e] = { n: best[s].n + 1, from: s, c };
+      if (c && (hurry || !c[4])) best[e] = { n: best[s].n + 1, from: s, c };
     }
   let P = null;
   if (L.length && best[L.length]) {
-    P = { parts: [], dur: 0 };
+    P = { parts: [] };
     for (let e = L.length; e; e = best[e].from) P.parts.unshift({ c: best[e].c, gap: e < L.length ? (PAUSE[L[e - 1].p.at(-1)] ?? 0) : 0 });
-    P.dur = P.parts.reduce((s, q) => s + q.c[3] + q.gap, 0);
   }
   if (plans.size > 600) plans.clear();
   plans.set(key, P);
@@ -72,14 +73,16 @@ const decode = (ctx, raw) =>
     const q = ctx.decodeAudioData(raw, ok, no); // old Safari has only the callbacks
     q?.then?.(ok, no);
   });
-async function make(ctx, v, P) {
+/** seconds of a line. pace: 1.2 is a fifth faster, at the same pitch */
+const lasts = (P, pace) => P.parts.reduce((s, q) => s + q.c[3] / pace + q.gap * (pace > 1 ? TIGHT : 1), 0);
+async function make(ctx, v, P, pace) {
   const V = index.get(v),
     raw = await file(V),
     B = await Promise.all(P.parts.map(q => decode(ctx, raw.slice(q.c[0], q.c[0] + q.c[1]))));
   // nothing in here lies above 8 kHz: every second sample is enough
   const sr = ctx.sampleRate,
     k = sr >= 32000 ? 2 : 1,
-    out = ctx.createBuffer(1, Math.max(1, Math.ceil((P.dur * sr) / k)), sr / k),
+    out = ctx.createBuffer(1, Math.max(1, Math.ceil((lasts(P, pace) * sr) / k)), sr / k),
     o = out.getChannelData(0);
   let at = 0;
   P.parts.forEach((q, j) => {
@@ -90,8 +93,11 @@ async function make(ctx, v, P) {
     let i = 0;
     while (i < x.length && Math.abs(x[i]) <= TH) i++;
     const s = i >= x.length ? 0 : i - Math.round(q.c[2] * sr);
-    for (let i = 0; i < n && a + i < o.length; i++) o[a + i] += x[s + i * k] || 0;
-    at += q.c[3] + q.gap;
+    let y = new Float32Array(n);
+    for (let i = 0; i < n; i++) y[i] = x[s + i * k] || 0;
+    if (pace > 1) y = quicken(y, sr / k, pace);
+    for (let i = 0; i < y.length && a + i < o.length; i++) o[a + i] += y[i];
+    at += q.c[3] / pace + q.gap * (pace > 1 ? TIGHT : 1);
   });
   return out;
 }
@@ -110,11 +116,14 @@ export const say = {
     for (const v of L) if (index.has(v)) await file(index.get(v));
   },
   /** seconds this line takes, 0 if nobody recorded it */
-  length: (v, text) => plan(v, text)?.dur || 0,
+  length(v, text, pace = 1) {
+    const P = plan(v, text, pace > 1);
+    return P ? lasts(P, pace) : 0;
+  },
   /** the finished line, or a promise of it, or null */
-  line(ctx, v, text) {
-    const P = plan(v, text),
-      key = v + '|' + text;
+  line(ctx, v, text, pace = 1) {
+    const P = plan(v, text, pace > 1),
+      key = v + '|' + text + '|' + pace;
     if (!P) return null;
     const b = made.get(key);
     if (b) {
@@ -123,7 +132,7 @@ export const say = {
       return b;
     }
     if (busy.has(key)) return busy.get(key);
-    const p = make(ctx, v, P)
+    const p = make(ctx, v, P, pace)
       .then(b => {
         made.set(key, b);
         while (made.size > KEEP) made.delete(made.keys().next().value);

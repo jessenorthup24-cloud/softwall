@@ -22,13 +22,13 @@ JOBS = int(os.environ.get('JOBS', '4'))
 
 # Nobody here is a real person: every voice is mixed from the model's own. mix, sets, how it sounds, kbit/s, speed
 CAST = {
-    'mate1': ({'am_michael': 1}, ['common', 'mate'], 'radio', 24, 1.0),
-    'mate2': ({'am_fenrir': 1}, ['common', 'mate'], 'radio', 24, 0.93),
-    'mate3': ({'am_puck': 1}, ['common', 'mate'], 'radio', 24, 0.9),
-    'mate4': ({'am_onyx': 0.6, 'am_michael': 0.4}, ['common', 'mate'], 'radio', 24, 1.0),
-    'foe1': ({'bm_fable': 0.7, 'bm_lewis': 0.3}, ['common', 'foe'], 'room', 24, 1.04),
-    'foe2': ({'bm_daniel': 0.7, 'bm_fable': 0.3}, ['common', 'foe'], 'room', 24, 1.0),
-    'foe3': ({'bm_lewis': 0.75, 'bm_daniel': 0.25}, ['common', 'foe'], 'room', 24, 1.04),
+    'mate1': ({'am_michael': 1}, ['common', 'fight', 'mate'], 'radio', 24, 1.0),
+    'mate2': ({'am_fenrir': 1}, ['common', 'fight', 'mate'], 'radio', 24, 0.93),
+    'mate3': ({'am_puck': 1}, ['common', 'fight', 'mate'], 'radio', 24, 0.9),
+    'mate4': ({'am_onyx': 0.6, 'am_michael': 0.4}, ['common', 'fight', 'mate'], 'radio', 24, 1.0),
+    'foe1': ({'bm_fable': 0.7, 'bm_lewis': 0.3}, ['common', 'fight', 'foe'], 'room', 24, 1.04),
+    'foe2': ({'bm_daniel': 0.7, 'bm_fable': 0.3}, ['common', 'fight', 'foe'], 'room', 24, 1.0),
+    'foe3': ({'bm_lewis': 0.75, 'bm_daniel': 0.25}, ['common', 'fight', 'foe'], 'room', 24, 1.04),
     'few': (None, ['host', 'you'], '', 24, 1.0),
     'chief': ({'bm_george': 0.75, 'bm_lewis': 0.25}, ['chief'], 'base', 16, 1.0),
 }
@@ -112,11 +112,14 @@ def speak(text, mix, speed, row, lead=''):
     return np.asarray(x[s:e], 'f8')
 
 
-def trim(x):
+def trim(x, tight):
+    """tight: the last breath goes too. Up to a third of a second of it made every line slower than it was spoken"""
     w = 120
     e = np.sqrt(np.convolve(x**2, np.ones(w) / w, 'same'))
     L = np.flatnonzero(e > e.max() * 0.007)
     s, t = max(0, L[0] - 360), min(len(x), L[-1] + 720)
+    if tight:
+        t = min(t, np.flatnonzero(e > e.max() * 0.03)[-1] + 960)
     x = x[s:t].copy()
     n = 96
     x[:n] *= np.linspace(0, 1, n)
@@ -190,11 +193,12 @@ def recipe(voice, set_, item):
     if voice == 'few':
         mix, kind, pace = FEW[set_]
     row = RETAKE.get(f'{voice}|{item[0]}', RETAKE.get(f'*|{item[0]}', 0))
-    return [REV.get(kind, 3), item[1], item[2], mix, kind, kbps, round(SPEED[item[2]] * pace, 3), row]
+    return [REV.get(kind, 4), item[1], item[2], mix, kind, kbps, round(SPEED[item[2]] * pace, 3), row]
 
 
 def trimmed(r):
-    return sound(trim(speak(r[1], r[3], r[6], r[7], '' if r[4] == 'base' else LEAD)), r[4], r[2])
+    base = r[4] == 'base'
+    return sound(trim(speak(r[1], r[3], r[6], r[7], '' if base else LEAD), not base), r[4], r[2])
 
 
 def job(a):
