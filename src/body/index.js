@@ -189,6 +189,7 @@ export const humans = {
         y = (p[1] + p[S.J.chest * 3 + 1]) / 2 - 0.15 - o.y,
         z = (p[2] + p[S.J.chest * 3 + 2]) / 2 - o.z,
         t = x * d.x + y * d.y + z * d.z;
+      if (t !== t) continue; // a body the physics lost
       if (x * x + y * y + z * z - t * t > 1.56 || t < -1.25 || t - 1.25 > best) continue;
       if (!castPose(pose, o.x, o.y, o.z, d.x, d.y, d.z, best, hitOut)) continue;
       best = hitOut.t;
