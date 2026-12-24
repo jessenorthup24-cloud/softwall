@@ -136,6 +136,24 @@ function define(spec, U) {
   m.bbox = box(-1);
   m.muzzle = flip(va.copy(U.muzzle.position).add(O));
   m.eject = flip(va.copy(U.eject.position).add(O));
+  // the glass of its light and of its laser
+  for (const [name, cls] of [
+    ['lamp', 3],
+    ['laser', 4],
+  ]) {
+    const lo = [9, 9, 9],
+      hi = [-9, -9, -9];
+    for (let i = 0; i < P.length / 3; i++)
+      if (X[i * 4 + 1] === cls) {
+        const v = g(i);
+        for (let j = 0; j < 3; j++) {
+          lo[j] = Math.min(lo[j], v[j]);
+          hi[j] = Math.max(hi[j], v[j]);
+        }
+      }
+    if (hi[0] > -9) m[name] = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2] + 0.004];
+  }
+  if (U.lampPos && (st.light || st.laser)) m.lamp ||= m.laser || flip(va.copy(U.lampPos).add(O));
   let y0 = 9,
     y1 = -9;
   for (let i = 0; i < P.length / 3; i++) {

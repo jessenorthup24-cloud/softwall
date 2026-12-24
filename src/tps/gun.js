@@ -34,7 +34,7 @@ let token = 0,
   hidden = false,
   altCool = 0,
   vaultT = 0,
-  lightOn = false,
+  lampOn = null, // what is switched on: 1 light, 2 laser. null: nobody has touched the switch yet
   readyT = 0,
   lastAds = false,
   wasRl = null,
@@ -145,16 +145,26 @@ export const gun = {
     readyT = Math.max(readyT, 1.6);
   },
   toggleLight() {
-    if (!cur()?.st.light) {
-      G.hud.toast?.('No light on this gun', 'info');
-      return lightOn;
+    const st = cur()?.st,
+      has = (st?.light ? 1 : 0) | (st?.laser ? 2 : 0);
+    if (!has) {
+      G.hud.toast?.('No light or laser on this gun', 'info');
+      return 0;
     }
-    lightOn = !lightOn;
+    // one switch: both, the light, the laser, nothing. What this gun lacks is left out
+    const now = this.lamp & has,
+      row = [3, 1, 2, 0].filter(b => (b & has) === b);
+    lampOn = row[(row.indexOf(now) + 1) % row.length];
     G.audio.play('click', { own: true, vol: 0.4 });
-    return lightOn;
+    G.hud.toast?.(['Lights off', 'Light', 'Laser', 'Light and laser'][lampOn], 'info');
+    G.emit('lamp', { op: G.player.op, bits: lampOn });
+    return lampOn;
+  },
+  get lamp() {
+    return lampOn ?? (G.map?.night ? 3 : 2);
   },
   get lightOn() {
-    return lightOn;
+    return !!(this.lamp & 1);
   },
   cycleMode() {
     const g = cur();
@@ -481,6 +491,7 @@ function step(me, dt) {
     working = acts.busy(P.op);
   if (tap) buf = g.st.rpm < 200 ? 0.34 : 0.2; // long enough to bring the gun up first
   if (I.pressed('alt') && !P.safe) me.fireAlt();
+  if (I.pressed('light')) me.toggleLight();
   if (!P.safe) {
     if (I.pressed('reload')) me.reload();
     if (I.pressed('swap') && !P.busy && !working) me.equip(me.slot === 'primary' ? 'secondary' : 'primary');
@@ -586,7 +597,8 @@ function step(me, dt) {
   me.busy = !!(h.rl || h.sw || h.cyc >= 0 || working);
   me.ammo.mag = g.ammo;
   me.ammo.reserve = g.reserve;
-  h.model?.glow?.(lightOn && g.st.light, g.st.laser && me.ready);
+  P.op.lamp = me.lamp & ((g.st.light ? 1 : 0) | (g.st.laser ? 2 : 0));
+  h.model?.glow?.(P.op.lamp & 1, P.op.lamp & 2);
   void damp;
   void dropped;
   void statsOf;

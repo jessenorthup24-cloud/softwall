@@ -56,12 +56,14 @@ export const defSpec = (f, i = 0) => {
 };
 export function loadLoadouts() {
   const s = store.get('loadouts', null) || {};
+  // guns put together before lights and lasers could be seen get one, once. Whoever takes it off afterwards is left alone
+  const lamp = q => (q && !(s.lamps >= 1) && G.arsenal.withLamp ? G.arsenal.withLamp(q) : q);
   lo.list = NAMES.map((n, i) => {
     const o = s.list?.[i] || {};
     return {
       name: o.name || n,
-      primary: good(o.primary) || defSpec(FAM[i][0]),
-      secondary: good(o.secondary) || defSpec(FAM[i][1]),
+      primary: lamp(good(o.primary)) || defSpec(FAM[i][0]),
+      secondary: lamp(good(o.secondary)) || defSpec(FAM[i][1]),
       attack: kept(o.attack, GA[i]),
       defend: kept(o.defend, GD[i]),
     };
@@ -72,7 +74,7 @@ export function loadLoadouts() {
 }
 export function saveLoadouts() {
   store.set('looks', lo.looks);
-  store.set('loadouts', { list: lo.list, attack: lo.attack, defend: lo.defend });
+  store.set('loadouts', { lamps: 1, list: lo.list, attack: lo.attack, defend: lo.defend });
 }
 export const cfgOf = side => {
   if (lo.field[side]) return { ...lo.field[side], look: lo.looks[side] || undefined };

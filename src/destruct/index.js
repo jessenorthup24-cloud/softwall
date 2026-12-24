@@ -27,6 +27,7 @@ import {
   partExit,
   lineHit,
 } from './query.js';
+import { casters, setCasters, touch } from './casters.js';
 import { BoxBatch, boxMats, setGrainV } from '../fx/boxes.js';
 import { fx, U_SHOCK, U_SHOCKP } from '../fx/fx.js';
 const V = THREE.Vector3,
@@ -154,14 +155,97 @@ function tryBeam(p, u, v, r, rv) {
   pt(p, u, v, d > 0 ? -p.hw : p.hw, c_);
   const o = { x: c_.x, y: c_.y, z: c_.z, n: vec(p.N, n_).multiplyScalar(Math.sign(d)), t: p.t };
   if (!traceSun(o)) return;
-  const bm = fx.beams.addHole(c_, vec(p.U, new V()), vec(p.V, new V()), r, 1, rv);
-  if (bm) {
-    bm.p = p;
+  fx.beams.addHole(c_, vec(p.U, new V()), vec(p.V, new V()), r, 1, rv, p);
+}
+// A shaft lives as long as its hole. Open plane at (u, v) of wall p, or of the boards in its opening q; null = not part of it
+function openAt(p, q, u, v) {
+  if (u <= 0 || v <= 0 || u >= p.w || v >= p.h) return null;
+  if (q && u > q.u0 && u < q.u1 && v > q.v0 && v < q.v1) return sample(q.barr.s, 0, u - q.u0, v - q.v0) >= 127.5;
+  if (inOpening(p, u, v)) return null;
+  return isOpen(p, u, v);
+}
+// share of the plane just outside a shaft's edge that is open: near 1 when what held the hole is gone
+function rimOpen(p, q, u, v, hu, hv, round) {
+  let n = 0,
+    k = 0;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8,
+      c = Math.cos(a),
+      s = Math.sin(a),
+      f = round ? 1 : 1 / Math.max(Math.abs(c), Math.abs(s)),
+      x = u + c * f * (hu + 0.08),
+      y = v + s * f * (hv + 0.08),
+      w = q ? null : inOpening(p, x, y), // broken through to a window or a door
+      o = w ? !w.barr?.on : openAt(p, q, x, y);
+    if (o === null) continue;
+    n++;
+    if (o) k++;
   }
+  return n ? k / n : 1;
+}
+const FITMAX = 1.5;
+// false: the hole is gone. A hole that grew keeps one shaft of its new size
+function fitShaft(b) {
+  const p = b.p,
+    q = b.q;
+  if (q && !q.barr.on) return false;
+  const x = b.x - p.O[0],
+    y = b.y - p.O[1],
+    z = b.z - p.O[2];
+  let u = x * p.U[0] + y * p.U[1] + z * p.U[2],
+    v = x * p.V[0] + y * p.V[1] + z * p.V[2],
+    hu = b.hu.length(),
+    hv = b.hv.length();
+  if (openAt(p, q, u, v) === false) return false;
+  const cut = b.r > 0.1 && [1, -1].some(s => openAt(p, q, u + s * hu * 0.7, v) === false || openAt(p, q, u, v + s * hv * 0.7) === false);
+  if (!cut && rimOpen(p, q, u, v, hu, hv, b.round) <= 0.5) return true;
+  const reach = (du, dv) => {
+    let d = 0;
+    while (d < FITMAX * 2 && openAt(p, q, u + du * (d + 0.03), v + dv * (d + 0.03))) d += 0.03;
+    return d;
+  };
+  for (let i = 0; i < 2; i++) {
+    const a = reach(-1, 0),
+      c = reach(1, 0);
+    if (openAt(p, q, u + (c - a) / 2, v)) u += (c - a) / 2;
+    hu = (a + c) / 2;
+    const d = reach(0, -1),
+      e = reach(0, 1);
+    if (openAt(p, q, u, v + (e - d) / 2)) v += (e - d) / 2;
+    hv = (d + e) / 2;
+  }
+  hu = Math.max(hu, 0.02);
+  hv = Math.max(hv, 0.02);
+  b.round = q ? 0 : 1;
+  if (Math.max(hu, hv) > FITMAX || rimOpen(p, q, u, v, hu, hv, b.round) > 0.6) return false;
+  const s = U.uSunDir.value;
+  pt(p, u, v, p.N[0] * s.x + p.N[1] * s.y + p.N[2] * s.z > 0 ? -p.hw : p.hw, a_);
+  b.x = a_.x;
+  b.y = a_.y;
+  b.z = a_.z;
+  b.r = Math.min(hu, hv);
+  vec(p.U, b.hu).multiplyScalar(hu);
+  vec(p.V, b.hv).multiplyScalar(hv);
+  for (const o of fx.beams.list) {
+    if (o === b || o.stat || o.p !== p || o.q !== q) continue;
+    const e = o.x - b.x,
+      f = o.y - b.y,
+      g = o.z - b.z;
+    if (
+      Math.abs(e * p.U[0] + f * p.U[1] + g * p.U[2]) < hu &&
+      Math.abs(e * p.V[0] + f * p.V[1] + g * p.V[2]) < hv
+    )
+      o.gone = true;
+  }
+  return true;
 }
 // length of a shaft starting at b along the sun, 0 when the outside is not lit
 function traceSun(b) {
   const s = U.uSunDir.value;
+  if (b.hu && !b.stat && b.p && !fitShaft(b)) {
+    b.gone = true;
+    return 0;
+  }
   let n = b.n,
     t = b.t;
   if (!n && b.p) {
@@ -175,6 +259,7 @@ function traceSun(b) {
   if (b.stat && b.op) {
     const o = b.op;
     if (o.barr && o.barr.on) return 0;
+    if (rimOpen(o.p, null, (o.u0 + o.u1) / 2, (o.v0 + o.v1) / 2, o.w / 2, o.h / 2, 0) > 0.6) return 0; // the wall around it is gone
   }
   if (!cast(b.x - n.x * 0.02, b.y - n.y * 0.02, b.z - n.z * 0.02, -s.x, -s.y, -s.z, 16, F.NOGLASS)) return 16;
   return R.t;
@@ -966,6 +1051,7 @@ function breakBoard(o, i, dir, force = 2) {
   changedAt(p, o.u0, o.v0, o.u1, o.v1, b.left < 3);
   G.shadow.dirty = true;
   if (b.left <= 0) clearBarr(o);
+  else world.barrBeam(o, (o.u0 + o.u1) / 2, v); // the sun through the gap
 }
 function clearBarr(o) {
   const b = o.barr;
@@ -1101,6 +1187,7 @@ const BEHIND = 1.2;
 function updatePanelIndex(c) {
   if (castDirty) {
     castDirty = false;
+    touch();
     const A = castSolid.geometry.index,
       B = castHoled.geometry.index,
       s = U.uSunDir.value;
@@ -1362,6 +1449,7 @@ export const world = {
   parts: S,
   W,
   raycast,
+  casters,
   los,
   openness,
   moveCapsule,
@@ -1563,6 +1651,7 @@ export const world = {
     frame.mesh.renderOrder = 2;
     scene.add(frame.mesh);
     this.meshes.frame = frame.mesh;
+    setCasters({ vb, dyn: dynMesh, frame: frame.mesh });
     fx.meshes ? fx.rebind(dyn, slots) : fx.init(scene, dyn, slots);
     for (const p of W.P) {
       if (p.perm) {
@@ -2126,8 +2215,7 @@ export const world = {
     pt(p, u, v, d > 0 ? -p.hw : p.hw, c_);
     const o = { x: c_.x, y: c_.y, z: c_.z, n, t: p.t };
     if (!traceSun(o)) return;
-    const b = fx.beams.addHole(c_, vec(p.U, new V()), vec(p.V, new V()), 0.028);
-    if (b) b.p = p;
+    fx.beams.addHole(c_, vec(p.U, new V()), vec(p.V, new V()), 0.028, 1, 0, p, q);
   },
   // ------------------------------------------------ explosives
   explode(pos, o = {}) {

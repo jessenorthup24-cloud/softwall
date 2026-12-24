@@ -16,6 +16,7 @@ export async function initArsenal() {
     slotNames: SLOTS,
     finishes: FINISHES,
     defaultSpec: R.defaultSpec,
+    withLamp: R.withLamp,
     randomSpec: R.randomSpec,
     randomize: R.randomize,
     validate: R.validate,

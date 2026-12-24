@@ -17,6 +17,7 @@ export const BUTTONS = {
   gadgetNext: { a: 'r', x: 243, y: 69, r: 16, ic: 'flash', name: 'Other gadget', small: 1, gun: 1 },
   alt: { a: 'r', x: 249, y: 111, r: 18, ic: 'launcher', name: 'Launcher', small: 1, gun: 1 },
   swap: { a: 'r', x: 184, y: 162, r: 22, ic: 'swap', name: 'Swap weapon', gun: 1 },
+  light: { a: 'r', x: 45, y: 146, r: 17, ic: 'light', name: 'Light and laser', small: 1, gun: 1 },
   leanL: { a: 'l', x: 116, y: 180, r: 20, ic: 'leanl', name: 'Lean left' }, // side by side over the stick
   leanR: { a: 'l', x: 164, y: 180, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
   action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
@@ -34,6 +35,7 @@ export const PRESETS = {
     drone: { a: 'l', x: 132, y: 236 },
     jump: { a: 'r', x: 38, y: 110 },
     fire: { a: 'r', x: 114, y: 118 },
+    light: { a: 'r', x: 46, y: 164 },
   },
 };
 const lefty = () => settings.layoutPreset === 'left',
@@ -397,6 +399,7 @@ function visible(id) {
   if (G.player.downed && !['fire', 'fireL', 'reload'].includes(id)) return false;
   if (b.opt) return leftFire();
   if (id === 'alt') return G.gun.altAmmo != null;
+  if (id === 'light') return !!(G.gun.stats?.light || G.gun.stats?.laser);
   if (id === 'gadgetNext') return (G.gadgets.slots?.length || 0) > 1;
   if (id === 'gadget') return (G.gadgets.slots?.length || 0) > 0;
   return true;
@@ -486,6 +489,8 @@ function syncButtons() {
       N.classList.toggle('empty', o.count === 0 && !o.armed);
     }
   }
+  const on = !!G.player.op?.lamp;
+  if (btnEl.light._v !== on) btnEl.light.classList.toggle('lit', (btnEl.light._v = on));
   const cv = !!G.player.canVault && !T.crouch,
     J = btnEl.jump;
   if (J._v !== cv) {

@@ -107,13 +107,19 @@ function makeParticles(scene) {
         #ifdef SHADOWS
           sh=sunShadow(c,vec3(0.));
         #endif
-          l+=uSunCol*sh*.42; for(int i=0;i<DYN;i++){ vec3 d=uDynPos[i].xyz-c; float a=clamp(1.-dot(d,d)/(uDynPos[i].w*uDynPos[i].w),0.,1.); l+=uDynCol[i]*a*a*.45; } col.rgb*=l; }
+          l+=uSunCol*sh*.42; for(int i=0;i<DYN;i++){ vec3 d=uDynPos[i].xyz-c; float a=clamp(1.-dot(d,d)/(uDynPos[i].w*uDynPos[i].w),0.,1.); l+=uDynCol[i]*a*a*.45; }
+        #ifdef TORCH
+          for(int i=0;i<TORCH;i++){ if(uTorP[i].w<=0.) continue; vec3 d; float k=torAt(i,c,d); if(k<.0005) continue; k*=torShadow(i,c+d*s*.4,3.); float ph=.35+.9*pow(.5+.5*dot(-d,normalize(cameraPosition-c)),3.); l+=min(uTorC[i]*k*ph*1.1,vec3(5.)); }
+        #endif
+        col.rgb*=l; }
         if(s>.2&&L<=0.) col.a*=smoothstep(.25,.35+s*1.1,dist); col.rgb=mix(uFogCol*(vG<.5?1.:0.),col.rgb,exp(-dist*uFogDen)); vC=col; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
     fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec4 vC; varying float vG; flat varying float vS; ${LIT_GLSL}
       void main(){ vec4 t=texture2D(map,vUv); float a=t.a*vC.a; if(a<.004) discard; vec3 c=t.rgb*vC.rgb; if(vG<.5) gl_FragColor=vec4(tone(c)*a,a); else gl_FragColor=vec4(tone(c)*a,a*(vG>1.5?.0:.0)); }`,
   });
   if (G.q.shadow) m.defines.SHADOWS = '';
+  if (G.q.torches) m.defines.TORCH = G.q.torches;
   G.on('quality', () => {
+    if (G.q.torches) m.defines.TORCH = G.q.torches;
     if (G.q.shadow) m.defines.SHADOWS = '';
     else delete m.defines.SHADOWS;
     m.needsUpdate = true;
