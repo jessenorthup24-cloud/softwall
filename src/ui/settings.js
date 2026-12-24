@@ -46,6 +46,7 @@ export const DEFAULTS = {
   tier: 'auto',
   opacity: 0.85,
   buttonLayout: {},
+  touchV: 2, // which set of touch buttons buttonLayout was made for
   hitSound: true,
   reduceMotion: false,
   showFps: false,
@@ -69,7 +70,14 @@ export const DEFAULTS = {
 };
 export const ENEMY = { red: '#ff5140', yellow: '#ffd83a', magenta: '#ff5ad6', cyan: '#3fe6e0' },
   XH = { paper: '#f2ead9', green: '#7dff6a', cyan: '#5ff0ff', yellow: '#ffe24a', magenta: '#ff7ae0' };
-export const settings = { ...DEFAULTS, ...store.get('settings', {}) };
+const saved = store.get('settings', {});
+if (saved.buttonLayout && saved.touchV !== DEFAULTS.touchV) {
+  // Aim went into the fire button and the lean pair moved over the stick: places saved for them before that no longer hold
+  const { ads, leanL, leanR, ...rest } = saved.buttonLayout;
+  saved.buttonLayout = rest;
+  delete saved.touchV;
+}
+export const settings = { ...DEFAULTS, ...saved };
 export function saveSettings() {
   store.set('settings', settings);
   G.emit('settings', settings);

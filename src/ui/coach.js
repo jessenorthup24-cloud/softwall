@@ -56,7 +56,7 @@ const STEPS = [
     id: 'look',
     ic: 'ads',
     when: () => live() && !G.player.safe && got.has('move'),
-    text: () => (T() ? `Drag the ${B()} side to look. Fire keeps aiming while held.` : 'Right mouse aims, left mouse fires.'),
+    text: () => (T() ? `Drag the ${B()} side to look. Hold the bullet button to aim, then fire.` : 'Right mouse aims, left mouse fires.'),
     done: () => looked > 2.5 && t > 1.5,
   },
   {

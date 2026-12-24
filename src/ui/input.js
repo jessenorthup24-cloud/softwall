@@ -7,8 +7,7 @@ import { gyro, startGyro, stopGyro, takeGyro, gateGyro, resumeGyro } from './gyr
    nearest button wins, then the left 42% is the floating stick, the rest is look. Right-hand buttons can be dragged to look while held. */
 // layout units: 1 = 1 css px on an 844x390 phone. a: anchor side, x: distance from that side, y: distance from the bottom, r: radius
 export const BUTTONS = {
-  fire: { a: 'r', x: 116, y: 112, r: 42, ic: 'bullet', name: 'Fire', big: 1, gun: 1 },
-  ads: { a: 'r', x: 42, y: 160, r: 29, ic: 'ads', name: 'Aim', gun: 1 },
+  fire: { a: 'r', x: 116, y: 112, r: 42, ic: 'aimfire', name: 'Aim and fire', big: 1, gun: 1 },
   jump: { a: 'r', x: 36, y: 94, r: 25, ic: 'jump', name: 'Jump / vault' },
   crouch: { a: 'r', x: 58, y: 36, r: 24, ic: 'crouch', name: 'Crouch' },
   reload: { a: 'r', x: 121, y: 32, r: 23, ic: 'reload', name: 'Reload', gun: 1 },
@@ -17,26 +16,22 @@ export const BUTTONS = {
   gadgetNext: { a: 'r', x: 243, y: 69, r: 16, ic: 'flash', name: 'Other gadget', small: 1, gun: 1 },
   alt: { a: 'r', x: 249, y: 111, r: 18, ic: 'launcher', name: 'Launcher', small: 1, gun: 1 },
   swap: { a: 'r', x: 184, y: 162, r: 22, ic: 'swap', name: 'Swap weapon', gun: 1 },
-  leanL: { a: 'r', x: 130, y: 189, r: 20, ic: 'leanl', name: 'Lean left' },
-  leanR: { a: 'r', x: 83, y: 210, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
+  leanL: { a: 'l', x: 116, y: 180, r: 20, ic: 'leanl', name: 'Lean left' }, // side by side over the stick
+  leanR: { a: 'l', x: 164, y: 180, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
   shoulder: { a: 'r', x: 34, y: 212, r: 18, ic: 'shoulder', name: 'Other shoulder', small: 1, gun: 1 },
   action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
   orders: { a: 'l', x: 58, y: 188, r: 31, ic: 'orders', name: 'Squad orders' },
-  go: { a: 'l', x: 198, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
+  go: { a: 'l', x: 224, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
   drone: { a: 'l', x: 46, y: 248, r: 22, ic: 'drone', name: 'Drone' },
-  fireL: { a: 'l', x: 126, y: 210, r: 28, ic: 'bullet', name: 'Left fire', opt: 1, gun: 1 },
+  fireL: { a: 'l', x: 130, y: 232, r: 28, ic: 'aimfire', name: 'Left aim and fire', opt: 1, gun: 1 },
 };
 // thumb layouts. claw: index fingers rest on the top corners. left: everything mirrored.
 export const PRESETS = {
   thumbs: {},
   left: {},
   claw: {
-    fireL: { a: 'l', x: 58, y: 246 },
+    fireL: { a: 'l', x: 58, y: 248 },
     drone: { a: 'l', x: 132, y: 236 },
-    go: { a: 'l', x: 200, y: 176 },
-    ads: { a: 'r', x: 62, y: 258, k: 1.12 },
-    leanL: { a: 'r', x: 134, y: 200 },
-    leanR: { a: 'r', x: 86, y: 200 },
     shoulder: { a: 'r', x: 38, y: 164 },
     jump: { a: 'r', x: 38, y: 110 },
     fire: { a: 'r', x: 114, y: 118 },
@@ -67,6 +62,51 @@ let layer,
   stickPtr = null,
   editing = null,
   hid = {};
+// The touch fire button aims first: the sights come up, the shot goes as they settle. Held it keeps firing, let go it lowers them again.
+const UP = 0.9, // how far up the sights are when the first shot goes
+  LATE = 0.4, // s: heavy guns do not make him wait longer than this
+  STUCK = 0.6, // s: a tap is forgotten when a reload or a swap keeps the sights down for longer
+  LINGER = 0.25, // s: the sights stay up this long after he lets go, so tap after tap does not bounce them
+  shoot = { n: 0, on: false, up: false, owe: false, t: 0, stuck: 0, rest: 0 }; // n: fingers on it, owe: a shot not fired yet
+function shootDown() {
+  const S = shoot;
+  S.n++;
+  S.on = S.owe = true;
+  S.up = false;
+  S.t = S.stuck = 0;
+}
+function shootStop() {
+  if (shoot.on) input.toggles.ads = false;
+  shoot.on = shoot.up = shoot.owe = false;
+}
+// true while the trigger is down
+function shootTick(dt) {
+  const S = shoot;
+  if (!S.on) return false;
+  if (isSafe() || inDrone() || !G.player.alive) {
+    shootStop();
+    return false;
+  }
+  input.toggles.ads = true;
+  if (G.gun.free === false) {
+    // reloading, swapping, climbing: the sights are down, so he does not fire either
+    S.up = false;
+    S.t = 0;
+    S.stuck += dt;
+    if (!S.n && (!S.owe || S.stuck > STUCK)) shootStop();
+    return false;
+  }
+  S.t += dt;
+  S.stuck = 0;
+  if (!S.up && (S.owe || S.n) && ((G.gun.ads || 0) >= UP || S.t >= LATE)) {
+    S.up = true;
+    S.owe = false;
+    input.press('fire');
+  }
+  if (S.n) S.rest = LINGER;
+  else if (S.up && (S.rest -= dt) <= 0) shootStop();
+  return S.up && S.n > 0;
+}
 let gHeld = false,
   wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
@@ -79,6 +119,9 @@ export const input = {
   gyro: { x: 0, y: 0 }, // this frame's turn from the motion sensor, kept apart so aim assist never slows it
   held: { fire: false, sprint: false, action: false },
   toggles: { ads: false, crouch: false },
+  get raise() {
+    return shoot.on; // the touch fire button is bringing the sights up
+  },
   leanDir: 0,
   touch: false,
   device: '',
@@ -102,7 +145,7 @@ export const input = {
     pad(dt);
     const H = this.held;
     if (!isPlay()) {
-      if (ptr.size || fireSrc || keys.size) releaseAll();
+      if (ptr.size || fireSrc || keys.size || shoot.on) releaseAll();
       this.move.x = this.move.y = 0;
       H.fire = H.sprint = H.action = false;
       if (!editing) syncButtons();
@@ -129,7 +172,7 @@ export const input = {
       x = 0;
       y = 1;
       sprint = true;
-      if (fireSrc || this.toggles.ads || this.toggles.crouch) {
+      if (fireSrc || shoot.on || this.toggles.ads || this.toggles.crouch) {
         autorun = false;
         stick.className = 'stick';
       }
@@ -143,8 +186,9 @@ export const input = {
     }
     this.move.x = x;
     this.move.y = y;
-    H.sprint = sprint;
-    H.fire = fireSrc > 0 || fireLatch > 0 || padS.fire;
+    H.sprint = sprint && !shoot.on;
+    const tf = shootTick(dt);
+    H.fire = tf || fireSrc > 0 || fireLatch > 0 || padS.fire;
     if (fireLatch > 0) fireLatch--;
     if (isSafe()) {
       if (H.fire && !this._sf) G.hud.safePulse?.();
@@ -177,7 +221,8 @@ function releaseAll() {
   keys.clear();
   G.keys?.sheet(false);
   gHeld = false;
-  fireSrc = actSrc = fireLatch = actLatch = 0;
+  fireSrc = actSrc = fireLatch = actLatch = shoot.n = 0;
+  shootStop();
   stickPtr = null;
   autorun = false;
   G.wheel?.close(true);
@@ -328,6 +373,10 @@ function zones() {
   Z.push({ x0: x0 - 6, x1: x1 + 40, y0: y0 - 6, y1: M.h + 99 });
   const R = STICK.R * M.s;
   Z.push({ x0: homeX() - R - 60, x1: homeX() + R + 6, y0: M.h - M.sb * 0.6 - STICK.y * M.s - R - 6, y1: M.h + 99 });
+  for (const id of ['leanL', 'leanR']) {
+    const g = geom[id];
+    Z.push({ x0: g.x - g.r - 6, x1: g.x + g.r + 6, y0: g.y - g.r - 6, y1: g.y + g.r + 6 });
+  }
 }
 function homeStick() {
   const R = STICK.R * M.s;
@@ -344,7 +393,7 @@ function visible(id) {
   if (id === 'drone') return inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && !G.player.downed && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
   if (inDrone()) return id === 'jump';
   if (!G.player.alive) return false;
-  if (G.player.downed && !['fire', 'fireL', 'ads', 'reload'].includes(id)) return false;
+  if (G.player.downed && !['fire', 'fireL', 'reload'].includes(id)) return false;
   if (b.opt) return leftFire();
   if (id === 'alt') return G.gun.altAmmo != null;
   if (id === 'gadgetNext') return (G.gadgets.slots?.length || 0) > 1;
@@ -385,7 +434,6 @@ function syncButtons() {
       btnEl[id].style.display = v ? '' : 'none';
     }
   }
-  cls('ads', T.ads);
   if (hid.orders || hid.go) syncOrders();
   cls('crouch', T.crouch);
   cls('leanL', input.leanDir < 0);
@@ -593,9 +641,7 @@ function btnDown(id) {
   switch (id) {
     case 'fire':
     case 'fireL':
-      fireSrc++;
-      fireLatch = 2;
-      input.press('fire');
+      shootDown();
       break;
     case 'action':
       actSrc++;
@@ -605,10 +651,6 @@ function btnDown(id) {
       break;
     case 'go':
       G.wheel.go();
-      break;
-    case 'ads':
-      T.ads = !T.ads;
-      buzz(6);
       break;
     case 'crouch':
       T.crouch = !T.crouch;
@@ -712,7 +754,10 @@ function end(p, cancelled) {
   if (p.role !== 'btn') return;
   const id = p.btn;
   btnEl[id].classList.remove('dn');
-  if (id === 'fire' || id === 'fireL') fireSrc = Math.max(0, fireSrc - 1);
+  if (id === 'fire' || id === 'fireL') {
+    shoot.n = Math.max(0, shoot.n - 1);
+    if (cancelled && !shoot.n && !shoot.up) shootStop(); // the system took the finger away: no shot
+  }
   if (id === 'action') actSrc = Math.max(0, actSrc - 1);
   if (id === 'gadget' && wheel) {
     const w = wheel;

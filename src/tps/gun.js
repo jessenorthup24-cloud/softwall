@@ -69,6 +69,7 @@ export const gun = {
   ammo: { mag: 0, reserve: 0 },
   ads: 0,
   busy: false,
+  free: true, // nothing keeps the sights down
   ready: false, // the gun is up: he fired, aims or is about to
   spread: 0.03,
   zoom: 1.2,
@@ -459,7 +460,7 @@ function step(me, dt) {
   buf -= dt;
   vaultT = Math.max(0, vaultT - dt);
   if (!live) {
-    me.busy = false;
+    me.busy = me.free = false;
     me.ads = P.ads = 0;
     it.aiming = it.fire = false;
     it.ready = P.alive && G.match.phase !== 'over' ? false : it.ready;
@@ -482,7 +483,7 @@ function step(me, dt) {
   }
   if (h.rl) {
     if (P.sprint && h.rl.kind !== 'shell' && h.rl.t < 0.12) h.stopReload(); // sprinting off right away cancels, later he finishes on the run
-    if (h.rl && h.rl.kind === 'shell' && (tap || fire) && g.ammo > 0) stop = true;
+    if (h.rl && h.rl.kind === 'shell' && (tap || fire || I.raise) && g.ammo > 0) stop = true;
     if (stop && h.rl && h.rl.t < 0.4) {
       h.stopReload();
       stop = false;
@@ -522,7 +523,8 @@ function step(me, dt) {
   if (G.time - lastShot > 0.22) shotN = 0;
   bloom = Math.max(0, bloom - dt * (G.time - lastShot > 0.1 ? 4.2 : 1.2));
   // ---- sights
-  const canAds = T.ads && !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
+  me.free = !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
+  const canAds = !!T.ads && me.free;
   adsT = clamp(adsT + (canAds ? dt / (g.st.adsTime / 1000) : -dt / ((g.st.adsTime / 1000) * 0.82)), 0, 1);
   const ae = smooth(adsT);
   P.ads = me.ads = ae;

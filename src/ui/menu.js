@@ -769,7 +769,7 @@ S.settings = {
               ['claw', 'Claw'],
               ['left', 'Left-handed'],
             ],
-            'Claw puts fire and aim under your index fingers',
+            'Claw adds aim and fire under your left index finger',
             () => {
               setSetting('buttonLayout', {});
               input.place();
@@ -777,7 +777,7 @@ S.settings = {
           );
           const e = row('Button layout', 'Move, resize and fade every button');
           btn(e, 'Edit', () => menu.show('editor'), 'sm', 'move');
-          tog('Left fire button', 'leftFire', 'Shoot with the left thumb, aim with the right', () => input.place());
+          tog('Left fire button', 'leftFire', 'A second aim and fire button for the left thumb', () => input.place());
           tog('Tap to fire', 'tapFire', 'A quick tap on the look side shoots once');
           tog('Auto sprint', 'autoSprint', 'Push the stick all the way to run');
           choice(

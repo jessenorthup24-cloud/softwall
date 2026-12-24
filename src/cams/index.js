@@ -155,10 +155,14 @@ function layout() {
     left = M.sl + 9 * s,
     want = 86 * s * settings.camSize,
     room = (lim - left - pause - gap) / 2, // widest pair that fits in the corner beside the pause button
-    below = settings.camSize > 1.01 && want > room, // asked for more: move under the button, down to the left thumb at most
+    floor = M.h - M.sb * 0.6 - (input.touch ? 206 : 160) * s, // the left thumb's buttons start here
+    y1 = M.st + 6 * s,
+    y2 = y1 + Math.max(44, 44 * s) + 4 * s,
+    fit = y => Math.max(40 * s, ((floor - y - gap) / 2) * 1.6), // widest that ends above them
+    below = settings.camSize > 1.01 && want > room && fit(y2) > room, // asked for more: move under the button
     x0 = below ? left : left + pause,
-    y0 = M.st + 6 * s + (below ? Math.max(44, 44 * s) + 4 * s : 0),
-    w = Math.round(below ? Math.min(want, ((M.h - M.sb * 0.6 - 160 * s - y0 - gap) / 2) * 1.6) : Math.min(want, room)),
+    y0 = below ? y2 : y1,
+    w = Math.round(Math.min(want, fit(y0), below ? 1e9 : room)),
     h = Math.round(w / 1.6);
   let right = 0,
     bottom = 0;
@@ -172,7 +176,7 @@ function layout() {
     if (big) {
       t.x = left;
       t.y = M.st + Math.max(50, 50 * s) + 4 * s;
-      t.w = Math.round(Math.max(236 * s, w * 2 + gap));
+      t.w = Math.round(Math.min(Math.max(236 * s, w * 2 + gap), Math.max(150 * s, (floor - t.y) * 1.6)));
       t.h = Math.round(t.w / 1.6);
     }
     const y = t.el.style;

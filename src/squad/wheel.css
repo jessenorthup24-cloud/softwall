@@ -17,8 +17,11 @@
 .tb.orders{background:rgba(20,17,13,.55);box-shadow:inset 0 0 0 .22rem var(--paper),0 0 0 .1rem rgba(20,17,13,.4)}
 .tb.orders.dn{background:var(--or)}.tb.orders.armed{box-shadow:inset 0 0 0 .28rem var(--or)}
 .tb.orders .blbl,.tb.go .blbl{left:calc(100% + .3rem);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-start;line-height:1.1}
+/* the lean buttons are beside it, so its words go under it, out to the screen edge */
+.tb.orders .blbl{left:-1.9rem;top:calc(100% + .2rem);transform:none}
 .tb.orders .blbl small{font-size:max(10px,1rem);font-weight:700;opacity:.8}
 .lefty .tb:is(.orders,.go) .blbl{left:auto;right:calc(100% + .3rem);align-items:flex-end}
+.lefty .tb.orders .blbl{right:-1.9rem}
 .tb.go{background:var(--or);opacity:1;box-shadow:0 0 0 .3rem rgba(20,17,13,.55);animation:hotgo 1.1s steps(2) infinite}.tb.go .ic{filter:brightness(0) opacity(.88)}
 .tb.go .blbl{background:rgba(20,17,13,.78);padding:.3rem .7rem;text-shadow:none;border-left:.3rem solid var(--or)}
 .tb.drone .blbl{left:calc(100% + .3rem)!important;top:50%;transform:translateY(-50%)!important}
