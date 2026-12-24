@@ -696,13 +696,13 @@ function duck(node, to, back, at = 0.004) {
   g.setTargetAtTime(node._v ?? 1, t + 0.05, back);
 }
 
-/** A spoken line. o: {v: whose recordings, text, radio: in the ear and not in the room, pos, vol, rate}. Returns {on, dur, stop()}, or null if there is
+/** A spoken line. o: {v: whose recordings, text, pace: 1.2 a fifth faster, radio: in the ear and not in the room, pos, vol, rate}. Returns {on, dur, stop()}, or null if there is
    no recording of it. The very first time it takes a moment to decode, so it may start a few hundredths late */
 const LATER = {};
 function speak(o) {
   if (!o.text || !(settings.voices > 0) || (!tap && ctx.state !== 'running')) return null;
-  const dur = say.length(o.v, o.text),
-    b = dur && say.line(ctx, o.v, o.text);
+  const dur = say.length(o.v, o.text, o.pace),
+    b = dur && say.line(ctx, o.v, o.text, o.pace);
   if (!b) return null;
   let v = null,
     id = 0,

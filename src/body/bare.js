@@ -80,7 +80,8 @@ export function addBare(d) {
     J = [],
     W = [],
     n0 = d.pos.length / 3,
-    made = [];
+    made = [],
+    ups = [];
   const add = (p, n, m, u, v, s) => {
     P.push(p[0], p[1], p[2]);
     N.push(n[0], n[1], n[2]);
@@ -208,22 +209,25 @@ export function addBare(d) {
       n = v.getUint16(0, true),
       m = v.getUint16(2, true),
       first = M.length + n0,
-      tris = 4 + n * 17,
+      tris = 4 + n * 28,
+      up = { first, pos: new Float32Array(n * 3), nor: new Int8Array(n * 4) }, // the same points once the arms are up
       ix = [];
     for (let i = 0; i < n; i++) {
-      const o = 4 + i * 9,
-        q = 4 + n * 9 + i * 8;
+      const q = 4 + n * 20 + i * 4;
       for (let k = 0; k < 3; k++) {
-        P.push(v.getInt16(o + k * 2, true) / 1e4);
-        N.push(v.getInt8(o + 6 + k) / 127);
+        P.push(v.getInt16(4 + i * 6 + k * 2, true) / 1e4);
+        N.push(v.getInt8(4 + n * 6 + i * 3 + k) / 127);
+        up.pos[i * 3 + k] = v.getInt16(4 + n * 9 + i * 6 + k * 2, true) / 1e4;
+        up.nor[i * 4 + k] = v.getInt8(4 + n * 15 + i * 3 + k);
       }
       for (let k = 0; k < 4; k++) {
         J.push(b[q + k]);
-        W.push(b[q + 4 + k]);
+        W.push(b[q + n * 4 + k]);
       }
       M.push(9);
-      U.push(0, 0);
+      U.push(b[4 + n * 18 + i * 2] / 255, b[5 + n * 18 + i * 2] / 255); // how bright, and whether it is collar or cuff
     }
+    ups.push(up);
     for (let i = 0; i < m; i++) ix.push(first + v.getUint16(tris + i * 2, true));
     made.push({ name: 'shirt', set: 'bare', lod, count: ix.length, idx: Uint16Array.from(ix) });
   });
@@ -243,5 +247,6 @@ export function addBare(d) {
     j: grow(Uint8Array, d.j, J),
     w: grow(Uint8Array, d.w, W),
     parts: [...d.parts, ...made],
+    ups,
   };
 }
