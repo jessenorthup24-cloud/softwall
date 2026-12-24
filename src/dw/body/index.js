@@ -135,6 +135,7 @@ export function makeView(c) {
     names = S.names.concat(
       S.twist.map(t => t.name),
       ['kneeL', 'kneeR', 'elbowL', 'elbowR'],
+      c.dress?.plain ? ['L1', 'L2', 'L3', 'R1', 'R2', 'R3', 'L', 'R'].map(s => 'shoulder' + s) : [],
     ),
     bone = n => {
       const b = new THREE.Bone();
@@ -161,6 +162,13 @@ export function makeView(c) {
     ['armL', 'forearmL'],
     ['armR', 'forearmR'],
   ].map(([a, b], i) => ({ i: N + 4 + i, a: S.J[a], b: S.J[b] }));
+  // the hostage's shirt (src/body/shirt.js) has three of them for each shoulder, between the collar bone and the arm without its twist, and one
+  // for each upper arm, halfway through that twist
+  if (c.dress?.plain) {
+    const more = ['L', 'R'].map(s => ({ a: S.J['clav' + s], b: S.J['arm' + s], t: tw.find(t => t.arm && t.own === S.J['arm' + s]).i }));
+    for (let i = 0; i < 6; i++) half.push({ ...more[i < 3 ? 0 : 1], i: N + 8 + i, k: ((i % 3) + 1) / 4 });
+    more.forEach((h, i) => half.push({ ...h, i: N + 14 + i, a: h.b, k: 0.5 }));
+  }
   const bones = names.map(bone),
     inv = names.map((n, j) => {
       const k = j < N ? j : j < N + 4 ? tw[j - N].own : half[j - N - 4].b;
@@ -238,8 +246,12 @@ export function makeView(c) {
         Q.fromArray(wq, t.own * 4).multiply(T);
         bones[t.i].matrixWorld.compose(V.fromArray(wp, t.own * 3), Q, ONE);
       }
-      for (const h of half)
-        bones[h.i].matrixWorld.compose(V.fromArray(wp, h.b * 3), Q.fromArray(wq, h.a * 4).slerp(T.fromArray(wq, h.b * 4), 0.5), ONE);
+      for (const h of half) {
+        if (h.t) bones[h.t].matrixWorld.decompose(A, T, V);
+        else T.fromArray(wq, h.b * 4);
+        Q.fromArray(wq, h.a * 4);
+        bones[h.i].matrixWorld.compose(V.fromArray(wp, h.b * 3), Q.slerp(T, h.k || 0.5), ONE);
+      }
       const b = m.boundingSphere.center,
         h = S.J.spine1 * 3;
       b.set(wp[h], wp[h + 1], wp[h + 2]);
