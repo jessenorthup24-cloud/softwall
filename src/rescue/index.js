@@ -16,9 +16,9 @@ export const TIME = { in: 300, out: 180 };
 // ride: seconds after the hostage is free before somebody is there to take them away: until then they have to be kept alive
 // eyes: how fast a guard at ease notices, radio: seconds from seeing something to telling everybody, harm: what a stray round does to the hostage
 export const TUNE = {
-  recruit: { guards: 5, eyes: 0.3, radio: 3.2, ride: 35, waves: [2, 2], first: 6, gap: 20, cap: 4, harm: 0.4 },
-  veteran: { guards: 6, eyes: 0.42, radio: 2.4, ride: 45, waves: [2, 2, 2], first: 4, gap: 16, cap: 6, harm: 0.7 },
-  elite: { guards: 6, eyes: 0.52, radio: 1.8, ride: 50, waves: [2, 3, 2], first: 3, gap: 16, cap: 6, harm: 0.9 },
+  recruit: { guards: 5, eyes: 0.26, radio: 3.6, ride: 35, waves: [2, 2], first: 6, gap: 20, cap: 4, harm: 0.4 },
+  veteran: { guards: 6, eyes: 0.36, radio: 2.9, ride: 45, waves: [2, 2, 2], first: 4, gap: 16, cap: 6, harm: 0.7 },
+  elite: { guards: 6, eyes: 0.46, radio: 2.2, ride: 50, waves: [2, 3, 2], first: 3, gap: 16, cap: 6, harm: 0.9 },
 };
 const WAY = ['the street', 'the back garden', 'the side garden', 'the east drive'];
 const list = () => G.ops.list,

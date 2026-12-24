@@ -856,7 +856,7 @@ export class Brain {
       if (this.seenHoles.has(h) || G.time - h.t > 40 || h.pos.distanceTo(o.eye) > 11) continue;
       if (!G.world.los(o.eye, a.copy(h.pos).lerp(o.eye, 0.15))) continue;
       this.seenHoles.add(h);
-      if (t !== 'defend') continue;
+      if (t !== 'defend' || this.calm) continue; // boards that are gone: see below. A charge has woken them anyway
       this.sus = { pos: h.pos, t: G.time, kind: 'hole' };
       if (!P.holes.has(h) && h.w > 0.7) {
         P.holes.add(h);
@@ -865,7 +865,7 @@ export class Brain {
     }
     if (t === 'defend' && P.boards)
       for (const [q, on] of P.boards) {
-        if (!on || q.barricaded || hyp(q.center, o.pos) > 9 || Math.abs(q.center.y - o.pos.y) > 2.5) continue;
+        if (!on || q.barricaded || hyp(q.center, o.pos) > (this.calm ? 5.5 : 9) || Math.abs(q.center.y - o.pos.y) > 2.5) continue;
         if (!G.world.los(o.eye, eyeAt({ center: q.center, floor: q.panel.O[1], y: q.y, kind: q.kind }, a))) continue;
         P.boards.set(q, false);
         if (this.calm) {
@@ -2132,7 +2132,7 @@ export class Brain {
         let bd = 1e9;
         for (const q of M.site.plant) {
           const D = Math.hypot(q[0] - o.pos.x, q[2] - o.pos.z) + rnd() * 3 + Math.abs(q[1] - o.pos.y) * 2 - Math.min(8, this.nearFact(q)) * 0.6;
-          if (D < bd) {
+          if (D < bd || !s.p) {
             bd = D;
             s.p = new V(...q);
           }
@@ -2978,7 +2978,7 @@ export class Brain {
       if ((w.pull += dt) < 2.2) return;
       w.pull = 0;
       G.world.removeBarricade?.(w.id);
-      G.emit('noise', { pos: o.pos, loud: 0.25, team: o.team });
+      G.emit('noise', { pos: o.pos, loud: 0.12, team: o.team });
       nav.touchOpening(w);
       return;
     }
