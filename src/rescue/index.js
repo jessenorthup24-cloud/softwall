@@ -20,7 +20,7 @@ export const TUNE = {
   veteran: { guards: 6, eyes: 0.36, radio: 2.9, ride: 45, waves: [2, 2, 2], first: 4, gap: 16, cap: 6, harm: 0.7 },
   elite: { guards: 6, eyes: 0.46, radio: 2.2, ride: 50, waves: [2, 3, 2], first: 3, gap: 16, cap: 6, harm: 0.9 },
 };
-const WAY = ['the street', 'the back garden', 'the side garden', 'the east drive'];
+const way = i => G.map.words.WAY[i];
 const list = () => G.ops.list,
   ours = () => list().filter(o => o.team === 'attack' && !o.civ && standing(o)),
   theirs = () => list().filter(o => o.team === 'defend' && standing(o));
@@ -67,7 +67,7 @@ export const rescue = {
       L = S.map((s, i) => ({ i, d: i === i0 ? -1 : far(new V(...s.pos)) })).sort((x, y) => y.d - x.d),
       i = L[1].d > L[0].d * 0.85 && rnd() < 0.4 ? L[1].i : L[0].i;
     this.start = i0;
-    this.exit = { i, pos: new V(...S[i].pos), yaw: S[i].yaw, name: WAY[i] };
+    this.exit = { i, pos: new V(...S[i].pos), yaw: S[i].yaw, name: way(i) };
   },
   places(n) {
     return guards.places(n, this.spot, new V(...G.world.layout.spawns.attack[this.start].pos));
@@ -196,7 +196,7 @@ export const rescue = {
     this.comeT = 0;
     for (let i = 0; i < n; i++) this.todo.push({ at: i % 2 ? two : at, i, cut: i === n - 1 });
     const S = G.world.layout.spawns.attack;
-    G.emit('wave', { n: this.wave, of: W.length, men: n, pos: new V(...at.pos), name: WAY[S.indexOf(at)] + (two === at ? '' : ' and ' + WAY[S.indexOf(two)]) });
+    G.emit('wave', { n: this.wave, of: W.length, men: n, pos: new V(...at.pos), name: way(S.indexOf(at)) + (two === at ? '' : ' and ' + way(S.indexOf(two))) });
   },
   // from an edge of the ground: never where they are headed, never in plain view, rather not on top of them
   side() {

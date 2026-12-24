@@ -1,18 +1,6 @@
 // Where a sound happens and where it is heard. One convolver per kind of place; every voice sends to the place it is made in and to the one we are in.
 import { G, clamp } from '../core/ctx.js';
-const KIND = {
-    kitchen: 'tile',
-    bath: 'tile',
-    laundry: 'tile',
-    mud: 'tile',
-    pantry: 'tile',
-    garage: 'garage',
-    hall: 'hall',
-    passage: 'hall',
-    landing: 'hall',
-    landing_w: 'hall',
-  },
-  inn = new Map(),
+const inn = new Map(),
   irs = new Map();
 let ctx = null,
   out = null,
@@ -51,7 +39,7 @@ export const places = {
   of(p) {
     const r = G.world.roomAt?.(p);
     if (!r || r.outdoor) return 'yard';
-    return r.level < 0 ? 'cellar' : KIND[r.id] || 'room';
+    return G.map.sound[r.id] || (r.level < 0 ? 'cellar' : 'room');
   },
 };
 // ---------------------------------------------------------------- how much of a sound gets from there to here, 0..1

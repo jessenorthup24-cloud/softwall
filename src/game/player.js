@@ -63,7 +63,7 @@ function leash(P, dt) {
   P.vel.z -= (nz / l) * cut;
   if (d > -0.25 && !(P.stageT > G.time)) {
     P.stageT = G.time + 5;
-    G.hud.toast(P.safe ? 'Hold here until the start' : 'Stay with the house until they move', 'warn');
+    G.hud.toast(P.safe ? 'Hold here until the start' : `Stay with the ${G.map.words.it} until they move`, 'warn');
   }
 }
 export const player = {

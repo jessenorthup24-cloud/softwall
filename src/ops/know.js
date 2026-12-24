@@ -11,49 +11,8 @@ const V = THREE.Vector3,
 export const DRIFT = 1.1, // metres per second that an unseen enemy may have moved since
   FORGET = 26;
 // ---------------------------------------------------------------- names for places, the way people say them
-const MARK = {
-  fireplace: 'by the fireplace',
-  sofa: 'behind the sofa',
-  piano: 'by the piano',
-  island: 'behind the island',
-  fridge: 'by the fridge',
-  dining: 'at the table',
-  sideboard: 'by the sideboard',
-  pool: 'by the pool table',
-  arcade: 'by the arcade machines',
-  bar: 'at the bar',
-  jukebox: 'by the jukebox',
-  workbench: 'at the workbench',
-  saw: 'by the saw',
-  lumber: 'by the lumber',
-  canoe: 'by the canoe',
-  boiler: 'by the boiler',
-  tank: 'by the tank',
-  car: 'behind the car',
-  freezer: 'by the freezer',
-  toolchest: 'by the tool chest',
-  washer: 'by the washers',
-  bunk: 'by the bunk beds',
-  tent: 'by the tent',
-  bed: 'by the bed',
-  wardrobe: 'by the wardrobe',
-  dresser: 'by the dresser',
-  bath: 'by the tub',
-  vanity: 'by the sink',
-  clothesrail: 'behind the clothes rail',
-  desk: 'by the desk',
-  filing: 'by the filing cabinet',
-  grandfather: 'by the clock',
-  winerack: 'by the wine rack',
-  barrel: 'by the barrel',
-  bbq: 'by the grill',
-  van: 'behind the van',
-  shed: 'by the shed',
-  playhouse: 'by the playhouse',
-};
 let marks = null;
-const ON = /landing|terrace/i,
-  STAIR = { main: 'main stairs', basement: 'basement stairs', cellar: 'cellar steps', garden: 'garden steps', terrace: 'terrace stairs' };
+const words = () => G.map.words; // src/maps/*/words.js
 export function stairAt(p) {
   for (const s of G.world.layout.stairs || []) {
     const len = Math.hypot(s.to[0] - s.from[0], s.to[2] - s.from[2]),
@@ -67,20 +26,20 @@ export function stairAt(p) {
 }
 export function placeName(p) {
   const s = stairAt(p);
-  if (s) return STAIR[s.id] || 'stairs';
+  if (s) return words().STAIR[s.id] || 'stairs';
   const r = nav.room(p);
   if (r) return r.name.toLowerCase();
-  return p.z > 6.5 ? 'front yard' : p.z < -6.5 ? 'back garden' : p.x < -9 ? 'side garden' : 'east drive';
+  return words().outside(p);
 }
 // "in the kitchen", "on the main stairs"
 export function where(p) {
   const n = placeName(p);
-  return (/stairs|steps|drive/.test(n) || ON.test(n) ? 'on the ' : 'in the ') + n;
+  return (words().ON.test(n) ? 'on the ' : 'in the ') + n;
 }
 export function landmark(p, max = 1.9) {
   marks ||= (G.world.layout.props || [])
-    .filter(q => MARK[q.type])
-    .map(q => ({ t: MARK[q.type], p: new V(...q.pos), r: nav.room(new V(...q.pos))?.id }));
+    .filter(q => words().MARK[q.type])
+    .map(q => ({ t: words().MARK[q.type], p: new V(...q.pos), r: nav.room(new V(...q.pos))?.id }));
   let b = '',
     bd = max;
   const id = nav.room(p)?.id;
@@ -160,6 +119,7 @@ function line(B, k) {
   return `${NUM[Math.max(1, n)]} ${at}${by ? ', ' + by : ''}`;
 }
 const quiet = { attack: -9, defend: -9 }; // one voice at a time on the net
+G.on('map', () => (marks = null));
 export function resetKnow() {
   quiet.attack = quiet.defend = -9;
   holes.length = 0;

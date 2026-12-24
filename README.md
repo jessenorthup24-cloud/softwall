@@ -31,6 +31,12 @@ On an https page the game can be installed: Chrome and Edge show an Install app 
 steps. After the first visit it plays offline. A new version loads in the background and waits; "Update ready" on the title screen switches to it,
 and so does closing and reopening the game. Settings, loadouts and career stay.
 
+## Maps
+
+Each map is a pack in `src/maps/<id>/index.js`, listed in `src/maps/index.js`, which also explains the parts of a pack. Only the map being played is in memory. A map with `soon: true` is not in the menu; it can still be opened with `?map=<id>` in the address. The picture in the menu is `assets/maps/<id>.webp`.
+
+After a change to the walls, lamps, sky or surfaces of a map, run `node tools/bake.mjs`: it works out the light beforehand, so the map starts faster. Nothing breaks when it is forgotten, the game then does it while loading.
+
 ## Voices
 Everything the soldiers, the hostage and the chief say is recorded: `assets/voice`, made by `tools/voice/build.py` from the lines in
 `tools/voice/lines.mjs`. The voices come from Kokoro-82M by hexgrad (Apache licence 2.0), a speech model trained on free and permissively licensed

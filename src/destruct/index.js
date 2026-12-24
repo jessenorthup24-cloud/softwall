@@ -1371,8 +1371,30 @@ export const world = {
   blocked: (pos, r, h) => blocked(pos.x, pos.y, pos.z, r, h),
   panel: id => byId.get(id),
   opening: id => opens.get(id),
+  /** everything this map put into the scene and into memory goes, so that another can be built */
+  clear() {
+    if (!this.ready) return;
+    this.reset(); // steel, boards, rubble and marks back where they belong
+    this.ready = false;
+    const M = this.meshes;
+    for (const m of [solidMesh, holedMesh, castSolid, castHoled, dynMesh, glassMesh, frame.mesh, M.parts, partMesh.shadow]) {
+      m.removeFromParent();
+      m.geometry.dispose();
+    }
+    partMesh.mesh = null;
+    partMesh.mat.dispose();
+    partMesh.shadow.userData.shadowMat.dispose();
+    byId.clear();
+    opens.clear();
+    ordP.length = keyP.length = 0;
+    missing.clear();
+    fx.beams.drop(() => true);
+    W.g = null;
+    lx = 1e9;
+  },
   init(layout, tex, LAYERS, LAYER_SURFACE) {
     this.layout = W.layout = layout;
+    W.terrain = layout.terrain || 'grass';
     LAY = LAYERS;
     SURF = LAYER_SURFACE || {};
     scene = G.scene;
@@ -1541,7 +1563,7 @@ export const world = {
     frame.mesh.renderOrder = 2;
     scene.add(frame.mesh);
     this.meshes.frame = frame.mesh;
-    fx.init(scene, dyn, slots);
+    fx.meshes ? fx.rebind(dyn, slots) : fx.init(scene, dyn, slots);
     for (const p of W.P) {
       if (p.perm) {
         for (let y = 0; y < p.gh; y++)
@@ -3454,10 +3476,9 @@ world.rec = {
     updateFrame();
   },
 };
-export async function initDestruct(house) {
-  const h = house || {};
-  if (!h.layout) throw new Error('initDestruct: no layout');
-  world.init(h.layout, h.textures, h.LAYERS, h.LAYER_SURFACE);
+export async function initDestruct(map) {
+  if (!map?.layout) throw new Error('initDestruct: no layout');
+  world.init(map.layout, map.textures, map.LAYERS, map.LAYER_SURFACE);
   G.world = world;
   G.fx = fx;
   return world;

@@ -167,7 +167,7 @@ export const tablet = {
     }
     uniforms.uN.value = n;
     uniforms.uTime.value = G.time;
-    tufts ??= G.yard?.group?.children.find(m => m.renderOrder === 7) || null;
+    tufts = G.yard?.tufts || null;
     const tv = tufts?.visible,
       auto = G.scene.matrixWorldAutoUpdate,
       old = r.getRenderTarget();

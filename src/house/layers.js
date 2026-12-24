@@ -77,9 +77,21 @@ const T = [
   ['spray', 'grass'], // four leafy twigs on black (black = nothing there), for cards
   ['blade', 'grass'], // four single leaves on black, one above the other
 ];
-export const LAYER_NAMES = T.map(t => t[0]);
-export const LAYERS = Object.fromEntries(T.map((t, i) => [t[0], i]));
-export const LAYER_SURFACE = Object.fromEntries(T);
+export const LAYER_BASE = T.map(t => t[0]); // the house's names, slot by slot
+export const LAYER_NAMES = LAYER_BASE.slice();
+export const LAYERS = {};
+export const LAYER_SURFACE = {};
+// these three always speak of the map that is loaded. look: see textures.js
+export function setLayers(look) {
+  for (const o of [LAYERS, LAYER_SURFACE]) for (const k in o) delete o[k];
+  T.forEach(([base, surface], i) => {
+    const n = look?.put[base];
+    LAYER_NAMES[i] = n ? n[0] : base;
+    LAYERS[LAYER_NAMES[i]] = i;
+    LAYER_SURFACE[LAYER_NAMES[i]] = n ? n[1] : surface;
+  });
+}
+setLayers(null);
 export const TEXELS = 128,
   COLS = 8,
   ROWS = 9;

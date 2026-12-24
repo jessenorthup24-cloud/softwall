@@ -128,7 +128,7 @@ export function wake(B, why, at) {
   B.radioAt = now + S().tune.radio * R(0.85, 1.2);
   if (at && !B.target) B.sus = { pos: at.clone(), t: now, kind: why };
   G.emit('guardWoke', { op: o, why });
-  say(o, why === 'body' ? pick(['Man down here!', 'Somebody got him!']) : pick(['Contact!', 'Hey! You there!', 'They are in the house!']));
+  say(o, why === 'body' ? pick(['Man down here!', 'Somebody got him!']) : pick(['Contact!', 'Hey! You there!', G.map.words.inside]));
   // whoever is within earshot turns round
   for (const m of G.ops.list) {
     const q = m.brain;
@@ -189,7 +189,7 @@ export function tick() {
 const theirsUp = () => G.ops.list.some(o => o.team === 'defend' && standing(o));
 const where = o => {
   const n = placeName(o.pos);
-  return (/stairs|steps|drive|landing/.test(n) ? 'on the ' : 'in the ') + n;
+  return (G.map.words.ON.test(n) ? 'on the ' : 'in the ') + n;
 };
 // ---------------------------------------------------------------- goals with a body to them
 export function run(B, k, dt) {

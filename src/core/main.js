@@ -32,14 +32,14 @@ async function main() {
   G.player = player;
   G.gadgets = gadgets;
   G.match = match;
-  let house = null;
+  let map = null;
   await step(14, 'Framing the house');
-  await opt('../house/index.js', async m => {
-    house = await m.initHouse();
+  await opt('../maps/index.js', async m => {
+    map = await m.maps.first();
   });
   await step(40, 'Hanging drywall');
   await opt('../destruct/index.js', async m => {
-    await m.initDestruct(house);
+    await m.initDestruct(map);
   });
   await step(58, 'Loading the armory');
   await opt('../arsenal/index.js', async m => {
@@ -54,7 +54,7 @@ async function main() {
   });
   await step(72, 'Briefing the teams');
   await opt('../ops/index.js', async m => {
-    await m.initOps(house?.layout);
+    await m.initOps(map?.layout);
     match.wrapDamage();
   });
   await loadPickups().catch(e => console.error('[boot] pickups', e));
@@ -125,19 +125,19 @@ async function main() {
   if (!/[?&#]nostart/.test(location.href)) G.start();
   window.READY = true;
 }
-// slow dolly around the house behind the title screen
+// slow dolly around the building behind the title screen
 const c = new THREE.Vector3();
 const titleCam = {
   a: 2.2,
   update(dt) {
     this.a += dt * 0.035;
     const L = G.world.layout?.footprint,
-      r = 17;
+      { r, y, at } = G.map.view;
     const cx = L ? (L.min[0] + L.max[0]) / 2 : 0,
       cz = L ? (L.min[1] + L.max[1]) / 2 : 0;
-    c.set(cx + Math.cos(this.a) * r, 2.6 + Math.sin(this.a * 1.7) * 0.8, cz + Math.sin(this.a) * r * 0.92);
+    c.set(cx + Math.cos(this.a) * r, y + Math.sin(this.a * 1.7) * 0.8, cz + Math.sin(this.a) * r * 0.92);
     G.camera.position.copy(c);
-    G.camera.lookAt(cx, 2.7, cz);
+    G.camera.lookAt(cx, at, cz);
     G.camera.fov = 58;
     G.camera.updateProjectionMatrix();
   },

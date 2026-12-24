@@ -2,21 +2,11 @@
 // and none is used twice in a match. What he can only guess is said as a guess ("we think", "neighbours say").
 import { G } from '../core/ctx.js';
 import { T } from '../game/match.js';
+import { num, Num } from './num.js';
 export const CHIEF = { name: 'Abel Strand', call: 'Strand', title: 'Chief Abel Strand' };
-const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
-  num = n => NUM[n] || String(n),
-  Num = n => num(n)[0].toUpperCase() + num(n).slice(1);
-const WHERE = ['out on the street', 'in the back garden', 'in the side garden, to the west', 'on the east drive'];
-// doors and windows by the name a man would use for them
-const DOOR = {
-  door_front: 'the front door',
-  door_patio: 'the patio door',
-  door_mud_e: 'the mud room door',
-  door_cellar: 'the cellar door',
-  door_garden: 'the workshop door',
-  door_terrace: 'the terrace door',
-};
-export const nameOf = o => DOOR[o.id] || 'the ' + (roomName(o) || 'back') + (o.kind === 'window' ? ' window' : ' door');
+// what is said about this map and no other: where the doors are, how one gets in, the light. src/maps/*/words.js
+const W = () => G.map.words;
+export const nameOf = o => W().DOOR[o.id] || 'the ' + (roomName(o) || 'back') + (o.kind === 'window' ? ' window' : ' door');
 const roomName = o => {
   const r = (o.rooms || []).map(id => G.nav.roomById?.(id)).find(q => q && !q.outdoor);
   return r ? r.name.toLowerCase() : '';
@@ -109,155 +99,6 @@ export function facts() {
 
 // ------------------------------------------------------------------ lines. [when, text]; when is optional
 const and = l => (l.length < 2 ? l[0] : l.slice(0, -1).join(', ') + ' and ' + l.at(-1));
-const FROM = [
-  [
-    'You are on the street, south side. Front door straight ahead.',
-    'Street side. The hall is behind the front door, the garage is to its right.',
-    'Front of the house. Living room windows on the left, garage on the right.',
-    'You are looking north at the front of the house. Nice porch.',
-  ],
-  [
-    'Back garden, north side. Patio door in front of you, cellar steps to its right.',
-    'You are behind the house. Kitchen window on the right, laundry on the left.',
-    'Back lawn. The patio door is the obvious way in, and they know that too.',
-    'North side, on the grass. Dining room is right behind that patio door.',
-  ],
-  [
-    'Side garden, west of the house. Kitchen window on the left, living room windows on the right.',
-    'West side. No door here, only windows and walls. You will manage.',
-    'You are on the west lawn with the sun at your back. They have it in their eyes.',
-    'Side garden. Kitchen to the left, living room to the right, and no doorbell.',
-  ],
-  [
-    'East drive. Mud room door on the right, garage window on the left.',
-    'You are on the east side. The outside stairs go up to the terrace and the study.',
-    'East drive, low sun ahead of you. Get into the shade of the wall quickly.',
-    'The drive, east of the house. Mud room is the quiet way in. Terrace stairs are the high one.',
-  ],
-];
-const GOAL = {
-  attack: {
-    ground: [
-      'The device goes in the kitchen or the dining room.',
-      'Plant on the ground floor, kitchen or dining room. An open arch joins them.',
-      'Target is the kitchen and the dining room, north side of the ground floor.',
-      'Kitchen or dining room. Pick the one with fewer people in it.',
-    ],
-    upper: [
-      'The device goes upstairs, master bedroom or kids room.',
-      'Target is the two bedrooms on the top floor, west side.',
-      'Plant upstairs. Master bedroom or kids room, one door between them.',
-      'Bedrooms this time. Upstairs, left half of the plan.',
-    ],
-    cellar: [
-      'The device goes in the cellar, workshop or rec room.',
-      'Target is below ground: the workshop and the rec room.',
-      'Plant downstairs. Workshop or rec room, the cellar hall joins them.',
-      'It is the cellar. Workshop or rec room. Mind your head on the way down.',
-    ],
-  },
-  defend: {
-    ground: [
-      'You hold the kitchen and the dining room. Nobody plants in either.',
-      'They want the kitchen or the dining room. They get neither.',
-      'Ground floor. Kitchen and dining room are yours, keep it that way.',
-      'Your two rooms are the kitchen and the dining room, north side.',
-    ],
-    upper: [
-      'You hold the bedrooms upstairs, master and kids room.',
-      'They want the bedrooms. Keep them off the top floor if you can.',
-      'Top floor, west side. Master bedroom and kids room are yours.',
-      'Upstairs this time. Two bedrooms, one door between them.',
-    ],
-    cellar: [
-      'You hold the cellar. Workshop and rec room.',
-      'They want the workshop or the rec room. Make the stairs expensive.',
-      'Below ground this time. Workshop and rec room are yours.',
-      'Cellar duty. Workshop, rec room, and the hall between them.',
-    ],
-  },
-};
-const COUNT = {
-  attack: [
-    f => `We think there are ${num(f.them)} of them. There are ${num(f.us)} of you.`,
-    f => `Neighbours say ${num(f.them)} went in. Nobody has come out.`,
-    f => `${Num(f.them)} inside, as far as we can tell. That is hammering you hear.`,
-    f => `${Num(f.them)} of them, probably. The house is boarded up, every door and window.`,
-    f => `A lady across the road counted ${num(f.them)}. She seems sure of herself.`,
-    f => `Say ${num(f.them)} of them, against your ${num(f.us)}. Nobody has seen a face.`,
-  ],
-  defend: [
-    [f => f.at.length > 1, f => `We think they split up. Movement ${WHERE[f.at[0]]}, and maybe more ${WHERE[f.at[1]]}.`],
-    [f => f.at.length > 1, f => `Neighbours saw people ${WHERE[f.at[0]]}. A dog is going mad ${WHERE[f.at[1]]}, for what that is worth.`],
-    f => `${Num(f.them)} of them outside, we think. At least some are ${WHERE[f.at[0]]}.`,
-    f => `Best guess is ${num(f.them)} of them. Someone was seen ${WHERE[f.at[0]]}.`,
-    f => `A neighbour rang. Armed men ${WHERE[f.at[0]]}, she says. We believe her.`,
-    f => `${Num(f.them)} against your ${num(f.us)}, probably. First ones showed up ${WHERE[f.at[0]]}.`,
-  ],
-};
-const WAYS = {
-  attack: {
-    ground: [
-      'The patio door opens right into the dining room. Expect it to be watched.',
-      'The kitchen has one window north and one west. Both are boarded up.',
-      'There are hatches above both rooms, in the kids room and the bathroom floor.',
-      'Inside walls there are soft. Some will have steel on them by the time you get in.',
-      'The living room and the hall both have a door to the kitchen. Two ways to be rude.',
-    ],
-    upper: [
-      'Stairs run from the hall up to the landing. The terrace gets you to the study.',
-      'Six windows up there, four on the master bedroom. Hard to watch them all.',
-      'Both bedroom doors open off the landing. Whoever holds the landing holds the door.',
-      'Each bedroom has a hatch in its floor. From below you can shoot up through it.',
-      'Bathroom and kids room share a soft wall. A charge makes that a door.',
-    ],
-    cellar: [
-      'Three ways down: two sets of steps outside at the back, and the stairs in the hall.',
-      'The dining room hatch drops into the workshop, the living room hatch into the rec room.',
-      'The outside walls down there are concrete. The inside ones are not.',
-      'The cellar door leads to the boiler room, and that opens to both rooms.',
-      'From the kitchen you can open the floor over the boiler room. Loud, but it works.',
-    ],
-  },
-  defend: {
-    ground: [
-      'Patio door and two kitchen windows are the ways in from outside. The boards on them only buy you time.',
-      'Hatches above both rooms. If you hear steps upstairs, look up.',
-      'The wall to the living room is soft. So is the one to the hall. Steel helps.',
-      'Two doors into the kitchen from inside the house, one into the dining room from the hall.',
-      'Dining room and pantry share a soft wall. That is where I would cut.',
-    ],
-    upper: [
-      'Stairs from the hall, the terrace door to the study, and six windows. All of it is boarded, none of it for long.',
-      'Both your doors open on the landing. The bathroom wall is soft, mind that one.',
-      'There is a hatch in each bedroom floor. Bullets come through those too.',
-      'Four windows on the master bedroom, two on the kids room. The boards are up, so listen for them.',
-      'They can come by the hall stairs or over the terrace. Hold the landing and you see both.',
-    ],
-    cellar: [
-      'Three ways down: the cellar door, the workshop door and the hall stairs. The rest comes through the ceiling.',
-      'Three hatches above you: kitchen, dining room, living room. Steel goes on hatches too.',
-      'The boiler room is the back way in. It opens to both your rooms.',
-      'Concrete outside, soft walls inside. Steel the ones by the boiler room.',
-      'Floors above you are only wood. If someone stops walking up there, move.',
-    ],
-  },
-};
-const LIGHT = {
-  attack: [
-    [f => f.from === 3, 'Low sun in your face from here. Wait for the shade before you look for heads.'],
-    [f => f.from === 2, 'Sun is low behind you. Good for you, bad for anyone at a west window.'],
-    'Evening sun, low in the west. It is darker in there than it looks.',
-    'Lights are on inside. Shoot the lamps if you prefer it dark.',
-    'Not much daylight left. Long shadows, so watch yours at the windows.',
-  ],
-  defend: [
-    'Sun is low in the west. Do not stare out of those windows.',
-    'Evening light. Anyone coming from the east has the sun in his eyes.',
-    'Lights on means they see you first. Lamps can be shot out.',
-    'Sun goes in at the west side now. Stand where it does not reach.',
-  ],
-};
 const LAST = {
   attack: {
     // our last round was a defence
@@ -389,11 +230,12 @@ const rnd = () => (pin ? pin() : Math.random());
 export const setRandom = f => (pin = f);
 // one sentence whose facts hold and that nobody has heard in this match. Special ones (with a condition) go first about two times in three
 function pick(pool, f, tag) {
-  const L = [];
-  (pool || []).forEach((q, i) => {
+  const L = [],
+    house = W().it === 'house'; // what speaks of a house is not for the works, which has sentences of its own instead (MORE)
+  [...(pool || []), ...(W().MORE?.[tag] || [])].forEach((q, i) => {
     const [w, x] = Array.isArray(q) ? q : [null, q],
       id = tag + i;
-    if (!used.has(id) && (!w || w(f))) L.push({ id, x, w: w ? 2.2 : 1 });
+    if (!used.has(id) && (!w || w(f)) && (house || !/\bhouse\b/.test(typeof x === 'function' ? x(f) : x))) L.push({ id, x, w: w ? 2.2 : 1 });
   });
   if (!L.length) return null;
   let r = rnd() * L.reduce((s, q) => s + q.w, 0);
@@ -447,7 +289,7 @@ export function report(f = facts()) {
   };
   if (f.rescue) {
     const g = { ...f, ...f.rescue };
-    add('goal', 999, () => pick(FROM[f.from], f, 'from' + f.from));
+    add('goal', 999, () => pick(W().FROM[f.from], f, 'from' + f.from));
     add('goal', 999, () => pick(RESCUE.goal, g, 'zgoal'));
     add('count', 999, () => pick(f.rescue.quiet ? RESCUE.quiet : RESCUE.loud, g, 'zquiet'));
     add('advice', 999, () => pick(RESCUE.out, g, 'zout'));
@@ -459,19 +301,19 @@ export function report(f = facts()) {
   add(
     'goal',
     999,
-    () => news && pick(FROM[f.from], f, 'from' + f.from),
-    () => pick(GOAL[s][f.site], f, 'goal' + s + f.site),
+    () => news && pick(W().FROM[f.from], f, 'from' + f.from),
+    () => pick(W().GOAL[s][f.site], f, 'goal' + s + f.site),
   );
   if (f.last) {
     add('last', 999, () => pick(LAST[s][(f.last.won ? 'won_' : 'lost_') + f.last.reason], f, 'last' + s + f.last.won + f.last.reason));
     add('score', 999, () => pick(SCORE, f, 'score'));
   }
   add('advice', 999, () => pick(ADVICE[s], f, 'adv' + s));
-  add('ways', 350, () => pick(WAYS[s][f.site], f, 'ways' + s + f.site));
-  add('count', 390, () => pick(COUNT[s], f, 'count' + s));
-  add('light', f.last ? 280 : 400, () => pick(LIGHT[s], f, 'light' + s));
+  add('ways', 350, () => pick(W().WAYS[s][f.site], f, 'ways' + s + f.site));
+  add('count', 390, () => pick(W().COUNT[s], f, 'count' + s));
+  add('light', f.last ? 280 : 400, () => pick(W().LIGHT[s], f, 'light' + s));
   return B.sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));
 }
 export const call = k => pick(CALLS[k], null, 'call' + k);
 // for tests: how much there is to say, and every sentence with the facts given
-export const pools = { RESCUE, FROM, GOAL, COUNT, WAYS, LIGHT, LAST, SCORE, ADVICE, CALLS };
+export const pools = { RESCUE, LAST, SCORE, ADVICE, CALLS };

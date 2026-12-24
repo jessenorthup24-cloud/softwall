@@ -64,7 +64,13 @@ const DB = new Int16Array(NBODY * 8),
   SB = new Float32Array(NBODY * BF),
   gen = new Uint8Array(NBODY),
   lastAge = new Float32Array(NBODY).fill(1e9);
+let rawTouch = null;
+/** once per map: everything here speaks of the buffers of the map that is loaded */
 export function init() {
+  banks = [];
+  for (const o of [byName, shared]) for (const k in o) delete o[k];
+  quadList.length = 0;
+  steelSlotOf.clear();
   R = G.world.rec;
   dyn = R.dyn;
   fx = G.fx;
@@ -81,7 +87,7 @@ export function init() {
   const touched = [];
   surfs.forEach((s, i) => (s.ri = i));
   // every mask change goes through touch(); remember the rectangle until the next tick
-  const touch = atlas.touch;
+  const touch = (rawTouch ||= atlas.touch);
   atlas.touch = function (s, x0, y0, x1, y1) {
     if (!busy && recording) {
       const t = tap[s.ri];
@@ -279,8 +285,7 @@ export function init() {
   });
   const Y = G.yard;
   if (Y) {
-    buffer('leaves', () => Y.leaves.geometry.attributes.position);
-    buffer('grass', () => Y.tufts.geometry.attributes.gi);
+    for (const n in Y.watch) buffer(n, Y.watch[n]); // what else outdoors can change
     Y.over.meshes.forEach((m, i) => {
       buffer('yardP' + i, () => m.geometry.attributes.position);
       buffer('yardD' + i, () => m.geometry.attributes.dat);

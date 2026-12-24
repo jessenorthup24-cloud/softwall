@@ -18,7 +18,7 @@ const HP = {
   dirt: 20,
   drywall: 30,
 };
-class Build {
+export class Build {
   constructor(type) {
     this.type = type;
     this.parts = [];
@@ -66,7 +66,7 @@ class Build {
     return this.parts.push(q) - 1;
   }
 }
-const D = {}; // designs: D.name(build, ...args)
+export const D = {}; // designs: D.name(build, ...args)
 const F = 'fabric',
   WD = 'wood_dark',
   WL = 'wood_light',
@@ -1704,7 +1704,15 @@ const CLUTTER = new Set([
   'cuerack',
   'heights',
 ]);
-export function buildProps({ rooms, stairs, panels, roof }) {
+export const TONE = {
+  WARM: [0.8, 0.56, 0.33],
+  SOFT: [0.74, 0.58, 0.41],
+  COOL: [0.72, 0.88, 1.0],
+  FIRE: [1.0, 0.42, 0.13],
+  BULB: [1.0, 0.68, 0.38],
+};
+/** the tools to furnish a building with. After the last piece: finish() hangs the doors, puts the names over them and lays the skirting boards */
+export function furnisher({ rooms, stairs, panels }) {
   const props = [],
     lamps = [],
     n = {},
@@ -1746,14 +1754,196 @@ export function buildProps({ rooms, stairs, panels, roof }) {
     lamps.push({ id, pos: [x, y, z], color, power, prop: null });
     return id;
   };
-  const WARM = [0.8, 0.56, 0.33],
-    SOFT = [0.74, 0.58, 0.41],
-    COOL = [0.72, 0.88, 1.0],
-    FIRE = [1.0, 0.42, 0.13],
-    BULB = [1.0, 0.68, 0.38];
   const hang = (rid, x, z, type, id, color, power, ...args) =>
     on(rid, x, z, type, 0, 2.748, L(id, x, room(rid).min[1] + 2.05, z, color, power), ...args);
-
+  // leaf: the picture of the door in this opening or null, signs: room -> words over its doors, skirt: the board along the walls of this room or null
+  function finish({ leaf, signs, fromOutside = new Set(), hallway = /hall/, skirt }) {
+    // ── door leaves folded open against the wall, room signs over the doors, skirting boards
+    const boxOf = (p, q) => {
+      const c = Math.cos(p.yaw),
+        s2 = Math.sin(p.yaw),
+        hx = Math.abs((c * q.s[0]) / 2) + Math.abs((s2 * q.s[2]) / 2),
+        hz = Math.abs((s2 * q.s[0]) / 2) + Math.abs((c * q.s[2]) / 2),
+        x = p.pos[0] + c * q.p[0] + s2 * q.p[2],
+        z = p.pos[2] - s2 * q.p[0] + c * q.p[2],
+        y = p.pos[1] + q.p[1];
+      return [x - hx, y - q.s[1] / 2, z - hz, x + hx, y + q.s[1] / 2, z + hz];
+    };
+    const inside = (x, y, z) => rooms.find(r => x > r.min[0] && x < r.max[0] && z > r.min[2] && z < r.max[2] && y > r.min[1] && y < r.max[1]),
+      walls = panels.filter(p => p.kind === 'wall'),
+      noDoor = [];
+    const used = [];
+    for (const p of props) for (const q of p.parts) if (p.type !== 'rug') used.push(boxOf(p, q));
+    // no leaf folded back into the outside steps
+    for (const s of stairs)
+      if (s.mat === 'concrete') {
+        const h = s.w / 2;
+        used.push([s.from[0] + 0.05, s.from[1], s.from[2] - h, s.to[0], s.to[1], s.from[2] + h]);
+      }
+    const clash = b => used.some(u => u[0] < b[3] && u[3] > b[0] && u[1] < b[4] && u[4] > b[1] && u[2] < b[5] && u[5] > b[2]);
+    for (const p of walls)
+      for (const o of p.openings)
+        if (o.kind === 'door' && leaf(o)) {
+          const X = p.u[0] === 1,
+            base = X ? p.origin[0] : p.origin[2],
+            c = X ? p.origin[2] : p.origin[0],
+            y = p.origin[1],
+            a0 = base + o.x,
+            a1 = a0 + o.w,
+            leaves = o.w > 1.5 ? 2 : 1,
+            w = o.w / leaves - 0.07;
+          let hung = 0;
+          const line = walls.filter(
+              q => (q.u[0] === 1) === X && Math.abs((X ? q.origin[2] : q.origin[0]) - c) < 0.01 && Math.abs(q.origin[1] - y) < 0.01,
+            ),
+            solidAt = m =>
+              line.some(q => {
+                const b = X ? q.origin[0] : q.origin[2];
+                return m > b && m < b + q.w && q.h > 2.2 && !q.openings.some(k => m > b + k.x - 0.12 && m < b + k.x + k.w + 0.12 && k.y < 2.2);
+              });
+          const opts = [];
+          for (const side of [1, -1]) for (const end of leaves === 2 ? [0, 1] : [0, 1]) opts.push([side, end]);
+          opts.sort((A, B2) => {
+            const q = ([s3]) => {
+              const r = inside(X ? (a0 + a1) / 2 : c + s3 * 0.4, y + 1, X ? c + s3 * 0.4 : (a0 + a1) / 2);
+              return !r ? 2 : hallway.test(r.id) ? 1 : 0;
+            };
+            return q(A) - q(B2);
+          });
+          const doneEnd = new Set();
+          for (const [side, end] of opts) {
+            if (hung >= leaves || doneEnd.has(end)) continue;
+            const h0 = end ? a1 + 0.1 : a0 - 0.1,
+              h1 = end ? h0 + w : h0 - w,
+              off = c + side * (p.t / 2 + 0.062);
+            let ok = true;
+            for (let t = 0.05; t <= 1; t += 0.1)
+              if (!solidAt(h0 + (h1 - h0) * t)) {
+                ok = false;
+                break;
+              }
+            const lo = Math.min(h0, h1),
+              hi = Math.max(h0, h1),
+              pad = 0.035,
+              b = X ? [lo, y + 0.03, off - pad, hi, y + 2.18, off + pad] : [off - pad, y + 0.03, lo, off + pad, y + 2.18, hi];
+            for (const q of walls)
+              if ((q.u[0] === 1) !== X) {
+                const m = X ? q.origin[0] : q.origin[2],
+                  u0 = X ? q.origin[2] : q.origin[0];
+                if (Math.abs(q.origin[1] - y) < 0.01 && off > u0 - 0.2 && off < u0 + q.w + 0.2 && m > lo - 0.12 && m < hi + 0.12) ok = false;
+              }
+            if (!ok || clash(b)) continue;
+            const P = X ? [h0, y, off] : [off, y, h0],
+              yaw = X ? (h1 > h0 ? 0 : PI) : h1 > h0 ? -PI / 2 : PI / 2;
+            put('door', ...P, yaw, w, leaf(o));
+            used.push(b);
+            hung++;
+            doneEnd.add(end);
+          }
+          if (!hung)
+            for (const [side, end] of opts) {
+              // no wall free beside it: let the leaf stand open into the room, in line with the jamb
+              const e = end ? a1 + 0.035 : a0 - 0.035,
+                n0 = c + side * (p.t / 2 + 0.035),
+                n1 = n0 + side * w,
+                lo = Math.min(n0, n1),
+                hi = Math.max(n0, n1),
+                pad = 0.03,
+                b = X ? [e - pad, y + 0.03, lo, e + pad, y + 2.18, hi] : [lo, y + 0.03, e - pad, hi, y + 2.18, e + pad],
+                far = inside(X ? e : n1, y + 1, X ? n1 : e);
+              if (
+                !far ||
+                clash(b) ||
+                walls.some(q => {
+                  const qx = q.u[0] === 1,
+                    u0 = qx ? q.origin[0] : q.origin[2],
+                    k = qx ? q.origin[2] : q.origin[0];
+                  if (Math.abs(q.origin[1] - y) > 0.01 || q === p) return false;
+                  const cu = qx ? [b[0], b[3]] : [b[2], b[5]],
+                    ck = qx ? [b[2], b[5]] : [b[0], b[3]];
+                  return cu[1] > u0 && cu[0] < u0 + q.w && ck[0] < k + q.t / 2 && ck[1] > k - q.t / 2 && !(qx === X && Math.abs(k - c) < 0.01);
+                })
+              )
+                continue;
+              put(
+                'door',
+                X ? e : n0,
+                y,
+                X ? n0 : e,
+                X ? (side > 0 ? -PI / 2 : PI / 2) : side > 0 ? 0 : PI,
+                w,
+                leaf(o),
+              );
+              used.push(b);
+              hung = 1;
+              break;
+            }
+          if (!hung) noDoor.push(o.id);
+          for (const side of [1, -1]) {
+            const m = (a0 + a1) / 2,
+              here = inside(X ? m : c + side * 0.4, y + 1, X ? c + side * 0.4 : m),
+              there = inside(X ? m : c - side * 0.4, y + 1, X ? c - side * 0.4 : m);
+            if (!there || !signs[there.id] || (!here && !fromOutside.has(there.id))) continue;
+            const f = c + side * (p.t / 2 + 0.004);
+            put('sign', X ? m : f, y + 2.42, X ? f : m, X ? (side > 0 ? 0 : PI) : (side * PI) / 2, signs[there.id]);
+          }
+        }
+    layoutNotes.noDoor = noDoor;
+    for (const p of walls)
+      if (p.type !== 'concrete' && p.origin[1] % 3 === 0 && p.h > 2)
+        for (const side of [1, -1]) {
+          const X = p.u[0] === 1,
+            base = X ? p.origin[0] : p.origin[2],
+            c = X ? p.origin[2] : p.origin[0],
+            m = base + p.w / 2,
+            r = inside(X ? m : c + side * 0.3, p.origin[1] + 0.5, X ? c + side * 0.3 : m);
+          if (!r || !skirt(r)) continue;
+          const e0 = base,
+            cuts = [];
+          let a = e0 + (p.openings.length ? 0 : 0);
+          const ds = p.openings.filter(o => o.y === 0).sort((q, k) => q.x - k.x);
+          for (const o of ds) {
+            cuts.push([a, base + o.x - 0.085]);
+            a = base + o.x + o.w + 0.085;
+          }
+          cuts.push([a, base + p.w]);
+          for (const [s0, s1] of cuts)
+            if (s1 - s0 > 0.2) {
+              const f = c + side * (p.t / 2 + 0.001),
+                mm = (s0 + s1) / 2;
+              put('skirt', X ? mm : f, p.origin[1], X ? f : mm, X ? (side > 0 ? 0 : PI) : (side * PI) / 2, s1 - s0, skirt(r));
+            }
+        }
+    for (const l of lamps) for (let i = 0; i < props.length && !l.prop; i++) if (props[i].parts.some(p => p.lamp === l.id)) l.prop = props[i].id;
+    return { props, lamps };
+  }
+  return { props, lamps, room, half, put, at, on, L, hang, finish };
+}
+const SIGNS = {
+  kitchen: 'KITCHEN',
+  dining: 'DINING',
+  living: 'LIVING',
+  pantry: 'PANTRY',
+  garage: 'GARAGE',
+  mud: 'MUDROOM',
+  master: 'MASTER',
+  kids: 'KIDS',
+  bath: 'BATH',
+  study: 'STUDY',
+  dressing: 'DRESSING',
+  workshop: 'WORKSHOP',
+  rec: 'REC ROOM',
+  boiler: 'BOILER',
+  bhall: 'CELLAR',
+  terrace: 'TERRACE',
+  laundry: 'LAUNDRY',
+  hall: 'HALL',
+  passage: 'HALL',
+};
+export function buildProps({ rooms, stairs, panels, roof }) {
+  const { props, put, at, on, L, hang, finish } = furnisher({ rooms, stairs, panels }),
+    { WARM, SOFT, COOL, FIRE, BULB } = TONE,
+    PI = Math.PI;
   // ── living room
   at('living', 'w', 3.375, 'fireplace', 0, L('l_fire', -8.3, 0.5, 3.375, FIRE, 1.5));
   on('living', -6.35, 3.3, 'rug', 0, 0, 2.9, 2.4);
@@ -2118,184 +2308,11 @@ export function buildProps({ rooms, stairs, panels, roof }) {
   north('shutters', 7.5, 4, 1.5, 1.25);
   south('sconce', 0.86, 1.75, L('l_porch', 0.86, 2.0, 7.1, WARM, 0.8));
   north('sconce', -0.05, 1.9, L('l_patio', 0, 2.0, -7.1, WARM, 0.7));
-  // ── door leaves folded open against the wall, room signs over the doors, skirting boards
-  const boxOf = (p, q) => {
-    const c = Math.cos(p.yaw),
-      s2 = Math.sin(p.yaw),
-      hx = Math.abs((c * q.s[0]) / 2) + Math.abs((s2 * q.s[2]) / 2),
-      hz = Math.abs((s2 * q.s[0]) / 2) + Math.abs((c * q.s[2]) / 2),
-      x = p.pos[0] + c * q.p[0] + s2 * q.p[2],
-      z = p.pos[2] - s2 * q.p[0] + c * q.p[2],
-      y = p.pos[1] + q.p[1];
-    return [x - hx, y - q.s[1] / 2, z - hz, x + hx, y + q.s[1] / 2, z + hz];
-  };
-  const inside = (x, y, z) => rooms.find(r => x > r.min[0] && x < r.max[0] && z > r.min[2] && z < r.max[2] && y > r.min[1] && y < r.max[1]),
-    walls = panels.filter(p => p.kind === 'wall'),
-    noDoor = [];
-  const used = [];
-  for (const p of props) for (const q of p.parts) if (p.type !== 'rug') used.push(boxOf(p, q));
-  // no leaf folded back into the outside steps
-  for (const s of stairs)
-    if (s.mat === 'concrete') {
-      const h = s.w / 2;
-      used.push([s.from[0] + 0.05, s.from[1], s.from[2] - h, s.to[0], s.to[1], s.from[2] + h]);
-    }
-  const clash = b => used.some(u => u[0] < b[3] && u[3] > b[0] && u[1] < b[4] && u[4] > b[1] && u[2] < b[5] && u[5] > b[2]);
-  for (const p of walls)
-    for (const o of p.openings)
-      if (o.kind === 'door') {
-        const X = p.u[0] === 1,
-          base = X ? p.origin[0] : p.origin[2],
-          c = X ? p.origin[2] : p.origin[0],
-          y = p.origin[1],
-          a0 = base + o.x,
-          a1 = a0 + o.w,
-          leaves = o.w > 1.5 ? 2 : 1,
-          w = o.w / leaves - 0.07;
-        let hung = 0;
-        const line = walls.filter(
-            q => (q.u[0] === 1) === X && Math.abs((X ? q.origin[2] : q.origin[0]) - c) < 0.01 && Math.abs(q.origin[1] - y) < 0.01,
-          ),
-          solidAt = m =>
-            line.some(q => {
-              const b = X ? q.origin[0] : q.origin[2];
-              return m > b && m < b + q.w && q.h > 2.2 && !q.openings.some(k => m > b + k.x - 0.12 && m < b + k.x + k.w + 0.12 && k.y < 2.2);
-            });
-        const opts = [];
-        for (const side of [1, -1]) for (const end of leaves === 2 ? [0, 1] : [0, 1]) opts.push([side, end]);
-        opts.sort((A, B2) => {
-          const q = ([s3]) => {
-            const r = inside(X ? (a0 + a1) / 2 : c + s3 * 0.4, y + 1, X ? c + s3 * 0.4 : (a0 + a1) / 2);
-            return !r ? 2 : /hall|landing|passage/.test(r.id) ? 1 : 0;
-          };
-          return q(A) - q(B2);
-        });
-        const doneEnd = new Set();
-        for (const [side, end] of opts) {
-          if (hung >= leaves || doneEnd.has(end)) continue;
-          const h0 = end ? a1 + 0.1 : a0 - 0.1,
-            h1 = end ? h0 + w : h0 - w,
-            off = c + side * (p.t / 2 + 0.062);
-          let ok = true;
-          for (let t = 0.05; t <= 1; t += 0.1)
-            if (!solidAt(h0 + (h1 - h0) * t)) {
-              ok = false;
-              break;
-            }
-          const lo = Math.min(h0, h1),
-            hi = Math.max(h0, h1),
-            pad = 0.035,
-            b = X ? [lo, y + 0.03, off - pad, hi, y + 2.18, off + pad] : [off - pad, y + 0.03, lo, off + pad, y + 2.18, hi];
-          for (const q of walls)
-            if ((q.u[0] === 1) !== X) {
-              const m = X ? q.origin[0] : q.origin[2],
-                u0 = X ? q.origin[2] : q.origin[0];
-              if (Math.abs(q.origin[1] - y) < 0.01 && off > u0 - 0.2 && off < u0 + q.w + 0.2 && m > lo - 0.12 && m < hi + 0.12) ok = false;
-            }
-          if (!ok || clash(b)) continue;
-          const front = o.id === 'door_front',
-            P = X ? [h0, y, off] : [off, y, h0],
-            yaw = X ? (h1 > h0 ? 0 : PI) : h1 > h0 ? -PI / 2 : PI / 2;
-          put('door', ...P, yaw, w, front ? 'door_front' : 'door_white');
-          used.push(b);
-          hung++;
-          doneEnd.add(end);
-        }
-        if (!hung)
-          for (const [side, end] of opts) {
-            // no wall free beside it: let the leaf stand open into the room, in line with the jamb
-            const e = end ? a1 + 0.035 : a0 - 0.035,
-              n0 = c + side * (p.t / 2 + 0.035),
-              n1 = n0 + side * w,
-              lo = Math.min(n0, n1),
-              hi = Math.max(n0, n1),
-              pad = 0.03,
-              b = X ? [e - pad, y + 0.03, lo, e + pad, y + 2.18, hi] : [lo, y + 0.03, e - pad, hi, y + 2.18, e + pad],
-              far = inside(X ? e : n1, y + 1, X ? n1 : e);
-            if (
-              !far ||
-              clash(b) ||
-              walls.some(q => {
-                const qx = q.u[0] === 1,
-                  u0 = qx ? q.origin[0] : q.origin[2],
-                  k = qx ? q.origin[2] : q.origin[0];
-                if (Math.abs(q.origin[1] - y) > 0.01 || q === p) return false;
-                const cu = qx ? [b[0], b[3]] : [b[2], b[5]],
-                  ck = qx ? [b[2], b[5]] : [b[0], b[3]];
-                return cu[1] > u0 && cu[0] < u0 + q.w && ck[0] < k + q.t / 2 && ck[1] > k - q.t / 2 && !(qx === X && Math.abs(k - c) < 0.01);
-              })
-            )
-              continue;
-            put(
-              'door',
-              X ? e : n0,
-              y,
-              X ? n0 : e,
-              X ? (side > 0 ? -PI / 2 : PI / 2) : side > 0 ? 0 : PI,
-              w,
-              o.id === 'door_front' ? 'door_front' : 'door_white',
-            );
-            used.push(b);
-            hung = 1;
-            break;
-          }
-        if (!hung) noDoor.push(o.id);
-        const NAME = {
-          kitchen: 'KITCHEN',
-          dining: 'DINING',
-          living: 'LIVING',
-          pantry: 'PANTRY',
-          garage: 'GARAGE',
-          mud: 'MUDROOM',
-          master: 'MASTER',
-          kids: 'KIDS',
-          bath: 'BATH',
-          study: 'STUDY',
-          dressing: 'DRESSING',
-          workshop: 'WORKSHOP',
-          rec: 'REC ROOM',
-          boiler: 'BOILER',
-          bhall: 'CELLAR',
-          terrace: 'TERRACE',
-          laundry: 'LAUNDRY',
-          hall: 'HALL',
-          passage: 'HALL',
-        };
-        for (const side of [1, -1]) {
-          const m = (a0 + a1) / 2,
-            here = inside(X ? m : c + side * 0.4, y + 1, X ? c + side * 0.4 : m),
-            there = inside(X ? m : c - side * 0.4, y + 1, X ? c - side * 0.4 : m);
-          if (!there || !NAME[there.id] || (!here && there.id !== 'boiler' && there.id !== 'mud')) continue;
-          const f = c + side * (p.t / 2 + 0.004);
-          put('sign', X ? m : f, y + 2.42, X ? f : m, X ? (side > 0 ? 0 : PI) : (side * PI) / 2, NAME[there.id]);
-        }
-      }
-  layoutNotes.noDoor = noDoor;
-  for (const p of walls)
-    if (p.type !== 'concrete' && p.origin[1] % 3 === 0 && p.h > 2)
-      for (const side of [1, -1]) {
-        const X = p.u[0] === 1,
-          base = X ? p.origin[0] : p.origin[2],
-          c = X ? p.origin[2] : p.origin[0],
-          m = base + p.w / 2,
-          r = inside(X ? m : c + side * 0.3, p.origin[1] + 0.5, X ? c + side * 0.3 : m);
-        if (!r || !/living|dining|hall|passage|landing|master|kids|study|dressing/.test(r.id) || r.level < 0) continue;
-        const e0 = base,
-          cuts = [];
-        let a = e0 + (p.openings.length ? 0 : 0);
-        const ds = p.openings.filter(o => o.y === 0).sort((q, k) => q.x - k.x);
-        for (const o of ds) {
-          cuts.push([a, base + o.x - 0.085]);
-          a = base + o.x + o.w + 0.085;
-        }
-        cuts.push([a, base + p.w]);
-        for (const [s0, s1] of cuts)
-          if (s1 - s0 > 0.2) {
-            const f = c + side * (p.t / 2 + 0.001),
-              mm = (s0 + s1) / 2;
-            put('skirt', X ? mm : f, p.origin[1], X ? f : mm, X ? (side > 0 ? 0 : PI) : (side * PI) / 2, s1 - s0, r.id === 'study' ? WD : WW);
-          }
-      }
-  for (const l of lamps) for (let i = 0; i < props.length && !l.prop; i++) if (props[i].parts.some(p => p.lamp === l.id)) l.prop = props[i].id;
-  return { props, lamps };
+  return finish({
+    leaf: o => (o.id === 'door_front' ? 'door_front' : 'door_white'),
+    signs: SIGNS,
+    fromOutside: new Set(['boiler', 'mud']),
+    hallway: /hall|landing|passage/,
+    skirt: r => (/living|dining|hall|passage|landing|master|kids|study|dressing/.test(r.id) && r.level >= 0 ? (r.id === 'study' ? WD : WW) : null),
+  });
 }

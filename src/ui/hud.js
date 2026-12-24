@@ -452,7 +452,7 @@ function onPhase(e) {
     banner('Go quietly', 'Nobody knows you are here', 'hot');
     op(E.cd, 0);
   } else if (e.phase === 'action') {
-    banner(at ? 'Breach' : 'Hold', at ? 'Plant in ' + site + ' or clear the house' : 'Keep them out of ' + site, at ? 'hot' : 'info');
+    banner(at ? 'Breach' : 'Hold', at ? 'Plant in ' + site + ' or clear the ' + G.map.words.it : 'Keep them out of ' + site, at ? 'hot' : 'info');
     op(E.cd, 0);
   }
   coach.onPhase(e);
