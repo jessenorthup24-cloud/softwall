@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The soldiers' jacket has no chest, back and sides: the armour sits there. This closes it with cloth for the hostage and writes
-src/body/shirt.js. python3 tools/look/shirt.py [preview.npz]"""
+"""The hostage's shirt. The soldiers' jacket has no chest, back and sides, as the armour sits there, and its sleeves tear open under the arm when the
+arms go up. So the shirt is made anew in one piece: trunk after the jacket, shoulders and sleeves around the bones, one skin over all of it.
+Writes src/body/shirt.js. python3 tools/look/shirt.py [preview.npz]"""
 import base64, json, struct, sys
 from pathlib import Path
 import numpy as np
@@ -11,94 +12,44 @@ hl = struct.unpack('<I', raw[4:8])[0]
 H = json.loads(raw[8:8 + hl])
 view = lambda k, t: np.frombuffer(raw, t, H['views'][k][1] // np.dtype(t).itemsize, 8 + hl + H['views'][k][0])
 pos = np.array(H['min']) + view('position', '<u2').reshape(-1, 4)[:, :3] / 65535 * np.array(H['size'])
-nor = view('normal', 'i1').reshape(-1, 4)[:, :3] / 127
 sj, sw, index = view('skinIndex', 'u1').reshape(-1, 4), view('skinWeight', 'u1').reshape(-1, 4) / 255, view('index', '<u2')
-jacket = [index[p['start']:p['start'] + p['count']].reshape(-1, 3).astype(int) for l in (0, 1) for p in H['parts'] if p['name'] == 'jacket' and p['lod'] == l]
-NJ = int(sj.max()) + 1
+jacket = next(index[p['start']:p['start'] + p['count']].reshape(-1, 3).astype(int) for p in H['parts'] if p['name'] == 'jacket' and p['lod'] == 0)
+NJ, TURN, SHOULDER = 68, {1: 66, -1: 67}, {1: 60, -1: 63}  # TURN: halfway through the twist of the upper arm; three bones each: a quarter, half and three quarters of the way from collar bone to arm, src/dw/body/index.js makes them
+CLAV = {1: 6, -1: 25}
 dense = np.zeros((len(pos), NJ))
 for k in range(4):
     np.add.at(dense, (np.arange(len(pos)), sj[:, k]), sw[:, k])
-arm = dense[:, [j for j in range(NJ) if j in (7, 8, 26, 27) or j >= 52]].sum(1)
+LIMB = {1: [7, 8, 53, 58, 52, 66], -1: [26, 27, 55, 59, 54, 67]}  # arm, forearm, its twist, elbow; arm without twist, with half of it
+JOINT = np.array([[.19607, 1.45336, .02018], [.37025, 1.25374, .01789], [.51059, 1.11988, .21717]])  # shoulder, elbow, wrist
+step = lambda x, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 
-def ragged(t):
-    """the frayed edge the armour used to hide: the lip over the waist, and the hem on chest and back. Not the armpits: they move with the arm"""
-    c, a = pos[t].mean(1), arm[t].mean(1)
-    return (c[:, 1] > 1.157) & (c[:, 1] < 1.345) & (np.abs(c[:, 0]) < .215) & (a < np.where(c[:, 1] < 1.25, .8, .06))
-
-drop = [ragged(t) for t in jacket]
-
-def ease(t):
-    """the deep crease under the arm opens like a pocket when the arms go up: smoothed out, bones and all. Points that change, by old number"""
-    ids = np.unique(t)
-    keys, back = np.unique(np.round(pos[ids], 4), axis=0, return_inverse=True)
-    back = back.ravel()
-    w = np.zeros(int(ids.max()) + 1, int)
-    w[ids] = back
-    e = np.vstack([w[t][:, [0, 1]], w[t][:, [1, 2]], w[t][:, [2, 0]]])
-    e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], 1), axis=0)
-    q, d = keys.copy(), np.zeros((len(keys), NJ))
-    d[back] = dense[ids]
-    c = np.linalg.norm((keys - [0, 1.335, .02]) * [1, .9, .8] - np.sign(keys[:, :1]) * [.185, 0, 0], axis=1)
-    m = np.clip((.135 - c) / .055, 0, 1)
-    m = (m * m * (3 - 2 * m))[:, None]
-    n = np.bincount(e.ravel(), minlength=len(keys))[:, None]
-    def pull(x, times, k):
-        for _ in range(times):
-            a = np.zeros_like(x)
-            np.add.at(a, e[:, 0], x[e[:, 1]])
-            np.add.at(a, e[:, 1], x[e[:, 0]])
-            x = x + k * m * (a / np.maximum(n, 1) - x)
-        return x
-    q, d = pull(q, 14, .6), pull(d, 40, .7)
-    f = np.cross(q[w[t][:, 1]] - q[w[t][:, 0]], q[w[t][:, 2]] - q[w[t][:, 0]])
-    g = np.zeros_like(q)
-    for k in range(3):
-        np.add.at(g, w[t][:, k], f)
-    g /= np.linalg.norm(g, axis=1, keepdims=True) + 1e-12
-    out = nor[ids] * (1 - m[back]) + g[back] * m[back]
-    new = m[back, 0] > 0
-    return ids[new], q[back][new], out[new] / np.linalg.norm(out[new], axis=1, keepdims=True), d[back][new]
-
-eased = [ease(t) for t in jacket]
-ids, q, g, d = eased[0]
-pos, nor, dense = pos.copy(), nor.copy(), dense.copy()
-tri = jacket[0][~drop[0]]
-pos0, nor0, dense0 = pos.copy(), nor.copy(), dense.copy()
-pos[ids], nor[ids], dense[ids] = q, g, d
-trunk = dense[:, :6].sum(1)[tri].mean(1) > .35
-
-# distance from the spine, by angle and height
-ZC, NA, Y = .035, 80, np.linspace(1.105, 1.515, 34)
-A, B, C = (pos[tri[:, i]] for i in range(3))
-R, W, E = np.full((len(Y), NA), np.nan), np.zeros((len(Y), NA, NJ)), np.zeros((len(Y), NA, 3))
-ang = np.abs((np.arange(NA) + NA // 2) % NA - NA // 2) / NA * 360  # from the front
-side = np.minimum(ang, 180 - ang) > 52
-dirs = [np.array([np.sin(a), 0, np.cos(a)]) for a in np.arange(NA) / NA * 2 * np.pi]
+# ---- the trunk: distance from the spine, by angle and height
+ZC, NA, Y = .035, 80, np.linspace(1.03, 1.58, 56)
+trunk = jacket[dense[:, :6].sum(1)[jacket].mean(1) > .35]
+A, B, C = (pos[trunk[:, i]] for i in range(3))
+mid = (A + B + C) / 3
+frayed = (mid[:, 1] > 1.157) & (mid[:, 1] < 1.345) & (np.abs(mid[:, 0]) < .215)  # the edge the armour used to hide
+A, B, C = A[~frayed], B[~frayed], C[~frayed]
+R = np.full((len(Y), NA), np.nan)
+TH = np.arange(NA) / NA * 2 * np.pi
 for i, y in enumerate(Y):
-    for a, d in enumerate(dirs):
+    for a, t in enumerate(TH):
+        d = np.array([np.sin(t), 0, np.cos(t)])
         e1, e2, s = B - A, C - A, np.array([0, y, ZC]) - A
         h = np.cross(d, e2)
         det = (e1 * h).sum(1)
         f = np.where(np.abs(det) > 1e-12, 1 / np.where(det == 0, 1, det), 0)
         q = np.cross(s, e1)
         u, v, t = f * (s * h).sum(1), f * (q @ d), f * (e2 * q).sum(1)
-        ok = (f != 0) & (u >= -1e-3) & (v >= -1e-3) & (u + v <= 1.001) & (t > .03)
-        pit = side[a] and y > 1.18  # the inner wall of the sleeve
-        ok &= (t > .12) & (t < .215) & (y > 1.285) if pit else trunk
-        if ok.any():
-            j = np.where(ok, t, 9).argmin() if pit else np.where(ok, t, -1).argmax()
-            R[i, a] = t[j]
-            W[i, a] = dense[tri[j]].T @ [1 - u[j] - v[j], u[j], v[j]]
-            E[i, a] = nor[tri[j]].T @ [1 - u[j] - v[j], u[j], v[j]]
+        ok = (f != 0) & (u >= -1e-3) & (v >= -1e-3) & (u + v <= 1.001) & (t > .03) & (t < .2)
+        if ok.any() and not (abs(np.sin(TH[a])) > .72 and 1.18 < y < 1.5):  # not where the sleeve begins
+            R[i, a] = t[ok].max()
+for i, y in enumerate(Y):  # how wide it is there
+    for a in (NA // 4, NA * 3 // 4):
+        if 1.3 < y < 1.47:
+            R[i, a] = np.interp(y, [1.3, 1.36, 1.42, 1.47], [.172, .172, .160, .140])
+R = np.where(np.isnan(R), R[:, -np.arange(NA) % NA], R)
 known = ~np.isnan(R)
-# the hole itself: what hangs together with the middle of the chest, without the armholes
-hole, todo = np.zeros_like(known), [(int(np.abs(Y - 1.3).argmin()), 0)]
-while todo:
-    i, a = todo.pop()
-    if not 0 <= i < len(Y) or hole[i, a % NA] or known[i, a % NA] or (Y[i] > 1.36 and side[a % NA]):
-        continue
-    hole[i, a % NA] = True
-    todo += [(i + 1, a), (i - 1, a), (i, a + 1), (i, a - 1)]
 
 def spread(M, stiff):
     """fills the unknown cells smoothly; stiff: 0 like a drumhead, more like sheet metal"""
@@ -111,14 +62,11 @@ def spread(M, stiff):
                 if 0 <= i + di < len(Y):
                     L[idx[i, a], idx[i, a]] += k
                     L[idx[i, a], idx[i + di, (a + da) % NA]] -= k
-    K = L + stiff * (L @ L)
     k, u = known.ravel(), ~known.ravel()
-    F = M.reshape(n, -1).copy()
-    F[u] = np.linalg.solve(K[np.ix_(u, u)], -K[np.ix_(u, k)] @ F[k])
+    F = np.where(known, M, 0).ravel()
+    K = L[u] + stiff * (L[u] @ L)
+    F[u] = np.linalg.solve(K[:, u], -K[:, k] @ F[k])
     return F.reshape(M.shape)
-
-r = spread(np.where(known, R, 0), 2.5)
-w = np.clip(spread(np.where(known[..., None], W, 0), 0), 0, None)
 
 def blur(m, n):
     for _ in range(n):
@@ -126,73 +74,198 @@ def blur(m, n):
         m = (m * 2 + p[2:] + p[:-2] + np.roll(m, 1, 1) + np.roll(m, -1, 1)) / 6
     return m
 
-inner = np.clip(blur(hole.astype(float), 5) * 2 - 1, 0, 1)  # 0 at the seam, 1 well inside
-th, yy = np.meshgrid(np.arange(NA) / NA * 2 * np.pi, Y)
-for i in range(len(Y))[::-1]:
-    print('%.3f' % Y[i], ''.join('o' if h else '#' if k else '.' for h, k in zip(np.roll(hole[i], NA // 2), np.roll(known[i], NA // 2))), np.round(r[i, NA // 4 - 4:NA // 4 + 5:2], 3))
+r = spread(R, 2.5)
+r = (r + r[:, -np.arange(NA) % NA]) / 2
+th, yy = np.meshgrid(TH, Y)
+r = blur(r, 2) + (blur(r, 14) - blur(r, 2)) * step(yy, 1.15, 1.2)
 # cloth hangs: long soft folds from the shoulders down, a little bunched over the belt
 fold = np.sin(th * 7 + 5 * (yy - 1.3) * np.sign(np.sin(th)) + .8 * np.sin(yy * 21)) * .5 + np.sin(th * 13 - yy * 17 + 1.7) * .3 + np.sin(yy * 60 + np.sin(th * 3) * 2) * .25 * np.clip((1.24 - yy) * 10, 0, 1)
-r = r + inner * (.0032 * fold + .001)
-r = r - .0016 * (1 - np.clip(blur(hole.astype(float), 1) * 1.6, 0, 1))  # under the edge of the jacket
-P = np.stack([np.sin(th) * r, yy, ZC + np.cos(th) * r], -1)
-du, dv = np.roll(P, -1, 1) - np.roll(P, 1, 1), np.gradient(P, axis=0)
-N = np.cross(du, dv)
-N /= np.linalg.norm(N, axis=-1, keepdims=True)
-# at the seam it catches the light like the jacket next to it
-E = spread(np.where(known[..., None], E, 0), 0)
-E /= np.linalg.norm(E, axis=-1, keepdims=True) + 1e-9
-soft = np.clip(blur(hole.astype(float), 3) * 1.6 - .8, 0, 1)[..., None]
-N = E * (1 - soft) + N * soft
-N /= np.linalg.norm(N, axis=-1, keepdims=True)
-under, use = {}, hole.copy()
-for k in range(1, 6):  # how far it goes on under the jacket: further for the coarse one
-    p = np.pad(use, ((1, 1), (0, 0)))
-    use = use | p[2:] | p[:-2] | np.roll(use, 1, 1) | np.roll(use, -1, 1)
-    under[{3: 1, 5: 2}.get(k, 0)] = use
+r += .0048 * fold * step(yy, 1.1, 1.16) * (1 - step(yy, 1.40, 1.48))
+r -= .007 * (1 - step(yy, 1.06, 1.09))  # tucked in behind the belt
 
-def mesh(step):
-    use = under[step]
-    rows, cols = sorted({*range(0, len(Y), step), len(Y) - 1}), list(range(0, NA, step))
-    ids, V, I = {}, [], []
-    def v(i, a):
-        if (i, a) not in ids:
-            ids[i, a] = len(V)
-            V.append((i, a))
-        return ids[i, a]
-    for i, i2 in zip(rows, rows[1:]):
-        for a in cols:
-            a2 = (a + step) % NA
-            if hole[i:i2 + 1, [x % NA for x in range(a, a + step + 1)]].any() or all(use[c] for c in ((i, a), (i2, a), (i, a2), (i2, a2))):
-                p, q, s, t = v(i, a), v(i, a2), v(i2, a2), v(i2, a)
-                I += [p, q, s, p, s, t]
-    return V, I
+def radial(p):
+    """how far outside the trunk"""
+    x, z = p[:, 0], p[:, 2] - ZC
+    rho, a = np.hypot(x, z), (np.arctan2(x, z) / (2 * np.pi) * NA) % NA
+    b = np.clip((p[:, 1] - Y[0]) / (Y[1] - Y[0]), 0, len(Y) - 1.001)
+    i, j = b.astype(int), a.astype(int) % NA
+    f, g, j2 = b - i, a - np.floor(a), (j + 1) % NA
+    r0, r1 = r[i, j] * (1 - g) + r[i, j2] * g, r[i + 1, j] * (1 - g) + r[i + 1, j2] * g
+    return (rho - r0 * (1 - f) - r1 * f) / np.sqrt(1 + ((r1 - r0) / (Y[1] - Y[0])) ** 2)
+
+# ---- shoulders and sleeves
+def limb(p):
+    """how far outside the sleeve, and how far down the arm"""
+    x = p * [1, 1, 1]
+    x[:, 0] = np.abs(x[:, 0])
+    out, along, base = np.full(len(p), 9.), np.zeros(len(p)), 0
+    for a, b in zip(JOINT, JOINT[1:]):
+        u, L = (b - a) / np.linalg.norm(b - a), np.linalg.norm(b - a)
+        s = np.clip((x - a) @ u, 0, L if not base else 1)
+        w = s + base
+        c = np.interp(w, [0, .08, .16, .25, .30, .40, .47, .53], [.052, .056, .055, .052, .050, .047, .042, .036])
+        c = c + .0042 * np.sin(w * 95 + 9 * x[:, 2] + np.sign(p[:, 0])) * np.exp(-((w - .27) / .06) ** 2) + .0022 * np.sin(w * 60 + 14 * x[:, 1]) * step(w, .1, .2)
+        d = np.linalg.norm(x - a - s[:, None] * u, axis=1) - c
+        k = d < out
+        out[k], along[k] = d[k], w[k]
+        base += L
+    return out, along
+
+def yoke(p):
+    """collar bone and shoulder blade"""
+    a, b = np.array([.07, 1.487, .012]), JOINT[0] + [-.012, -.004, 0]
+    x = np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], 1)
+    s = np.clip((x - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+    return np.linalg.norm(x - a - s[:, None] * (b - a), axis=1) - (.057 - .003 * s)
+
+def join(a, b, k):
+    h = np.clip(.5 + .5 * (b - a) / k, 0, 1)
+    return b + (a - b) * h - k * h * (1 - h)
+
+field = lambda p: join(join(radial(p), yoke(p), .06), limb(p)[0], .045)
+def slope(p, e=.002):
+    return np.stack([field(p + e * d) - field(p - e * d) for d in np.eye(3)], 1) / (2 * e)
+
+# ---- one skin over it
+TOP, HEM, CUFF = 1.572, 1.035, .527
+def skin(cell):
+    lo, hi = np.array([-.60, .98, -.20]), np.array([.60, 1.62, .34])
+    n = np.ceil((hi - lo) / cell).astype(int) + 1
+    n[0] += 1 - n[0] % 2
+    lo[0] = -(n[0] - 1) / 2 * cell
+    g = np.stack(np.meshgrid(*(np.arange(k) for k in n), indexing='ij'), -1).reshape(-1, 3)
+    F = field(lo + g * cell).reshape(n)
+    cid, V, I = {}, [], []
+    corner = np.array([[a, b, c] for a in (0, 1) for b in (0, 1) for c in (0, 1)])
+    edge = [(i, j) for i in range(8) for j in range(i) if np.abs(corner[i] - corner[j]).sum() == 1]
+    neg = F < 0
+    S = sum(neg[a:n[0] - 1 + a, b:n[1] - 1 + b, c:n[2] - 1 + c].astype(int) for a, b, c in corner)
+    for c in np.argwhere((S > 0) & (S < 8)):
+        f = np.array([F[tuple(c + k)] for k in corner])
+        x = [corner[i] + (corner[j] - corner[i]) * (f[i] / (f[i] - f[j])) for i, j in edge if (f[i] < 0) != (f[j] < 0)]
+        cid[tuple(c)] = len(V)
+        V.append(lo + (c + np.mean(x, 0)) * cell)
+    for ax in range(3):
+        b, c = (ax + 1) % 3, (ax + 2) % 3
+        s = [slice(None)] * 3
+        s[ax] = slice(0, -1)
+        s2 = [slice(None)] * 3
+        s2[ax] = slice(1, None)
+        for e in np.argwhere(neg[tuple(s)] != neg[tuple(s2)]):
+            quad = []
+            for db, dc in ((0, 0), (-1, 0), (-1, -1), (0, -1)):
+                k = e.copy()
+                k[b] += db
+                k[c] += dc
+                quad.append(cid.get(tuple(k)))
+            if None in quad:
+                continue
+            p, q, s_, t = quad if neg[tuple(e)] else quad[::-1]
+            P_ = [V[k] for k in (p, q, s_, t)]
+            if np.linalg.norm(P_[0] - P_[2]) < np.linalg.norm(P_[1] - P_[3]):
+                I += [(p, q, s_), (p, s_, t)]
+            else:
+                I += [(p, q, t), (q, s_, t)]
+    V, I = np.array(V), np.array(I)
+    E = np.unique(np.sort(np.vstack([I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]]), 1), axis=0)
+    num = np.bincount(E.ravel(), minlength=len(V))[:, None]
+    for _ in range(12):  # even triangles, on the surface
+        a = np.zeros_like(V)
+        np.add.at(a, E[:, 0], V[E[:, 1]])
+        np.add.at(a, E[:, 1], V[E[:, 0]])
+        V = V + .5 * (a / num - V)
+        for _ in range(2):
+            G = slope(V)
+            V = V - np.clip(field(V), -.02, .02)[:, None] * G / np.maximum((G * G).sum(1), .3)[:, None]
+    # open at neck, waist and cuffs
+    end = limb(V)[1]
+    out = (V[:, 1] > TOP) | (V[:, 1] < HEM) & (np.abs(V[:, 0]) < .3) | (end > CUFF)
+    I = I[~out[I].all(1)]
+    V[(V[:, 1] > TOP), 1] = TOP
+    V[(V[:, 1] < HEM) & (np.abs(V[:, 0]) < .3), 1] = HEM
+    u = (JOINT[2] - JOINT[1]) / np.linalg.norm(JOINT[2] - JOINT[1])
+    for k in np.nonzero(end > CUFF)[0]:
+        V[k] -= (end[k] - CUFF) * u * [np.sign(V[k, 0]), 1, 1]
+    ids = np.unique(I)
+    new = np.zeros(len(V), int)
+    new[ids] = np.arange(len(ids))
+    V, I = V[ids], new[I]
+    N = slope(V)
+    return V, N / np.linalg.norm(N, axis=1, keepdims=True), I
+
+# ---- which bone moves what
+src = np.unique(jacket)
+sx, sl = pos[src], limb(pos[src])[1]
+def bones(V, I):
+    d = np.zeros((len(V), NJ))
+    away, along = limb(V)
+    # trunk: like the jacket at this height
+    mid = src[(dense[src][:, :6].sum(1) > .9) & (np.abs(pos[src, 0]) < .2)]
+    body = np.zeros((len(V), 6))
+    for k, y in enumerate(V[:, 1]):
+        g = np.exp(-((pos[mid, 1] - y) / .018) ** 2) + 1e-9
+        body[k] = g @ dense[mid, :6]
+    body /= body.sum(1, keepdims=True)
+    # from the ribs to the arm: evenly over the cloth in between
+    arm = away < radial(V)
+    s = np.where(arm, 1., 0.)
+    fixed = (arm & (along > .13)) | (~arm & ((np.abs(V[:, 0]) < .11) | (V[:, 1] < 1.27)))
+    E = np.unique(np.sort(np.vstack([I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]]), 1), axis=0)
+    k = 1 / np.maximum(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), 1e-4)
+    for _ in range(600):
+        a, n = np.zeros(len(V)), np.zeros(len(V))
+        np.add.at(a, E[:, 0], k * s[E[:, 1]])
+        np.add.at(a, E[:, 1], k * s[E[:, 0]])
+        np.add.at(n, E.ravel(), np.repeat(k, 2))
+        s = np.where(fixed, s, a / n)
+    s = step(s, 0, 1) * .5 + s * .5
+    for g in (1, -1):
+        m = V[:, 0] * g > 0 if g > 0 else V[:, 0] <= 0
+        own = src[(pos[src, 0] * g > .15)]
+        o = limb(pos[own])[1]
+        lw = np.zeros((len(V), 6))
+        for v in np.nonzero(m & (s > 0))[0]:
+            w = np.exp(-((o - along[v]) / .012) ** 2) + 1e-12
+            lw[v, :4] = w @ dense[own][:, LIMB[g][:4]]
+            lw[v] /= lw[v].sum()
+            a, b_ = np.interp(along[v], [.02, .11], [1, 0]), np.interp(along[v], [.11, .20], [0, 1])  # the twist, bit by bit
+            lw[v] = np.r_[lw[v, :4] * b_, a, 1 - a - b_]
+        c = .75 * step(V[:, 1], 1.36, 1.47) * step(np.abs(V[:, 0]), .03, .13) * (1 - step(V[:, 1], 1.5, 1.54))
+        b = np.zeros((len(V), NJ))
+        b[:, :6] = body * (1 - c)[:, None]
+        b[:, CLAV[g]] += c
+        at = 4 * s
+        lo = np.minimum(at.astype(int), 3)
+        f = at - lo
+        for v in np.nonzero(m)[0]:
+            for n_, z in ((lo[v], 1 - f[v]), (lo[v] + 1, f[v])):
+                if n_ == 0:
+                    d[v] += b[v] * z
+                elif n_ == 4:
+                    d[v, LIMB[g]] += lw[v] * z
+                else:
+                    d[v, SHOULDER[g] + n_ - 1] += z
+    return d
 
 out, prev = [], {}
-for lod, step in ((0, 1), (1, 2)):
-    V, I = mesh(step)
-    ids, q, g, d = eased[lod]
-    Pn = np.vstack([[P[c] for c in V], q])
-    Nn = np.vstack([[N[c] for c in V], g])
-    Wn = np.vstack([[w[c] for c in V], d])
-    b = bytearray(struct.pack('<HHH', len(Pn), len(I), len(ids)))
-    for p, n in zip(Pn, Nn):
+for lod, cell in ((0, .0165), (1, .031)):
+    V, N, I = skin(cell)
+    W = bones(V, I)
+    b = bytearray(struct.pack('<HH', len(V), I.size))
+    for p, n in zip(V, N):
         b += struct.pack('<3h3b', *(int(round(x * 1e4)) for x in p), *(int(round(x * 127)) for x in n))
-    for x in Wn:
+    for x in W:
         j = np.argsort(-x)[:4]
         x = np.round(x[j] / x[j].sum() * 255).astype(int)
         x[0] += 255 - x.sum()
         b += bytes([int(k) for k in j]) + bytes([int(k) for k in x])
-    b += struct.pack(f'<{len(I)}H', *I) + struct.pack(f'<{len(ids)}H', *ids)
-    b += np.packbits(drop[lod], bitorder='little').tobytes()
+    b += struct.pack(f'<{I.size}H', *I.ravel())
     out.append(base64.b64encode(bytes(b)).decode())
-    look = {int(k): len(V) + n for n, k in enumerate(ids)}
-    J = jacket[lod][~drop[lod]]
-    prev[f'P{lod}'], prev[f'N{lod}'] = np.vstack([pos0, Pn]), np.vstack([nor0, Nn])
-    prev[f'I{lod}'] = np.vstack([np.vectorize(lambda k: len(pos0) + look[k] if k in look else k)(J), np.array(I).reshape(-1, 3) + len(pos0)])
-    print('lod', lod, len(Pn), 'points', len(I) // 3, 'triangles', len(b), 'bytes')
+    prev.update({f'P{lod}': V, f'N{lod}': N, f'W{lod}': W, f'I{lod}': I})
+    print('lod', lod, len(V), 'points', len(I), 'triangles', len(b), 'bytes')
 (ROOT / 'src/body/shirt.js').write_text(
-    '// The front, back and sides of the shirt, where the soldiers\' jacket is open because armour sits there. Written by tools/look/shirt.py.\n'
-    '// Each level of detail: counts, then position (0.1 mm) and normal of every point, its bones and weights, the triangles; then the\n// points of the jacket that the last ones replace, and a bit for each of its triangles that is left out.\n'
+    '// The hostage\'s shirt, one piece. Written by tools/look/shirt.py.\n'
+    '// Each level of detail: counts, then position (0.1 mm) and normal of every point, its bones and weights, the triangles.\n'
     'export const SHIRT = [\n' + ''.join(f"  '{s}',\n" for s in out) + '];\n')
 if len(sys.argv) > 1:
     np.savez(sys.argv[1], **prev)

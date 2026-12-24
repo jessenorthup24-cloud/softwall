@@ -29,5 +29,11 @@ On an https page the game can be installed: Chrome and Edge show an Install app 
 steps. After the first visit it plays offline. A new version loads in the background and waits; "Update ready" on the title screen switches to it,
 and so does closing and reopening the game. Settings, loadouts and career stay.
 
+## Voices
+Everything the soldiers, the hostage and the chief say is recorded: `assets/voice`, made by `tools/voice/build.py` from the lines in
+`tools/voice/lines.mjs`. The voices come from Kokoro-82M by hexgrad (Apache licence 2.0), a speech model trained on free and permissively licensed
+sound; they are nobody's real voice. The game loads only the finished recordings, never the model. A line without a recording stays silent, so
+lines can be added to the game first and spoken later. `tools/voice/check.py` lets a speech recogniser listen to all of them.
+
 ## Icons
 Drawn by `tools/icon-art.js` from the wordmark; how to make them again is written at its top.

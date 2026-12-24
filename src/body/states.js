@@ -73,7 +73,7 @@ export function follow(c, dt) {
   op.upset = op.alive && !!OUT[st] && !(op.downed && st !== 'falling');
   if (!op.alive) {
     const p = c.pose.wp;
-    if (!c.asleep) op.pos.set(p[0], c.root.y, p[2]);
+    if (!c.asleep && Number.isFinite(p[0] + p[2])) op.pos.set(p[0], c.root.y, p[2]);
     return;
   }
   const P = op.isPlayer ? G.player : null,
@@ -279,8 +279,9 @@ export function scared(c) {
   bend(p, S.J.neck, lx, 0, lz, 0.22 * w);
   for (const s of ['L', 'R']) {
     const g = s === 'L' ? 1 : -1;
+    bend(p, S.J['clav' + s], fx * g, 0, fz * g, (op.held ? 0.2 : 0.28) * w); // the shoulders go up with the arms
     handQ(hq, s, -lx * g * 0.75 - fx * 0.2, 0.35, -lz * g * 0.75 - fz * 0.2, fx * 0.7, -0.5, fz * 0.7);
-    armTo(p, s, p.wp[h] + lx * g * 0.12 - fx * 0.07, p.wp[h + 1] + low, p.wp[h + 2] + lz * g * 0.12 - fz * 0.07, lx * g + fx * 0.35, 0.25, lz * g + fz * 0.35, 0.95, hq, w);
+    armTo(p, s, p.wp[h] + lx * g * 0.12 - fx * 0.07, p.wp[h + 1] + low, p.wp[h + 2] + lz * g * 0.12 - fz * 0.07, lx * g + fx * 0.3, -0.75, lz * g + fz * 0.3, 0.95, hq, w); // elbows hang
   }
   p.fk();
 }

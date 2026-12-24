@@ -19,7 +19,7 @@ let ui,
   n = 0, // letters out
   hold = 0,
   wait = 0,
-  babble = 0,
+  cps = CPS,
   mouth = -1,
   folding = 0,
   said = 0,
@@ -59,7 +59,7 @@ export const brief = {
       E.key._d = input.device;
       E.key.textContent = input.touch ? '' : keyHint('loadout');
     }
-    if (folding > 0 && (folding -= dt) <= 0) this.stop();
+    if (folding > 0 && (folding -= dt) <= 0) this.stop(false); // he may finish his sentence
     if (prep && ++ticks % 30 === 1) ui.classList.toggle('chf-tight', (UI.w - UI.sl - UI.sr) / (10 * UI.s) < 73);
     if (this.open && !folding) type(dt);
   },
@@ -71,10 +71,10 @@ export const brief = {
     if (!this.open) return;
     i >= beats.length - 1 ? this.stop() : next();
   },
-  stop() {
+  stop(hush = true) {
     this.open = false;
     folding = 0;
-    voice.stop();
+    if (hush) voice.stop();
     if (!root) return;
     root.classList.remove('on');
     ui.classList.remove('chf-on');
@@ -110,6 +110,8 @@ function start() {
     M = G.match;
   beats = report(f);
   brief.log = { beats, side: f.side, site: f.site, name: f.siteName, level: M.site?.level ?? 0, from: f.from, round: f.round };
+  // read aloud it takes longer than to read: what does not fit is still there on the pause screen
+  beats = voice.fit(beats, M.time - 1.6);
   i = -1;
   n = 0;
   wait = 0.9;
@@ -132,13 +134,14 @@ function face(open) {
 function next() {
   i++;
   n = 0;
-  babble = 0;
   const left = beats.slice(i).reduce((s, b) => s + b.text.length / CPS, 0),
     k = beats.length - i;
   hold = G.plan?.open ? 1.5 : Math.max(0.7, Math.min(2.6, (G.match.time - 0.8 - left) / k)); // the whole report fits in what is left of the clock
   [...E.dots.children].forEach((d, q) => (d.className = q < i ? 'was' : q === i ? 'on' : ''));
   G.audio.play?.('squelch', { vol: 0.7 });
-  voice.say(beats[i].text);
+  const s = voice.say(beats[i].text)?.dur;
+  cps = s ? Math.max(12, (beats[i].text.length / s) * 1.1) : CPS; // the words appear as he says them
+  if (s) hold = 0.25;
 }
 function type(dt) {
   if (wait > 0) {
@@ -149,17 +152,13 @@ function type(dt) {
   if (!b) return brief.stop();
   if (n < b.text.length) {
     const a = n | 0;
-    n = Math.min(b.text.length, n + dt * CPS);
+    n = Math.min(b.text.length, n + dt * cps);
     if ((n | 0) !== a) E.text.textContent = b.text.slice(0, n | 0);
-    if (!voice.on && (babble -= dt) <= 0) {
-      babble = 0.82;
-      G.audio.play?.('bark', { vol: 0.42, rate: 0.84 });
-    }
     face((G.time * 7) % 1 < 0.55);
     return;
   }
   face(voice.speaking && (G.time * 7) % 1 < 0.55);
-  if (voice.speaking && hold < 0.35 && G.match.time > 2) return; // let him finish the sentence
+  if (voice.speaking && hold < 0.35) return; // let him finish the sentence
   if ((hold -= dt) <= 0) i >= beats.length - 1 ? fold() : next();
 }
 function fold() {

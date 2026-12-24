@@ -1,56 +1,40 @@
-// Optional: the chief read aloud by a voice that lives on the device (Settings, Sound). Off by default. The browser gives no way to run
-// speech through our own filters, so the radio is only suggested: low, a little quick, a squelch when he lets go of the button.
+// The chief read aloud: recordings of every sentence he has (tools/voice), over the radio. Settings, Sound switches him off.
 import { G } from '../core/ctx.js';
 import { settings } from '../ui/settings.js';
-const S = globalThis.speechSynthesis;
-let v = null,
-  cur = null;
-function find() {
-  try {
-    const L = (S?.getVoices() || []).filter(q => q.localService && /^en/i.test(q.lang)); // local only: the game never needs the net
-    v = L.find(q => /daniel|george|david|ryan|arthur|male/i.test(q.name) && !/female/i.test(q.name)) || L[0] || null;
-  } catch {
-    v = null;
-  }
-  return v;
-}
-S?.addEventListener?.('voiceschanged', find);
+const GAP = 0.28;
+let h = null;
+// what goes first when the clock is shorter than the report. Where they stand, what to do and one good idea stay
+const SPARE = ['light', 'count', 'ways', 'score', 'last'];
 export const voice = {
-  get available() {
-    return !!(v || find());
-  },
   get on() {
-    return !!settings.chiefVoice && this.available;
+    return !!settings.chiefTalk && settings.voices > 0 && !!G.audio?.say?.ready && !!G.audio.running;
   },
   get speaking() {
-    return !!cur;
+    return !!h?.on;
   },
+  /** seconds this takes to say, 0 if he can not */
+  length: t => (voice.on ? G.audio.say.length('chief', t) : 0),
   say(t) {
-    if (!settings.chiefVoice || !this.available) return;
     this.stop();
-    try {
-      const u = new SpeechSynthesisUtterance(t);
-      u.voice = v;
-      u.lang = v.lang;
-      u.rate = 1.18;
-      u.pitch = 0.72;
-      u.volume = Math.min(1, settings.volume);
-      u.onend = u.onerror = () => {
-        if (cur !== u) return;
-        cur = null;
-        G.audio.play?.('squelch', { vol: 0.5 });
-      };
-      cur = u;
-      S.speak(u);
-    } catch {
-      cur = null;
-    }
+    if (this.on) h = G.audio.chiefSays(t);
+    return h;
   },
   stop() {
-    if (!cur) return;
-    cur = null;
-    try {
-      S.cancel();
-    } catch {}
+    h?.stop();
+    h = null;
+  },
+  /** of these sentences, as many as can be said in this many seconds */
+  fit(beats, time) {
+    if (!this.on) return beats;
+    const L = beats.slice(),
+      sum = () => L.reduce((s, b) => s + (this.length(b.text) || b.text.length / 17) + GAP, 0);
+    for (const k of SPARE) {
+      if (L.length < 2 || sum() <= time) return L;
+      const i = L.findIndex(b => b.kind === k);
+      if (i >= 0) L.splice(i, 1);
+    }
+    // the rescue has four long ones and needs three of them: they can see for themselves where they stand
+    if (L.length > 3 && sum() > time) L.shift();
+    return L;
   },
 };
