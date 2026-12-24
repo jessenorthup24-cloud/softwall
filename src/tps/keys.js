@@ -86,7 +86,7 @@ function now() {
   if (modeT > 0 && (st.modes?.length || 0) > 1) add(second('mode'), 'Fire mode');
   if (g.altAmmo > 0 && aimd) add(second('alt'), 'Launcher');
   if (M.side === 'attack' && M.phase === 'action' && G.time - startT < 25 && G.gadgets.drone?.left > 0) add(k('drone'), 'Drone');
-  if (st.light && aimd) add(second('light'), 'Light');
+  if ((st.light || st.laser) && (aimd || (G.map?.night && G.time - startT < 25))) add(second('light'), 'Light, laser');
   return L;
 }
 const SHEET = [
@@ -109,7 +109,7 @@ const SHEET = [
       ['1 2', 'Swap gun, or scroll'],
       ['B', 'Fire mode'],
       ['I', 'Launcher'],
-      ['L', 'Light'],
+      ['L', 'Light, laser'],
       ['V', 'Melee'],
     ],
   ],

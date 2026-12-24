@@ -748,6 +748,7 @@ export function gunDouble(id, parent) {
     def,
     object: M.object,
     m,
+    glow: (a, b) => M.glow?.(a, b),
     draw() {
       const h = m.magHand;
       m.magHand = 0;

@@ -665,6 +665,16 @@ export const light = {
     tex.needsUpdate = true;
     clean = true;
   },
+  /** how bright it is at a place, 0 black .. about 1 by day. Only what the house gives, no gun lamps */
+  at(x, y, z) {
+    if (!E) return 0.3;
+    const i = Math.floor((x - O[0]) / C),
+      j = Math.floor((y - O[1]) / C),
+      k = Math.floor((z - O[2]) / C);
+    if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) return 0.3;
+    const c = idx(i, j, k) * 3;
+    return E[c] * 0.3 + E[c + 1] * 0.55 + E[c + 2] * 0.15;
+  },
   sample(p, o = {}) {
     const x = Math.floor((p.x - O[0]) / C),
       y = Math.floor((p.y - O[1]) / C),

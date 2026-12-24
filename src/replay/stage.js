@@ -139,6 +139,7 @@ export class Stage {
     }
     fx.rec.paint(); // particles as they were, not the ones from the replay
     G.world.rec.draw(c.position); // index lists for the camera we came from, so the very next frame is right
+    G.lamps?.off();
     G.shadow.last = -9;
     G.shadow.dirty = true;
   }
@@ -286,6 +287,7 @@ export class Stage {
       a.was.copy(a.pos);
     }
     this.view.draw(this.t, k);
+    G.lamps?.replay(this.fxD || 0, this.cast.a, this.first, this.cast.items);
     const when = e => this.r.ev.find(q => q.k === e)?.t ?? 1e9;
     if (this.r.mode === 'rescue') wayOut(this.t, when('freed'), when('ride'));
     G.fx.update(this.fxD || 0);

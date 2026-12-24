@@ -27,7 +27,28 @@ export const U = {
   uTint: { value: new THREE.Vector3(1, 1, 1) },
 };
 export const LIGHT_SCALE = 4; // light grid texel v (0..1) means radiance v*v*LIGHT_SCALE
+// ---- gun lamps, see core/spots.js. The light of a lamp with a small reflector: a hot middle, a corona round it, a wide weak spill with a rim
+export const TORCH_GLSL = /* glsl */ `
+#ifdef TORCH
+uniform vec4 uTorP[TORCH]; uniform vec3 uTorD[TORCH], uTorC[TORCH]; uniform mat4 uTorM[TORCH]; uniform highp sampler2DShadow uTorMap; uniform float uTorTexel;
+float torBeam(float c){ float a = 1.-c; float e = smoothstep(${Math.cos(0.64).toFixed(4)}, ${Math.cos(0.56).toFixed(4)}, c);
+  return exp(-a*330.) + .30*exp(-a*48.) + e*(.060 + .016*smoothstep(${Math.cos(0.5).toFixed(4)}, ${Math.cos(0.56).toFixed(4)}, c)); }
+float torShadow(int i, vec3 p, float soft){ vec4 s = uTorM[i]*vec4(p, 1.); vec3 q = s.xyz/s.w; q.z -= .00006;
+  #if PCF == 0
+  return texture(uTorMap, q);
+  #else
+  float t = uTorTexel*soft; vec2 k = vec2(t, t*.4)*.5;
+  float r = texture(uTorMap, q+vec3(k.x,k.y,0.)) + texture(uTorMap, q+vec3(-k.y,k.x,0.)) + texture(uTorMap, q+vec3(-k.x,-k.y,0.)) + texture(uTorMap, q+vec3(k.y,-k.x,0.));
+  return r*.25;
+  #endif
+}
+// how much light of lamp i there is at p, before any wall. d: towards the lamp
+float torAt(int i, vec3 p, out vec3 d){ d = uTorP[i].xyz - p; float r2 = dot(d,d), R = uTorP[i].w; if(r2 >= R*R) return 0.; d *= inversesqrt(r2+1e-5);
+  float c = dot(-d, uTorD[i]); if(c < ${Math.cos(0.64).toFixed(4)}) return 0.; float f = 1.-r2/(R*R); return torBeam(c)*f*f/(1.5+r2*.6); }
+#endif
+`;
 export const LIT_GLSL = /* glsl */ `
+${TORCH_GLSL}
 uniform vec3 uSunDir, uSunCol, uLightMin, uLightInv, uFogCol, uTint; uniform float uTime, uFogDen, uExposure, uFlash, uShadowOn, uShadowTexel, uLightBias;
 uniform highp sampler3D uLightTex; uniform mat4 uShadowMat;
 #ifdef SHADOWS
@@ -73,6 +94,14 @@ vec3 litColor(vec3 alb, vec3 p, vec3 n, vec3 v, float gloss, float ao){
     sp += uDynCol[i]*(a*nrm*.35*pow(max(dot(n,normalize(dn+v)),0.),max(8.,pw*.5)))*f0;
   #endif
   } }
+  #ifdef TORCH
+  for(int i=0;i<TORCH;i++){ if(uTorP[i].w <= 0.) continue; vec3 d; float b = torAt(i, p, d); if(b < .0004) continue; float g = dot(ng,d); if(g <= 0.) continue;
+    b *= torShadow(i, p + ng*(.006+.02*(1.-g)), 2.2); if(b <= 0.) continue; float w = max(dot(n,d), 0.); L += uTorC[i]*(b*w);
+  #ifdef SPEC
+    sp += uTorC[i]*(b*w*nrm*pow(max(dot(n,normalize(d+v)),0.), pw))*f0*2.;
+  #endif
+  }
+  #endif
   #ifdef SPEC
   if(gloss > .16){ // what the surface mirrors: the light of the place it looks towards, brighter above than below
     vec3 rf = reflect(-v,n); vec3 e = gridLight(p + rf*mix(.35,1.6,gloss), ng); float up = smoothstep(-.5,.9,rf.y); e *= mix(.55,1.5,up);
@@ -118,6 +147,8 @@ function applyQ(m) {
   if (q.shadow) d.SHADOWS = '';
   else delete d.SHADOWS;
   d.PCF = q.shadowPCF;
+  if (q.torches && !m.userData.noTorch) d.TORCH = q.torches;
+  else delete d.TORCH;
   d.DYN = Math.max(1, Math.min(MAX_DYN, q.dynLights));
   if (q.spec && !m.userData.noSpec) d.SPEC = '';
   else delete d.SPEC;

@@ -5,6 +5,7 @@ import { litMaterial, U } from '../core/materials.js';
 import { LAYERS } from '../house/layers.js';
 import { shadowMat } from './skins.js';
 import { OUTER } from './panels.js';
+import { touch } from './casters.js';
 const V = THREE.Vector3,
   M = THREE.Matrix4,
   E = new THREE.Euler(),
@@ -532,7 +533,7 @@ export function makePartMesh(vb, texArray) {
 // only faces that can be seen from within `m` metres of (x,y,z); halves index size and triangles
 const FA = [2, 2, 0, 0, 1, 1],
   FS = [1, -1, 1, -1, 1, -1];
-function wrSee(I, o, k, x, y, z, m) {
+export function wrSee(I, o, k, x, y, z, m) {
   const B = parts.B,
     b = k * 9,
     c = k * 3,
@@ -578,6 +579,7 @@ export function updatePartMesh(cam) {
   if (!pm.mesh) return;
   if (pm.sdirty) {
     pm.sdirty = false;
+    touch();
     const a = pm.shadow.geometry.index;
     let o = 0;
     for (let i = 0; i < S.n; i++) if (S.alive[i] && S.lod[i] > 0.12 && S.c[i * 3 + 1] > -0.4) o = wrSun(a.array, o, i, U.uSunDir.value);

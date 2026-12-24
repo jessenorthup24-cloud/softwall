@@ -48,6 +48,7 @@ export function drop(h, impulse) {
   h.model = null;
   if (impulse) G.world.impulse(b, impulse, [...h.op]);
   const d = new Drop(def, b, m, { ammo: g.ammo, reserve: 0 });
+  d.lamp = h.c.op?.lamp || 0; // it goes on shining where it lies
   G.arsenal.dropped.push(d);
   if (G.arsenal.dropped.length > 10) G.arsenal.dropped[0].remove();
   return d;
