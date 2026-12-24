@@ -89,6 +89,18 @@ const A = {
     R(67, 38, 5, 1, C.r);
     R(79, 38, 5, 1, C.r);
   },
+  // a beam finds a man in a dark room, the laser is already on him
+  light(R) {
+    R(0, 0, 96, 54, '#10131b');
+    R(0, 45, 96, 9, '#1a1712');
+    for (let i = 0; i < 46; i++) R(32 + i, (32 - i * 0.42) | 0, 1, (1 + i * 0.84) | 0, `rgba(255,240,205,${(0.42 - i * 0.004).toFixed(3)})`);
+    R(78, 13, 14, 39, 'rgba(255,240,205,.5)');
+    person(R, 12, 24, '#1f2a44', C.q);
+    person(R, 80, 24, '#a8442e', C.w, -1);
+    for (let i = 0; i < 24; i++) R(33 + i * 2, 33, 1, 1, C.r);
+    R(83, 32, 2, 2, C.r);
+    R(30, 32, 2, 2, C.y);
+  },
   // Red stacked on a closed door, one man holding the corner behind them
   squad(R) {
     R(0, 0, 96, 54, '#40352a');

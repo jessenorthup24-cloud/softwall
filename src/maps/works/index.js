@@ -12,6 +12,8 @@ export default {
   // the moon stands in the north, so it comes in through the sawtooth roof
   mood: { sun: n([-0.42, 0.62, -0.66]), sunCol: [0.3, 0.4, 0.58], fogCol: [0.02, 0.026, 0.038], fogDen: 0.012, exposure: 1.5, tint: [1, 1, 1] },
   look: null,
+  night: true, // guards and squads use their lights, and it matters who is in one (src/lamps)
+  dust: 0.17, // how much of a beam hangs in the air
   yard: buildYard,
   words,
   sound: {

@@ -108,7 +108,7 @@ export function buildFamilies() {
       const c = F.presets.map(p => p.spec.parts[s]).filter(Boolean);
       slots[s].default = slots[s].required ? c[0] || slots[s].options[0].id : null;
     }
-    for (const p of F.presets) p.spec = validate(p.spec);
+    for (const p of F.presets) p.spec = withLamp(validate(p.spec));
   }
 }
 const FIN = { black: 'factory', blued: 'factory', case: 'factory', silver: 'steel', stainless: 'steel', fde: 'tan', od: 'olive', grey: 'arctic' };
@@ -518,6 +518,26 @@ export function stats(spec) {
   if (cacheS.size > 300) cacheS.clear();
   cacheS.set(k, s);
   return s;
+}
+/** the same gun with a light and a laser on it, if there is a free place for them and nothing else has to come off */
+export function withLamp(spec) {
+  const st = stats(spec),
+    F = families[spec.family];
+  if (st.light && st.laser) return spec;
+  for (const [slot, id] of [
+    ['rail', 'Pistol_Light_Laser'],
+    ['rail_side', 'RailAccessory_Light_Laser_Combo'],
+    ['rail_side', st.light ? 'RailAccessory_Laser_Box' : 'RailAccessory_Compact_Light'],
+    ['grip', st.light ? '' : 'Revolver_Grip_Laser'],
+  ]) {
+    if (!F.slots[slot]?.options.some(o => o.id === id)) continue;
+    const was = spec.parts[slot];
+    if (was && slot !== 'grip' && !partMods(was, spec.family).light && !partMods(was, spec.family).laser) continue;
+    const s = apply(clone(spec), slot, id).spec;
+    if (s.parts[slot] !== id || s.base !== spec.base) continue;
+    if (Object.keys(spec.parts).every(k => k === slot || spec.parts[k] === s.parts[k])) return s;
+  }
+  return spec;
 }
 export function defaultSpec(f, i = 0) {
   const F = families[f] || families.ar;

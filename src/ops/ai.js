@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, wrapAngle, standing } from '../core/ctx.js';
 import { U } from '../core/materials.js';
+import { mind as lampMind, shown as lampShown } from '../lamps/bots.js';
 import { nav } from './nav.js';
 
 import { learn, known, count, talk, tell, radius, where, placeName, holes, resetKnow } from './know.js';
@@ -20,6 +21,7 @@ const V = THREE.Vector3,
   hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 export const SKILL = {
   recruit: {
+    dark: 0.05, // how many of them go without a light
     tell: 0.45,
     react: 0.56,
     settle: 2.6,
@@ -38,6 +40,7 @@ export const SKILL = {
     calm: 0.3, // peeks and waits instead of standing there
   },
   veteran: {
+    dark: 0.2, // how many of them go without a light
     tell: 0.34,
     react: 0.36,
     settle: 3.9,
@@ -56,6 +59,7 @@ export const SKILL = {
     calm: 0.65,
   },
   elite: {
+    dark: 0.45, // how many of them go without a light
     tell: 0.25,
     react: 0.24,
     settle: 5.6,
@@ -1045,7 +1049,7 @@ export class Brain {
           }
           if (vis) {
             const nm = Math.hypot(n.vel.x, n.vel.z),
-              L = clamp(0.35 + lightAt(n.pos) * 0.8, 0.4, 1);
+              L = clamp(0.35 + lightAt(n.pos) * 0.8, 0.4, 1) * lampShown(o, n, D) * (1 - 0.45 * (this.glare || 0));
             const mate = G.squad?.drill?.(o, 'see') || (pl && pl !== n && o.team === pl.team && pl.alive && pl.pos.distanceTo(n.pos) < 13 ? 0.68 : 1);
             s.aw +=
               (dt / this.sk.react) *
@@ -2631,6 +2635,7 @@ export class Brain {
   frame(dt) {
     const o = this.op,
       M = G.match;
+    lampMind(this, dt);
     if (o.downed || o.riseT > G.time) return G.downed.frame(this, dt);
     this.alert = Math.max(0, this.alert - dt * 0.06);
     this.supp = Math.max(0, this.supp - dt * 0.55);
@@ -3080,6 +3085,7 @@ export class Brain {
         (1 + clamp(D - 10, 0, 12) * 0.14) *
         (1 + sp * 0.16 + own * 0.16 + this.supp * 1.1 + (G.time - (this.hurtT || -9) < 0.6 ? 1 : 0)) *
         mate *
+        (1 + 2.2 * (this.glare || 0)) * // blinded
         (o.crouch > 0.5 ? 0.85 : 1);
       this.err += (fl - this.err) * (1 - Math.exp(-sk.settle * dt));
       const w = this.ex * 2.6;

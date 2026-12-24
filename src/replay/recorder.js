@@ -14,7 +14,7 @@ export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
 const step = () => (G.q?.tier === 'low' ? 1 / 22 : 1 / 30), // slow motion needs every bit of it
   tmp = new Int16Array(FS),
   c16 = x => (x > 32767 ? 32767 : x < -32768 ? -32768 : Math.round(x));
-export const FL = { alive: 1, downed: 2, tool: 4, mag1: 8, mag2: 16, rag: 32, shell: 64, job: 128 };
+export const FL = { alive: 1, downed: 2, tool: 4, mag1: 8, mag2: 16, rag: 32, shell: 64, job: 128, light: 256, laser: 512 };
 // the joints that matter, fingers come with the gun he holds
 export const JOINTS = [],
   FINGERS = [];
@@ -385,7 +385,7 @@ function encode(op, meta) {
     pit = me ? P.viewPitch : (op.aimP ?? op.pitch);
   tmp[3] = c16(Math.atan2(Math.sin(yaw), Math.cos(yaw)) * 10000);
   tmp[4] = c16(pit * 10000);
-  tmp[5] = (op.alive ? FL.alive : 0) | (op.downed ? FL.downed : 0) | (h.m.magHand ? FL.mag1 : 0) | (!op.alive ? FL.rag : 0) | (op.job ? FL.job : 0);
+  tmp[5] = (op.alive ? FL.alive : 0) | (op.downed ? FL.downed : 0) | (h.m.magHand ? FL.mag1 : 0) | (!op.alive ? FL.rag : 0) | (op.job ? FL.job : 0) | (op.alive ? ((op.lamp || 0) & 3) << 8 : 0);
   tmp[6] = Math.max(0, Math.min(op.hp, 30000));
   tmp[7] = gi;
   const E = me && op.alive ? P.eye : op.eye;
@@ -455,7 +455,11 @@ function items(c, T) {
     see(e.laser);
   }
   for (const p of g.projectiles) see(p.mesh);
-  for (const d of D.arsenal?.dropped || []) see(d.model?.object);
+  for (const d of D.arsenal?.dropped || []) {
+    see(d.model?.object);
+    const it = d.lamp && c.open.get(d.model?.object);
+    if (it) it.lamp ||= { m: d.def.m, st: d.def.st, bits: d.lamp };
+  }
   if (g.drone.out) see(g.drone.mesh);
   for (const e of G.pickups?.list || []) if (e.live) see(e.mesh);
   if (device) see(device);

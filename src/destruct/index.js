@@ -27,6 +27,7 @@ import {
   partExit,
   lineHit,
 } from './query.js';
+import { casters, setCasters, touch } from './casters.js';
 import { BoxBatch, boxMats, setGrainV } from '../fx/boxes.js';
 import { fx, U_SHOCK, U_SHOCKP } from '../fx/fx.js';
 const V = THREE.Vector3,
@@ -1101,6 +1102,7 @@ const BEHIND = 1.2;
 function updatePanelIndex(c) {
   if (castDirty) {
     castDirty = false;
+    touch();
     const A = castSolid.geometry.index,
       B = castHoled.geometry.index,
       s = U.uSunDir.value;
@@ -1362,6 +1364,7 @@ export const world = {
   parts: S,
   W,
   raycast,
+  casters,
   los,
   openness,
   moveCapsule,
@@ -1563,6 +1566,7 @@ export const world = {
     frame.mesh.renderOrder = 2;
     scene.add(frame.mesh);
     this.meshes.frame = frame.mesh;
+    setCasters({ vb, dyn: dynMesh, frame: frame.mesh });
     fx.meshes ? fx.rebind(dyn, slots) : fx.init(scene, dyn, slots);
     for (const p of W.P) {
       if (p.perm) {

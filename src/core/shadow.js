@@ -4,7 +4,7 @@ import { U } from './materials.js';
 export const LAYER_CAST = 2; // mesh.layers.enable(LAYER_CAST) to cast sun shadow
 export const LAYER_CAST_DYN = 3; // characters: only cast on the high tier (map re-rendered every other frame)
 const cam = new THREE.OrthographicCamera(-15, 15, 13, -13, 1, 70);
-const plain = new THREE.ShaderMaterial({
+export const plain = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   vertexShader: `#include <common>
 #include <skinning_pars_vertex>
