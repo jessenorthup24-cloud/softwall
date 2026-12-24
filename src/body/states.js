@@ -73,7 +73,7 @@ export function follow(c, dt) {
   op.upset = op.alive && !!OUT[st] && !(op.downed && st !== 'falling');
   if (!op.alive) {
     const p = c.pose.wp;
-    if (!c.asleep) op.pos.set(p[0], c.root.y, p[2]);
+    if (!c.asleep && Number.isFinite(p[0] + p[2])) op.pos.set(p[0], c.root.y, p[2]);
     return;
   }
   const P = op.isPlayer ? G.player : null,
