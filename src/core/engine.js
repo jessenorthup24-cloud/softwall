@@ -88,7 +88,7 @@ export function createEngine(canvas) {
       G.vmCamera.updateMatrixWorld();
       r.render(G.vmScene, G.vmCamera);
     }
-    for (const f of G.postRender) f(r); // extra views drawn over the frame (helmet cams)
+    for (const f of G.postRender) f(r); // extra views drawn over the frame
   };
   G.step = dt => {
     if (G.replay?.active) return G.replay.frame(dt); // whoever drives the loop, a replay freezes the match

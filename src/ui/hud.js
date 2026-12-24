@@ -463,15 +463,15 @@ function hitmark(k, head, amount = 30) {
   E.hm._k = G.time;
   const e = E.hm,
     kill = k === 'kill' || k === 'down',
-    s = (kill ? 1.35 : k === 'head' ? 1.15 : 0.82) + (Math.min(amount, 120) / 120) * 0.28;
+    s = 0.94 + (Math.min(amount, 120) / 120) * 0.14; // about the same size every time, so it stays round the dot
   e.className = 'hm ' + k + (head ? ' hs' : '');
   anim(
     e,
     [
-      { opacity: 1, transform: `scale(${(s * 1.75).toFixed(2)}) rotate(${kill ? 12 : 0}deg)` },
-      { opacity: 1, transform: `scale(${(s * 0.9).toFixed(2)})`, offset: 0.2, easing: 'ease-out' },
+      { opacity: 1, transform: `scale(${(s * 1.35).toFixed(2)})` },
+      { opacity: 1, transform: `scale(${(s * 0.94).toFixed(2)})`, offset: 0.16, easing: 'ease-out' },
       { opacity: 1, transform: `scale(${s.toFixed(2)})`, offset: 0.62 },
-      { opacity: 0, transform: `scale(${(s * (kill ? 1.25 : 1.04)).toFixed(2)})` },
+      { opacity: 0, transform: `scale(${s.toFixed(2)})` },
     ],
     { duration: { hit: 230, arm: 260, head: 320, down: 440, kill: 460 }[k] }, // snaps in, holds, then goes
   );
@@ -481,7 +481,7 @@ function hitmark(k, head, amount = 30) {
       E.hmr,
       [
         { opacity: 0.95, transform: 'scale(.35)' },
-        { opacity: 0, transform: `scale(${kill ? 1.4 : 1})` },
+        { opacity: 0, transform: `scale(1)` },
       ],
       { duration: kill ? 360 : 240, easing: 'cubic-bezier(.1,.8,.3,1)' },
     );
