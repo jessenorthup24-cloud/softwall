@@ -1,0 +1,52 @@
+# Puts the game online at https://jessenorthup24-cloud.github.io/softwall/ after every push to main.
+# Needs one repository setting, once: Settings > Pages > Build and deployment > Source: GitHub Actions.
+# sw.js is written again here, so a push that forgot tools/build-sw.mjs still reaches installed copies as an update.
+name: Put the game online
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+# one at a time; of several waiting pushes only the newest goes online
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Write the offline list and version
+        run: node tools/build-sw.mjs
+      - name: Check that every script parses
+        run: |
+          bad=0
+          for f in sw.js $(find src -name '*.js'); do node --input-type=module --check < "$f" || { echo "broken $f"; bad=1; }; done
+          exit $bad
+      - name: Collect only what the game needs
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js src assets vendor icons _site/
+      - name: Is Pages switched on
+        id: on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null 2>&1; then echo "yes=1" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Not online yet. Settings > Pages > Source: GitHub Actions, then run this again."; fi
+      - if: steps.on.outputs.yes
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        if: steps.on.outputs.yes
+        uses: actions/deploy-pages@v5
