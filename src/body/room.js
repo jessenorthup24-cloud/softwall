@@ -75,7 +75,36 @@ function worst(N, B, p, q, extra, skip) {
       bo[2] = o3[2];
     }
   }
+  // the arms that hold it: a wall between shoulder and hand is a wall in front of the gun as well
+  if (reach.on)
+    for (let e = 0; e < 2; e++) {
+      const i = B.length - 2 + e,
+        s = reach.s[e];
+      qv(t0, q, B[i]);
+      for (let k = 0; k < 3; k++) t0[k] += p[k];
+      for (const f of ARMS) {
+        const d = N.push(t0[0] + (s[0] - t0[0]) * f, t0[1] + (s[1] - t0[1]) * f, t0[2] + (s[2] - t0[2]) * f, 0.035 + extra, N.x, N.y, N.z, o3, false, 1);
+        if (d > D.d) {
+          D.d = d;
+          D.i = i;
+          bo[0] = o3[0];
+          bo[1] = o3[1];
+          bo[2] = o3[2];
+        }
+      }
+    }
   return D.d;
+}
+const ARMS = [0.3, 0.6],
+  reach = { on: false, s: [v3(), v3()] };
+/** where his shoulders are: right, left. Only while both hands are on the gun of a man on his feet */
+function shoulders(h, o) {
+  reach.on = !!o && h.lw > 0.5 && h.rw > 0.5 && !h.rl;
+  if (reach.on)
+    for (let e = 0; e < 2; e++) {
+      const j = S.J[e ? 'armL' : 'armR'] * 3;
+      set3(reach.s[e], o.wp[j], o.wp[j + 1], o.wp[j + 2]);
+    }
 }
 /** nudge the gun out of what it touches, as a stiff rod that is moved and turned a little. True if that was enough */
 function nudge(N, B, p, q, extra, skip, n, maxT, maxR) {
@@ -191,6 +220,7 @@ export const room = {
       N = this.at(c, c.target),
       B = balls(h.gun),
       n = (h.beat = (h.beat || 0) + 1);
+    shoulders(h, c.target);
     qv(t1, q, FWD);
     const l = Math.hypot(t1[0], t1[2]) || 1,
       rx = -t1[2] / l,
@@ -310,6 +340,7 @@ export const room = {
     const was = h.kx || 0;
     h.kx = was < 0.01 ? 0 : damp(was, 0, 9, dt);
     if (!(N.n || N.nb || N.A.length || N.earth)) return;
+    shoulders(h, low ? null : c.out);
     if (low) {
       N.from(c.out.wp[0], c.out.wp[1] + 0.12, c.out.wp[2]);
       if (worst(N, B, p, q, 0.002, 0) > EPS) nudge(N, B, p, q, 0.015, 0, 16, 0.8, 3);
@@ -337,7 +368,7 @@ export const room = {
     cp(q, qs);
     drawIn(p, q, h.kx, h.td || 1, h.long);
     // whatever it takes. Furniture may have to give way to the wall
-    if (!nudge(N, B, p, q, 0.002, 0, 12, 0.5, 1.5)) nudge(N, B, p, q, 0.002, 1, 10, 0.6, 1.5);
+    if (!nudge(N, B, p, q, 0.004, 0, 26, 1, 3)) nudge(N, B, p, q, 0.004, 1, 14, 1, 3);
   },
   /** may he fire? Not while a wall keeps the barrel off his line. A little slower to say yes again than to say no */
   mind(h) {
@@ -405,7 +436,7 @@ export const room = {
         const j = S.J[b[0]] * 3;
         qv(t0, o.wq.subarray((j / 3) * 4, (j / 3) * 4 + 4), b[1]);
         if (b[3] && low) continue;
-        const d = N.push(w[j] + t0[0] + mx, w[j + 1] + t0[1] + my, w[j + 2] + t0[2] + mz, b[2] + (low ? 0.018 : 0), N.x, N.y, N.z, o3, false, b[3] || skip);
+        const d = N.push(w[j] + t0[0] + mx, w[j + 1] + t0[1] + my, w[j + 2] + t0[2] + mz, b[2] + (low ? 0.02 : 0.012), N.x, N.y, N.z, o3, false, b[3] || skip);
         if (d > best) {
           best = d;
           bo[0] = o3[0];
@@ -535,7 +566,7 @@ export const room = {
   /** a leg with its knee there and its ankle there: how deep */
   shank(N, w, T, kx, ky, kz, ax, ay, az) {
     return Math.max(
-      N.push(kx, ky, kz, 0.085, N.x, N.y, N.z, o3, false, 1),
+      N.push(kx, ky, kz, 0.098, N.x, N.y, N.z, o3, false, 1),
       N.push((kx + w[T]) / 2, (ky + w[T + 1]) / 2, (kz + w[T + 2]) / 2, 0.09, N.x, N.y, N.z, o3, false, 1),
       N.push((kx + ax) / 2, (ky + ay) / 2, (kz + az) / 2, 0.065, N.x, N.y, N.z, o3, false, 1),
     );

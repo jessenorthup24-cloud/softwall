@@ -508,7 +508,7 @@ function step(me, dt) {
   // a wall in the way of the barrel: say so once, the gun itself shows it
   if (tap && h.shut && !P.sprint && !P.safe && !working && G.time - (toldT || -99) > 6) {
     toldT = G.time;
-    G.hud.toast?.(h.why === 2 ? 'Glass in front of the gun: break it or step back' : h.why === 1 ? 'Boards in front of the gun: open them up or step back' : 'No room for the gun here, step back', 'info');
+    G.hud.toast?.(h.why === 2 ? 'Glass in front of the gun: hit it or step back' : h.why === 1 ? 'Boards in front of the gun: hit them or step back' : 'No room for the gun here, step back', 'info');
   }
   // ---- the trigger. Keeping it down repeats semis, bursts and hand-worked guns; the short wait means one tap is always one shot
   const again = fire && holdT > HOLD_REPEAT && (mode !== 'semi' || g.st.modes.length < 2 || G.time - lastShot > SEMI_GAP),
