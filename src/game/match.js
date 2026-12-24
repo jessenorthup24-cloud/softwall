@@ -118,7 +118,7 @@ export const match = {
     G.world.reset();
     G.fx.reset?.();
     G.light.reset?.();
-    G.nav?.reset?.();
+    G.nav?.reset?.(true); // the house is boarded up when the clock starts, in every mode
     G.shadow.dirty = true;
     G.timeScale = 1;
     const L = G.world.layout,
@@ -211,6 +211,7 @@ export const match = {
     pickups.scatter();
     P.control = true;
     this.setPhase('prep');
+    G.nav?.seal?.();
   },
   beginAction() {
     P.control = true;

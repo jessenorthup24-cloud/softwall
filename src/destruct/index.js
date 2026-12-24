@@ -868,7 +868,7 @@ function shatter(o, dir, pu, pv) {
   changedAt(p, o.u0, o.v0, o.u1, o.v1, false);
 }
 const boardH = 0.22;
-function placeBarricade(o, side) {
+function placeBarricade(o, side, now) {
   if (o.barr.on && o.barr.left > 2) return false;
   const b = o.barr,
     p = o.p,
@@ -902,10 +902,18 @@ function placeBarricade(o, side) {
     0,
     0,
   );
-  build.push(o);
+  if (now) {
+    b.shown = b.N;
+    for (let i = 0; i < b.N; i++) showBoard(o, i, 0);
+  } else build.push(o);
   fx.beams.setOn(o.id, false);
   G.shadow.dirty = true;
-  changedAt(p, o.u0, o.v0, o.u1, o.v1, true);
+  if (now) {
+    // one small box each instead of one round the whole house
+    pt(p, o.u0, o.v0, -p.hw, a_);
+    pt(p, o.u1, o.v1, p.hw, b_);
+    G.emit('worldChanged', { min: a_.clone().min(b_).toArray(), max: a_.clone().max(b_).toArray(), big: true, seal: true });
+  } else changedAt(p, o.u0, o.v0, o.u1, o.v1, true);
   return true;
 }
 const build = [];
@@ -3387,10 +3395,11 @@ export const world = {
     if (!p || !canSteel(p)) return false;
     return addSteel(p, this.sideFor(p, pos), 0.01, 0.01, p.w - 0.01, Math.min(p.h - 0.01, p.type === 'exterior' ? 2.74 : p.h - 0.01), false);
   },
-  barricade(id, pos) {
+  /** now: without the nailing, it was done before anybody looked */
+  barricade(id, pos, now) {
     const o = opens.get(id?.id ?? id);
     if (!o || !o.barr || o.kind === 'hatch') return false;
-    return placeBarricade(o, this.sideFor(o.p, pos));
+    return placeBarricade(o, this.sideFor(o.p, pos), now);
   },
   removeBarricade(id) {
     const o = opens.get(id?.id ?? id);

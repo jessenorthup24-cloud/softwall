@@ -306,6 +306,7 @@ export const rescue = {
     this.alarm = this.seen = this.here = this.home = false;
     this.rideAt = 1e9;
     this.loudT = -99;
+    this.raiseT = 0;
     this.wave = 0;
     this.waveT = 1e9;
     this.todo.length = this.warn.length = 0;
@@ -321,7 +322,17 @@ export function init() {
     if (x.own || x.op?.isPlayer) rescue.loudT = G.time;
     // a rifle without a can on it is heard in every room
     const sup = x.suppressed ?? x.stats?.suppressed;
-    if (rescue.quiet && !sup && !(rescue.raiseT > G.time - 1)) rescue.raiseT = G.time + 0.7;
+    if (rescue.quiet && !sup && !(rescue.raiseT > G.time - 1)) {
+      rescue.raiseT = G.time + 0.7;
+      rescue.raiseWhy = 'shot';
+    }
+  });
+  // a charge or a grenade is heard all over the house: that is the end of the quiet part
+  G.on('explosion', () => {
+    if (rescue.quiet && G.match.phase === 'action' && !(rescue.raiseT > G.time - 1)) {
+      rescue.raiseT = G.time + 1.1;
+      rescue.raiseWhy = 'blast';
+    }
   });
   G.on('phase', e => {
     if (e.phase === 'menu') rescue.reset();

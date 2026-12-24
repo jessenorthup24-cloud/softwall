@@ -172,7 +172,7 @@ export function tick() {
   if (Z.raiseT) {
     if (G.time > Z.raiseT) {
       Z.raiseT = 0;
-      if (theirsUp()) return Z.raise(null, 'shot');
+      if (theirsUp()) return Z.raise(null, Z.raiseWhy || 'shot');
     }
   }
   for (const o of G.ops.list) {
