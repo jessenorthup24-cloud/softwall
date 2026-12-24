@@ -47,7 +47,7 @@ for i, y in enumerate(Y):
 for i, y in enumerate(Y):  # how wide it is there
     for a in (NA // 4, NA * 3 // 4):
         if 1.3 < y < 1.47:
-            R[i, a] = np.interp(y, [1.3, 1.36, 1.42, 1.47], [.172, .172, .160, .140])
+            R[i, a] = np.interp(y, [1.3, 1.36, 1.42, 1.47], [.156, .156, .146, .126])
 R = np.where(np.isnan(R), R[:, -np.arange(NA) % NA], R)
 known = ~np.isnan(R)
 
@@ -78,9 +78,11 @@ r = spread(R, 2.5)
 r = (r + r[:, -np.arange(NA) % NA]) / 2
 th, yy = np.meshgrid(TH, Y)
 r = blur(r, 2) + (blur(r, 14) - blur(r, 2)) * step(yy, 1.15, 1.2)
+# an ordinary chest, not one that carries plates: narrower, and much less deep
+r *= 1 - (.02 * np.sin(th) ** 2 + .17 * np.cos(th) ** 2) * step(yy, 1.10, 1.24) * (1 - step(yy, 1.42, 1.52))
 # cloth hangs: long soft folds from the shoulders down, a little bunched over the belt
 fold = np.sin(th * 7 + 5 * (yy - 1.3) * np.sign(np.sin(th)) + .8 * np.sin(yy * 21)) * .5 + np.sin(th * 13 - yy * 17 + 1.7) * .3 + np.sin(yy * 60 + np.sin(th * 3) * 2) * .25 * np.clip((1.24 - yy) * 10, 0, 1)
-r += .0048 * fold * step(yy, 1.1, 1.16) * (1 - step(yy, 1.40, 1.48))
+r += .0032 * fold * step(yy, 1.1, 1.16) * (1 - step(yy, 1.40, 1.48))
 r -= .007 * (1 - step(yy, 1.06, 1.09))  # tucked in behind the belt
 
 def radial(p):
@@ -103,7 +105,7 @@ def limb(p):
         u, L = (b - a) / np.linalg.norm(b - a), np.linalg.norm(b - a)
         s = np.clip((x - a) @ u, 0, L if not base else 1)
         w = s + base
-        c = np.interp(w, [0, .08, .16, .25, .30, .40, .47, .53], [.052, .056, .055, .052, .050, .047, .042, .036])
+        c = np.interp(w, [0, .08, .16, .25, .30, .40, .47, .53], [.047, .048, .048, .047, .045, .043, .040, .036])
         c = c + .0042 * np.sin(w * 95 + 9 * x[:, 2] + np.sign(p[:, 0])) * np.exp(-((w - .27) / .06) ** 2) + .0022 * np.sin(w * 60 + 14 * x[:, 1]) * step(w, .1, .2)
         d = np.linalg.norm(x - a - s[:, None] * u, axis=1) - c
         k = d < out
@@ -116,13 +118,13 @@ def yoke(p):
     a, b = np.array([.07, 1.487, .012]), JOINT[0] + [-.012, -.004, 0]
     x = np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], 1)
     s = np.clip((x - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
-    return np.linalg.norm(x - a - s[:, None] * (b - a), axis=1) - (.057 - .003 * s)
+    return np.linalg.norm(x - a - s[:, None] * (b - a), axis=1) - (.052 - .004 * s)
 
 def join(a, b, k):
     h = np.clip(.5 + .5 * (b - a) / k, 0, 1)
     return b + (a - b) * h - k * h * (1 - h)
 
-field = lambda p: join(join(radial(p), yoke(p), .06), limb(p)[0], .045)
+field = lambda p: join(join(radial(p), yoke(p), .06), limb(p)[0], .042)
 def slope(p, e=.002):
     return np.stack([field(p + e * d) - field(p - e * d) for d in np.eye(3)], 1) / (2 * e)
 
@@ -209,7 +211,7 @@ def bones(V, I):
     # from the ribs to the arm: evenly over the cloth in between
     arm = away < radial(V)
     s = np.where(arm, 1., 0.)
-    fixed = (arm & (along > .13)) | (~arm & ((np.abs(V[:, 0]) < .11) | (V[:, 1] < 1.27)))
+    fixed = (arm & (along > .085)) | (~arm & ((np.abs(V[:, 0]) < .12) | (V[:, 1] < 1.33)))
     E = np.unique(np.sort(np.vstack([I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]]), 1), axis=0)
     k = 1 / np.maximum(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), 1e-4)
     for _ in range(600):

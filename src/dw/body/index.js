@@ -123,6 +123,7 @@ const Q = new THREE.Quaternion(),
   V = new THREE.Vector3(),
   A = new THREE.Vector3(),
   ONE = new THREE.Vector3(1, 1, 1);
+const NARROW = 0.022;
 const rng = s => {
   s = Math.imul(s ^ 0x9e3779b9, 0x85ebca6b);
   return () => {
@@ -169,6 +170,11 @@ export function makeView(c) {
     for (let i = 0; i < 6; i++) half.push({ ...more[i < 3 ? 0 : 1], i: N + 8 + i, k: ((i % 3) + 1) / 4 });
     more.forEach((h, i) => half.push({ ...h, i: N + 14 + i, a: h.b, k: 0.5 }));
   }
+  const under = (j, a) => j === a || (j > 0 && under(S.parent[j], a)),
+    near = c.dress?.plain && {
+      wp: new Float32Array(N * 3),
+      arms: ['L', 'R'].map(s => ({ a: S.J['clav' + s] * 3, b: S.J['arm' + s] * 3, all: [...Array(N).keys()].filter(j => under(j, S.J['arm' + s])).map(j => j * 3) })),
+    };
   const bones = names.map(bone),
     inv = names.map((n, j) => {
       const k = j < N ? j : j < N + 4 ? tw[j - N].own : half[j - N - 4].b;
@@ -225,7 +231,21 @@ export function makeView(c) {
     hands: { L: bones[S.J.handL], R: bones[S.J.handR] },
     wounds,
     update(o, dt) {
-      const { wp, wq, q } = o;
+      const { wq, q } = o;
+      let { wp } = o;
+      if (near) {
+        // a slimmer frame than a soldier's: both arms a little nearer to the neck
+        near.wp.set(wp);
+        for (const { a, b, all } of near.arms) {
+          V.set(wp[b] - wp[a], wp[b + 1] - wp[a + 1], wp[b + 2] - wp[a + 2]).setLength(NARROW);
+          for (const j of all) {
+            near.wp[j] -= V.x;
+            near.wp[j + 1] -= V.y;
+            near.wp[j + 2] -= V.z;
+          }
+        }
+        wp = near.wp;
+      }
       for (let j = 0; j < N; j++) bones[j].matrixWorld.compose(V.fromArray(wp, j * 3), Q.fromArray(wq, j * 4), ONE);
       for (const t of tw) {
         const s = t.src * 4,
