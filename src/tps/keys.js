@@ -202,7 +202,8 @@ export const keys = {
             ['&lt; &gt;', 'Last, next event'],
             ['UP DOWN', 'Speed'],
             ['TAB', 'Next man'],
-            ['1 2 3', 'Follow, his eyes, free'],
+            ['1 2 3 4', 'Follow, helmet, eyes, free'],
+            ['R', 'Edit'],
             ['ESC', 'Close'],
           ];
     if (L.length)

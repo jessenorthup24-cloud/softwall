@@ -3,9 +3,13 @@ import { G } from '../core/ctx.js';
 import { el, settings } from '../ui/settings.js';
 import * as W from './world.js';
 import * as rec from './recorder.js';
+import { Stage } from './stage.js';
 import { KillCam } from './killcam.js';
 import { Viewer } from './viewer.js';
+import { Editor } from './edit/editor.js';
+import { Lens } from './edit/lens.js';
 let root,
+  lens = null, // draws the picture when it needs more than a plain camera
   show = null, // the running kill cam or viewer
   since = 0,
   mute = 0,
@@ -27,6 +31,15 @@ export const replay = {
   },
   get dropped() {
     return rec.recorder.dropped;
+  },
+  due: rec.due,
+  // an export is running: it has the canvas and the clock
+  get busy() {
+    return !!show?.box?.busy;
+  },
+  /** the engine asks before it draws. True: the picture is there already */
+  render() {
+    return !!(this.active && show?.drawn);
   },
   frame(dt) {
     if (!show) return void (this.active = false);
@@ -55,7 +68,7 @@ export const replay = {
     const x = typeof r === 'number' ? this.rounds.find(q => q.round === r) : r || this.rounds[this.rounds.length - 1];
     if (!x) return false;
     wait = null;
-    return run(() => new Viewer(root, x, () => this.close()), 'viewer');
+    return run(() => view(new Stage(x, { side: x.side })), 'viewer');
   },
   close() {
     if (!this.active) return;
@@ -66,6 +79,9 @@ export const replay = {
     } catch (e) {
       console.error('[replay] close', e);
     }
+    lens?.dispose();
+    lens = null;
+    G.resize?.(); // the lens may have bent the camera's shape
     this.active = false;
     mute = performance.now() + 400;
     const m = this.mode;
@@ -99,6 +115,25 @@ export const replay = {
     return true;
   },
 };
+// the viewer and the editor hand the same stage back and forth, so the round does not have to be set up again
+const view = (stage, at) =>
+  new Viewer(
+    root,
+    stage,
+    (lens ||= new Lens()),
+    () => replay.close(),
+    at,
+    now => swap(() => new Editor(root, stage, lens, back => swap(() => view(stage, back)), now)),
+  );
+function swap(make) {
+  try {
+    show.close(true);
+    show = make();
+  } catch (e) {
+    console.error('[replay] swap', e);
+    replay.close();
+  }
+}
 function run(make, mode) {
   replay.active = true;
   replay.mode = mode;
@@ -134,6 +169,7 @@ const kd = e => {
       e.preventDefault();
       return;
     }
+    if (e.target?.tagName === 'INPUT' && /^Arrow/.test(e.code)) return; // a slider in the editor
     if (/^(Space|Tab|Arrow|Escape)/.test(e.code)) e.preventDefault();
     show?.key?.(e, true);
   },

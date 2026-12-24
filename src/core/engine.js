@@ -41,6 +41,7 @@ export function createEngine(canvas) {
   });
   let scale = 1;
   function resize() {
+    if (G.replay?.busy) return; // an export has the canvas at its own size
     const w = canvas.clientWidth || innerWidth,
       h = canvas.clientHeight || innerHeight;
     let d = Math.min(devicePixelRatio || 1, 3) >= 1 ? G.q.dpr : 1;
@@ -118,14 +119,14 @@ export function createEngine(canvas) {
       requestAnimationFrame(loop);
       const real = (t - last) / 1000;
       last = t;
-      if (document.hidden) return;
+      if (document.hidden || G.replay?.busy) return; // a replay being exported runs on its own clock
       dynRes(Math.min(real, 0.2));
       let dt = Math.min(real, 0.05) * (G.timeScale ?? 1) * (G.slow ?? 1); // slow: the orders wheel is open
       if (G.paused) dt = 0;
       if (G.replay?.active)
         G.replay.frame(G.paused ? 0 : Math.min(real, 0.05)); // playback owns the world, the live match is frozen
       else if (dt > 0) G.step(dt);
-      G.render();
+      if (!G.replay?.render()) G.render();
     };
     requestAnimationFrame(loop);
   };

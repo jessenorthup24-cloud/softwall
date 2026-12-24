@@ -361,6 +361,57 @@ function idle() {
 const gunKeys = c => [`g|${c}|0`, `g|${c}|1`, `g|${c}|2`, `f|${c}|0`, `f|${c}|1`, `t|${S.GUNS[c].tail}|0`, `t|${S.GUNS[c].tail}|1`];
 
 // ---------------------------------------------------------------- graph
+/** what every sound runs through at the end: the ear's dullness after a blast, a compressor, a limiter, a soft clip. Also used by the replay's export */
+export function chain(ctx, volume) {
+  const g = v => {
+      const n = ctx.createGain();
+      n.gain.value = v;
+      return n;
+    },
+    lp = f => {
+      const n = ctx.createBiquadFilter();
+      n.type = 'lowpass';
+      n.frequency.value = f;
+      n.Q.value = 0.5;
+      return n;
+    },
+    master = g(volume),
+    comp = ctx.createDynamicsCompressor(),
+    lim = ctx.createDynamicsCompressor(),
+    deaf = lp(20000),
+    clip = ctx.createWaveShaper(),
+    pre = g(1 / 1.5),
+    cv = new Float32Array(1025);
+  comp.threshold.value = -15; // lets the edge of a shot through, then leans on what follows, the way an ear does
+  comp.knee.value = 10;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.006;
+  comp.release.value = 0.16;
+  lim.threshold.value = -2.5;
+  lim.knee.value = 0;
+  lim.ratio.value = 20;
+  lim.attack.value = 0.001;
+  lim.release.value = 0.06;
+  deaf.connect(comp);
+  comp.connect(lim);
+  for (let i = 0; i < 1025; i++) {
+    const x = ((i - 512) / 512) * 1.5,
+      a = Math.abs(x);
+    cv[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18));
+  }
+  clip.curve = cv;
+  lim.connect(pre);
+  pre.connect(clip);
+  clip.connect(master);
+  return { g, lp, master, comp, lim, deaf };
+}
+/* While a replay is being exported nothing is played: every sound that would have been is written down instead, with the moment, the loudness and the
+   place it would have had. src/replay/edit/mix.js turns the list into the film's sound track.
+   tap: {t: seconds into the film, voices: [], moves: [{n: node, v, t, k}]} */
+let tap = null;
+const clock = () => (tap ? tap.t : ctx.currentTime),
+  nodeName = n => (n === bus.world ? 'world' : n === amb ? 'amb' : n === mus ? 'mus' : n === deaf ? 'deaf' : ''),
+  busName = b => (b === bus.own ? 'own' : b === bus.boom ? 'boom' : b === bus.ui ? 'ui' : 'world');
 function build() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return false;
@@ -376,46 +427,11 @@ function build() {
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'playback';
   } catch {}
-  const g = v => {
-      const n = ctx.createGain();
-      n.gain.value = v;
-      return n;
-    },
-    lp = f => {
-      const n = ctx.createBiquadFilter();
-      n.type = 'lowpass';
-      n.frequency.value = f;
-      n.Q.value = 0.5;
-      return n;
-    };
-  master = g(settings.volume);
-  comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -15; // lets the edge of a shot through, then leans on what follows, the way an ear does
-  comp.knee.value = 10;
-  comp.ratio.value = 4;
-  comp.attack.value = 0.006;
-  comp.release.value = 0.16;
-  const lim = ctx.createDynamicsCompressor();
-  lim.threshold.value = -2.5;
-  lim.knee.value = 0;
-  lim.ratio.value = 20;
-  lim.attack.value = 0.001;
-  lim.release.value = 0.06;
-  deaf = lp(20000);
-  deaf.connect(comp);
-  comp.connect(lim);
-  const clip = ctx.createWaveShaper(),
-    cv = new Float32Array(1025);
-  for (let i = 0; i < 1025; i++) {
-    const x = ((i - 512) / 512) * 1.5,
-      a = Math.abs(x);
-    cv[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18));
-  }
-  clip.curve = cv;
-  const pre = g(1 / 1.5);
-  lim.connect(pre);
-  pre.connect(clip);
-  clip.connect(master);
+  const N = chain(ctx, settings.volume),
+    g = N.g,
+    lp = N.lp,
+    lim = N.lim;
+  ({ master, comp, deaf } = N);
   master.connect(ctx.destination);
   bus.world = g(1);
   bus.own = g(1);
@@ -488,18 +504,20 @@ function voice(pr) {
 let P1 = null;
 function start(b, o) {
   // b: a buffer or a slice of one {buf, at, dur}. o: {pos, vol, rate, own, bus, pr, ref, loop, delay, wet, air}
-  if (!ready || !b || ctx.state !== 'running') return null;
-  const v = voice(o.pr ?? 1);
+  if (!ready || !b || (!tap && ctx.state !== 'running')) return null;
+  const v = tap ? {} : voice(o.pr ?? 1);
   if (!v) return null;
-  let t = ctx.currentTime + (o.delay || 0);
-  const s = ctx.createBufferSource(),
+  let t = clock() + (o.delay || 0);
+  const s = tap ? null : ctx.createBufferSource(),
     to = o.bus || bus.world,
     ui = to === bus.ui;
   v.rt = o.rate || 1;
   v.ui = ui;
-  s.buffer = b.buf || b;
-  s.loop = !!o.loop;
-  s.playbackRate.value = v.rt * (ui ? 1 : slow);
+  if (s) {
+    s.buffer = b.buf || b;
+    s.loop = !!o.loop;
+    s.playbackRate.value = v.rt * (ui ? 1 : slow);
+  }
   let vol = o.vol ?? 1,
     cut = o.cut || 20000,
     pan = 0,
@@ -519,7 +537,7 @@ function start(b, o) {
     if (o.air) t += d / AIR;
     from = places.of(o.pos);
     if (d > 1.2) {
-      q = reach(o.pos.x, o.pos.y, o.pos.z, ctx.currentTime);
+      q = reach(o.pos.x, o.pos.y, o.pos.z, clock());
       vol *= 0.42 + 0.58 * q;
       cut = Math.min(cut, 520 + 19500 * q * q);
     }
@@ -535,6 +553,25 @@ function start(b, o) {
         : v.h.setPosition?.(dx * rx + dz * rz, dy, -(dx * rz - dz * rx));
     }
     if (vol < 0.004) return null;
+  }
+  if (tap) {
+    if (o.loop) return null;
+    const same = from === places.here;
+    tap.voices.push({
+      buf: b.buf || b,
+      at: b.buf ? b.at : 0,
+      dur: b.dur || b.duration,
+      made: tap.t,
+      t,
+      rate: v.rt,
+      vol,
+      cut,
+      pan,
+      bus: busName(to),
+      a: o.wet ? [from, o.wet * far * (same ? 1 : 0.3 + 0.35 * q)] : null,
+      b: !o.wet || same || o.wet < 0.5 ? null : [q < 0.3 ? 'wall' : places.here, o.wet * far * 0.6],
+    });
+    return null;
   }
   v.g.disconnect();
   if (o.wet) {
@@ -643,13 +680,15 @@ function pick(n) {
 }
 const rate = new Map();
 function limited(n, ms) {
-  const t = ctx ? ctx.currentTime * 1000 : 0,
+  const t = ctx ? clock() * 1000 : 0,
     p = rate.get(n) ?? -1e9;
   if (t - p < ms) return true;
   rate.set(n, t);
   return false;
 }
 function duck(node, to, back, at = 0.004) {
+  if (tap)
+    return void tap.moves.push({ n: nodeName(node), v: to, t: tap.t, k: at }, { n: nodeName(node), v: node._v ?? 1, t: tap.t + 0.05, k: back });
   const g = node.gain,
     t = ctx.currentTime;
   g.cancelScheduledValues(t);
@@ -658,13 +697,13 @@ function duck(node, to, back, at = 0.004) {
 }
 
 // the synth's shot, for the first seconds and for a missing file
-function oldShot(stats, pos, own, op, sm) {
+function oldShot(stats, pos, own, op, sm, pace = 1) {
   const cls = S.gunClass({ ...stats, suppressed: sm }, stats.cls || G.arsenal.families?.[op?.spec?.family]?.cls),
     g = S.GUNS[cls];
   start(get(`${own ? 'g' : 'f'}|${cls}|${(Math.random() * 2) | 0}`), {
     pos: own ? null : pos,
     vol: g.vol,
-    rate: rnd(0.97, 1.03),
+    rate: rnd(0.97, 1.03) * pace,
     bus: own ? bus.own : bus.world,
     pr: own ? 9 : 5,
     ref: sm ? 3 : 10,
@@ -687,6 +726,17 @@ export const audio = {
   },
   pack,
   places,
+  /** t: seconds into a film to write sounds down for, null to play them again. Returns the list */
+  tape(on) {
+    if (!ready) return null;
+    rate.clear();
+    lastOwn = -9;
+    boomT = -1;
+    boomPend = null;
+    return (tap = on ? { t: 0, voices: [], moves: [], inside: null } : null);
+  },
+  /** the wind outside and the hum of a room, for the same list */
+  beds: () => [bank.get('s|windOut|0'), bank.get('s|roomTone|0')],
   unlock() {
     if (!ready && !build()) return;
     if (ctx.state !== 'running') {
@@ -728,7 +778,7 @@ export const audio = {
     }
     const boom = n === 'explosion' || n === 'bigExplosion' || n === 'breach';
     if (boom) {
-      boomT = ctx.currentTime;
+      boomT = clock();
       blast(o.pos, n === 'bigExplosion' ? 1.6 : 1);
     }
     if (n === 'flashbang') duckAll(0.35, 0.5);
@@ -747,17 +797,17 @@ export const audio = {
       delay: o.delay,
     });
   },
-  gunshot({ stats = {}, pos, own, op, gun } = {}) {
-    if (!ready || ctx.state !== 'running') return;
+  gunshot({ stats = {}, pos, own, op, gun, rate: pace = 1 } = {}) {
+    if (!ready || (!tap && ctx.state !== 'running')) return;
     const base = baseKind((own ? G.gun?.spec?.family : op?.spec?.family) || gun?.id, stats),
       sm = stats.suppressed ?? gun?.supp,
       kind = sm ? quiet(base) : base,
       K = KINDS[kind],
-      t = ctx.currentTime,
+      t = clock(),
       take = pack.take(kind);
     if (own ? limited('own', 14) : limited('g' + (op?.id ?? kind), 28)) return;
-    if (!take) return oldShot(stats, pos, own, op, sm);
-    const snub = gun?.id === 'snub' ? 1.12 : 1;
+    if (!take) return oldShot(stats, pos, own, op, sm, pace);
+    const snub = (gun?.id === 'snub' ? 1.12 : 1) * pace;
     if (own) {
       // held down: each round adds its answer to the ones still in the room, so each one asks for a little less
       const run = t - lastOwn < 0.13;
@@ -846,6 +896,22 @@ export const audio = {
     rz /= rl;
     refill(8);
     P1 ||= c.position.clone();
+    if (tap) {
+      places.here = places.of(c.position);
+      const q = !!G.world.roomAt?.(c.position);
+      if (q !== tap.inside) {
+        tap.inside = q;
+        tap.moves.push(
+          { n: 'amb', v: q ? 0.05 : 0.12, t: tap.t, k: 0.25 },
+          { n: 'ambF', v: q ? 620 : 16000, t: tap.t, k: 0.2 },
+          { n: 'room', v: q ? 0.05 : 0, t: tap.t, k: 0.25 },
+        );
+        amb._v = q ? 0.05 : 0.12;
+        insideT = 0;
+        inside = -1; // the live graph finds its own way again afterwards
+      }
+      return;
+    }
     for (const h of loops) h.tick();
     if (ctx.state !== 'running') return;
     // slow motion drags everything down with it, not quite as far as the picture
@@ -953,8 +1019,9 @@ function blast(pos, k) {
     const a = clamp(1 - d / (7 * k), 0.1, 1);
     start(get('s|ring|0'), { vol: 0.5 * a, bus: bus.own, pr: 6, delay: 0.06 });
     const f = deaf.frequency,
-      t = ctx.currentTime;
-    if (!(G.player.flashed > 0)) {
+      t = clock();
+    if (tap) tap.moves.push({ n: 'deaf', v: 700, t: t + 0.12, k: 0.03 }, { n: 'deaf', v: 20000, t: t + 0.35 + a * 0.9, k: 0.35 });
+    else if (!(G.player.flashed > 0)) {
       f.cancelScheduledValues(t);
       f.setTargetAtTime(700, t + 0.12, 0.03);
       f.setTargetAtTime(20000, t + 0.35 + a * 0.9, 0.35);

@@ -12,7 +12,7 @@ export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
   AT = { hips: 13, q: 16, gun: 82, gq: 85, part: 88 }, // where things are in it
   MAXOPS = 12,
   CH = 256; // frames per block
-const STEP = 1 / 22,
+const step = () => (G.q?.tier === 'low' ? 1 / 22 : 1 / 30), // slow motion and helmet cams need every bit of it
   tmp = new Int16Array(FS),
   c16 = x => (x > 32767 ? 32767 : x < -32768 ? -32768 : Math.round(x));
 export const FL = { alive: 1, downed: 2, tool: 4, mag1: 8, mag2: 16, rag: 32, shell: 64, job: 128 };
@@ -211,6 +211,7 @@ function begin() {
     round: G.match.round,
     side: G.match.side,
     site: G.match.site,
+    at: Date.now(), // the clock on the wall, for a body camera's stamp
     g0: G.time,
     actionT: 0,
     endT: 0,
@@ -263,6 +264,8 @@ export function bytes(r) {
   for (const i of r.items) n += i.d.length * 8 + 200;
   return n;
 }
+/** will this frame be stored? Then even the people nobody looks at need a finished pose: any of them may wear the camera later */
+export const due = dt => !!cur && !cur.done && cur.acc + dt >= step() - 0.002;
 export function update(dt) {
   if (!cur || cur.done || isPlaying()) return;
   const t0 = performance.now(),
@@ -271,12 +274,18 @@ export function update(dt) {
   if (o) {
     if (o.alive) {
       o.ads = P.ads || 0;
-      o.job = P.busy === 'plant' || P.busy === 'defuse' || P.busy === 'revive' ? P.busy : P.busy === 'reinforce' || P.busy === 'barricade' ? 'hammer' : null;
+      o.job =
+        P.busy === 'plant' || P.busy === 'defuse' || P.busy === 'revive'
+          ? P.busy
+          : P.busy === 'reinforce' || P.busy === 'barricade'
+            ? 'hammer'
+            : null;
     }
   }
   cur.acc += dt;
-  if (cur.acc >= STEP - 0.002) {
-    cur.acc = Math.min(STEP, Math.max(0, cur.acc - STEP));
+  const S = step();
+  if (cur.acc >= S - 0.002) {
+    cur.acc = Math.min(S, Math.max(0, cur.acc - S));
     tick();
   }
   const ms = performance.now() - t0;
@@ -331,8 +340,10 @@ function encode(op, meta) {
   const P = G.player,
     me = op.isPlayer,
     c = op.human,
-    pose = c.pose,
     h = c.hold,
+    pose = c.out, // what was drawn, not what was simulated: a man on his feet is shown mostly as his animation says (body/index.js lead)
+    gp = h.model && h.rp ? h.rp : h.op,
+    gq = gp === h.op ? h.oq : h.rq,
     id = h.gun?.id || '';
   let gi = meta.guns.findIndex(q => q.id === id);
   if (gi < 0) gi = meta.guns.push({ id, f: new Float32Array(FINGERS.length * 4) }) - 1;
@@ -370,8 +381,8 @@ function encode(op, meta) {
     packQ(tmp, k, qt.set(pose.q[q], pose.q[q + 1], pose.q[q + 2], pose.q[q + 3]));
   }
   if (id) {
-    at(AT.gun, h.op[0], h.op[1], h.op[2]);
-    packQ(tmp, AT.gq, qt.set(h.oq[0], h.oq[1], h.oq[2], h.oq[3]));
+    at(AT.gun, gp[0], gp[1], gp[2]);
+    packQ(tmp, AT.gq, qt.set(gq[0], gq[1], gq[2], gq[3]));
     PARTS.forEach((n, i) => (tmp[AT.part + i] = c16((h.m[n] || 0) * 1000)));
   } else tmp.fill(0, AT.gun, FS);
 }

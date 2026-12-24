@@ -12,7 +12,8 @@ const KIND = {
     landing: 'hall',
     landing_w: 'hall',
   },
-  inn = new Map();
+  inn = new Map(),
+  irs = new Map();
 let ctx = null,
   out = null,
   low = false;
@@ -35,6 +36,7 @@ export const places = {
         y = b.getChannelData(ch);
       for (let i = 0; i < n; i++) y[i] = (x[a + i] || 0) * gain * (low && i > n - f ? (n - i) / f : 1);
     }
+    irs.set(name, b);
     const g = ctx.createGain(),
       c = ctx.createConvolver();
     c.normalize = false;
@@ -44,6 +46,8 @@ export const places = {
     inn.set(name, g);
   },
   input: n => inn.get(n) || null,
+  /** the answer of a place, for a sound track that is made ahead of time */
+  echo: n => irs.get(n) || null,
   of(p) {
     const r = G.world.roomAt?.(p);
     if (!r || r.outdoor) return 'yard';

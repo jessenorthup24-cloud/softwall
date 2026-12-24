@@ -4,7 +4,6 @@ import { G, clamp, wrapAngle } from '../core/ctx.js';
 import { el, M, px, py } from '../ui/settings.js';
 import { icon, setIcon } from '../ui/icons.js';
 import { btn, seg } from '../ui/menu.js';
-import { Stage } from './stage.js';
 const V = THREE.Vector3,
   v = new V(),
   SPEEDS = [0.25, 0.5, 1, 2, 4],
@@ -31,12 +30,20 @@ const DID = {
   ORDER = e => `Order, ${{ all: 'everyone', red: 'Red', blue: 'Blue' }[e.g] || e.who || 'one man'}: ${DID[e.id] || e.id}`;
 const click = n => G.audio.play?.(n || 'click');
 export class Viewer {
-  constructor(root, rec, onExit) {
+  /** at: {t, who, mode, body} to start from. onEdit gets the same back */
+  constructor(root, stage, lens, onExit, at = {}, onEdit = null) {
+    const rec = stage.r;
     this.root = root;
     this.rec = rec;
-    this.s = new Stage(rec, { side: rec.side });
-    this.playing = true;
-    this.mode = 'follow';
+    this.s = stage;
+    this.lens = lens;
+    this.onEdit = onEdit;
+    stage.sound = true;
+    stage.speed = 1;
+    stage.cast.rims = !at.body;
+    this.body = !!at.body; // the bodycam look
+    this.playing = !at.paused;
+    this.mode = at.mode || 'follow';
     this.ofs = 0;
     this.yaw = 0;
     this.pitch = -0.2;
@@ -51,11 +58,12 @@ export class Viewer {
     this.scrub = null;
     this.onExit = onExit;
     const me = rec.ops.findIndex(o => o.me);
-    this.i = Math.max(0, me);
+    this.i = at.who ?? Math.max(0, me);
     this.jumps = rec.ev.filter(e => e.k === 'kill' || e.k === 'down').map(e => e.t);
     this.build();
-    this.s.seek(clamp((rec.actionT || 0) - 1, this.s.start, this.s.end));
+    this.s.seek(clamp(at.t ?? (rec.actionT || 0) - 1, this.s.start, this.s.end));
     this.snap = true;
+    if (!this.playing) this.toggle(false);
     this.frame(0);
   }
   // ------------------------------------------------------------------ interface
@@ -86,6 +94,7 @@ export class Viewer {
       top,
       [
         ['follow', 'Follow'],
+        ['helmet', 'Helmet'],
         ['eyes', 'Eyes'],
         ['free', 'Free'],
       ],
@@ -102,7 +111,23 @@ export class Viewer {
       });
       return b;
     };
-    ib(
+    const bc = ib(
+      top,
+      'helmet',
+      'Bodycam look',
+      b => {
+        this.body = !this.body;
+        this.lens.cut();
+        G.resize();
+        b.classList.toggle('on', this.body);
+        // drawn-on outlines would give the camera away
+        s.cast.rims = !this.body;
+        rims.classList.toggle('on', s.cast.rims);
+      },
+      this.body ? 'on' : '',
+    );
+    el('span', 'lb', bc).textContent = 'Bodycam';
+    const rims = ib(
       top,
       'op',
       'Outlines and names',
@@ -110,8 +135,12 @@ export class Viewer {
         s.cast.rims = !s.cast.rims;
         b.classList.toggle('on', s.cast.rims);
       },
-      'on',
+      s.cast.rims ? 'on' : '',
     );
+    if (this.onEdit) {
+      const b = btn(top, 'Edit', () => this.edit(), 'sm hot');
+      b.setAttribute('aria-label', 'Edit this replay and save it as a video');
+    }
     ib(top, 'camera', 'Hide the controls', () => r.classList.add('bare'));
     // people
     this.chips = [];
@@ -292,8 +321,9 @@ export class Viewer {
       const n = clamp(SPEEDS.indexOf(this.s.speed) + (c === 'ArrowUp' ? 1 : -1), 0, 4);
       this.s.speed = SPEEDS[n];
       this.spd.set(SPEEDS[n]);
-    } else if (/Digit[123]/.test(c)) {
-      const m = ['follow', 'eyes', 'free'][+c[5] - 1];
+    } else if (c === 'KeyR' && this.onEdit) this.edit();
+    else if (/Digit[1-4]/.test(c)) {
+      const m = ['follow', 'helmet', 'eyes', 'free'][+c[5] - 1];
       this.cams.set(m);
       this.setMode(m);
     }
@@ -367,6 +397,9 @@ export class Viewer {
     } else if (d > 0) this.go(this.s.end);
     else this.go(this.s.start);
   }
+  edit() {
+    this.onEdit({ t: this.s.t, who: this.i, mode: this.mode, body: this.body });
+  }
   exit() {
     click('back');
     this.onExit();
@@ -385,13 +418,27 @@ export class Viewer {
       this.waited = 0;
       this.scrub = null;
       s.seek(t, !!this.settle);
+      this.lens.cut();
       if (this.settle) this.settle = false;
       this.root.classList.remove('slow');
     } else s.advance(this.playing && !this.dragging ? real : 0);
     s.real = real;
     if (this.playing && s.t >= s.end - 0.001 && !this.dragging) this.toggle(false);
     this.camera(real);
-    s.draw(real);
+    this.drawn = this.body;
+    if (this.body) {
+      const o = this.rec.ops[this.i],
+        worn = this.mode === 'helmet' || this.mode === 'eyes';
+      if (this.snap) this.lens.cut();
+      this.lens.fit({ body: true, amt: 1, stamp: true }, null);
+      s.draw(real);
+      this.lens.draw(s.moved ? real : 0, {
+        t: s.t,
+        at: (this.rec.at || 0) + s.t * 1000,
+        who: worn && o ? `UNIT ${String(this.i + 1).padStart(2, '0')}  ${o.me ? 'TEAM LEAD' : o.name.toUpperCase()}` : 'SCENE CAMERA',
+      });
+    } else s.draw(real);
+    this.snap = false;
     this.show();
     return true;
   }
@@ -418,14 +465,11 @@ export class Viewer {
     }
     const a = s.place(this.i);
     if (!a) return void this.next(1);
-    if (this.mode === 'eyes') {
-      s.eyes(this.i, G.player.baseFov);
-      return;
-    }
+    if (this.mode === 'helmet') return void s.helmet(this.i);
+    if (this.mode === 'eyes') return void s.eyes(this.i, G.player.baseFov);
     const want = a.yaw + this.ofs;
     this.yaw = this.snap ? want : this.yaw + wrapAngle(want - this.yaw) * (this.ptr.size ? 1 : 1 - Math.exp(-7 * dt));
     s.orbit(this.i, this.yaw, this.pitch, this.dist, this.snap);
-    this.snap = false;
   }
   show() {
     const s = this.s,
@@ -477,7 +521,8 @@ export class Viewer {
     let e = null;
     for (const q of R.ev) {
       if (q.t > s.t) break;
-      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'order' || q.k === 'end') if (s.t - q.t < 2.8) e = q;
+      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'order' || q.k === 'end')
+        if (s.t - q.t < 2.8) e = q;
     }
     if (this.said !== e) {
       this.said = e;
@@ -506,14 +551,15 @@ export class Viewer {
     if (e.k === 'down') tx('down');
     else if (e.finish) tx('finished');
   }
-  close() {
+  /** keep: the editor goes on with the same stage */
+  close(keep) {
     const r = this.root;
     r.removeEventListener('pointerdown', this.down);
     r.removeEventListener('pointermove', this.move);
     r.removeEventListener('pointerup', this.up);
     r.removeEventListener('pointercancel', this.up);
     r.removeEventListener('wheel', this.wheel);
-    this.s.close();
+    if (!keep) this.s.close();
     r.innerHTML = '';
     r.className = '';
     delete r.dataset.cam;

@@ -13,7 +13,9 @@ const V = THREE.Vector3,
   q = new V(),
   o = new V(),
   m4 = new THREE.Matrix4(),
-  UP = new V(0, 1, 0);
+  UP = new V(0, 1, 0),
+  hq = new THREE.Quaternion(),
+  he = new THREE.Euler(0, 0, 0, 'YXZ');
 const SWING = [
   [0, 0],
   [0, -0.4],
@@ -233,7 +235,7 @@ export class Stage {
       }
       case 'gun':
         if (silent || !this.loud()) return;
-        raw.gunshot?.call(G.audio, { ...e.o, own: e.i === this.first });
+        raw.gunshot?.call(G.audio, { ...e.o, own: e.i === this.first, rate: this.pitch() });
         break;
       case 'hit':
       case 'kill':
@@ -265,6 +267,7 @@ export class Stage {
     this.view.seek(this.n);
     for (; this.ei < E.length && E[this.ei].t <= t; this.ei++) this.emit(E[this.ei]);
     this.fxD = G.dt;
+    this.moved = G.dt > 0;
   }
   // after the camera has been placed
   draw(real) {
@@ -329,6 +332,31 @@ export class Stage {
     this.fov((fov || 74) - 14 * clamp(a.ads, 0, 1));
     return true;
   }
+  /** the camera on his helmet: goes where the head goes, also when it is knocked about, and stays with him when he falls */
+  helmet(i, fov) {
+    const a = this.place(i),
+      c = G.camera;
+    if (!a) return false;
+    this.first = i;
+    const up = a.alive && !a.downed;
+    // on his feet mostly the line of sight, with the head's own nod and sway. Down, the lens lies as the head lies
+    he.set(up ? a.pitch : clamp(a.pitch + 0.12, -0.5, 0.6), a.yaw, up ? 0 : 0.5, 'YXZ');
+    hq.setFromEuler(he).slerp(a.Q[4], up ? 0.55 : a.alive ? 0.7 : 1);
+    p.set(0, 0.17, -0.1).applyQuaternion(hq).add(a.P[4]);
+    if (!up) {
+      const y = G.world.floorAt(p.x, p.z, a.P[4].y + 0.3);
+      if (isFinite(y) && y > -50) p.y = Math.max(p.y, y + 0.09);
+    }
+    // his nose against a wall: the lens stays on this side of it
+    o.copy(p).sub(a.P[4]);
+    const l = o.length() || 1,
+      w = G.world.raycast(a.P[4], o.divideScalar(l), l + 0.07, {});
+    if (w) p.copy(a.P[4]).addScaledVector(o, Math.max(0, w.dist - 0.07));
+    c.quaternion.copy(hq);
+    c.position.copy(p);
+    this.fov(fov || 78);
+    return true;
+  }
   /** the way the game is played: over his right shoulder, along his aim. In a tight corner, through his eyes */
   shoulder(i, fov) {
     const a = this.place(i),
@@ -377,7 +405,8 @@ export class Stage {
       };
     let n = this.swing || 0,
       d = room(n);
-    if (n && room(0) > 1.5) d = room((n = 0));
+    // room() leaves its spot in o and dir: the last call has to be the one that counts
+    if (n) d = room(0) > 1.5 ? room((n = 0)) : room(n);
     if (d < 1) {
       let best = d;
       for (let k = 0; k < SWING.length; k++) {

@@ -392,13 +392,14 @@ export const humans = {
       }
   },
   draw(al, dt) {
+    const rec = G.replay?.due?.(dt); // the recorder is about to store everyone
     for (const c of D.chars) {
       const op = c.op;
       if (c.asleep && c.drawn) continue;
       const vis = op.isPlayer ? G.player.view !== 'drone' || true : op.visible;
       if (op.body) op.body.visible = vis;
       const o = c.out;
-      if (vis || !c.body.light || D.tick % 4 === c.id % 4) {
+      if (vis || rec || !c.body.light || D.tick % 4 === c.id % 4) {
         const k = c.body.light && c.skip ? clamp((D.tick - c.tk + al) / c.skip, 0, 1) : al;
         o.copy(c.prev);
         o.blend(c.pose, k);
