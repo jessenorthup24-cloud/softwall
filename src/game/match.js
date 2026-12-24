@@ -220,7 +220,7 @@ export const match = {
     if (this.mode !== 'rescue') this.aiMines();
     this.setPhase('action');
   },
-  // defending bots that carry trip mines rig the site's open doorways
+  // trip mines nobody got round to before the start still go up in the site's open doorways
   aiMines() {
     const L = G.world.layout,
       rooms = L.rooms.filter(r => this.site.rooms.includes(r.id)),
@@ -232,6 +232,7 @@ export const match = {
           const x = p.origin[0] + p.u[0] * (o.x + o.w / 2),
             z = p.origin[2] + p.u[2] * (o.x + o.w / 2),
             y = p.origin[1];
+          if (gadgets.list.some(e => e.kind === 'mine' && Math.abs(e.mesh.position.y - y) < 1.2 && Math.hypot(e.mesh.position.x - x, e.mesh.position.z - z) < 1.2)) continue; // one is there already
           if (rooms.some(r => Math.abs(r.min[1] - y) < 0.3 && x > r.min[0] - 0.2 && x < r.max[0] + 0.2 && z > r.min[2] - 0.2 && z < r.max[2] + 0.2))
             D.push([p, o]);
         }
