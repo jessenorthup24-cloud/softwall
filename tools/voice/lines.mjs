@@ -133,6 +133,7 @@ each('mate', 1, [
   ['Smoke, then in', '{Smoke, then in}, kitchen door.'],
   ['Charge', '{Charge}, kitchen door.'],
   ['Kicking it in', '{Kicking it in}, kitchen door.'],
+  ['Boards coming off', '{Boards coming off}, kitchen door.'],
   ['Going in', '{Going in}, kitchen door.'],
   ['Clearing', '{Clearing} the kitchen.'],
   ['Frag', '{Frag}, kitchen door.'],
@@ -182,6 +183,7 @@ each('mate', 1, [
   'Planting, cover me',
   'On the device, cover me',
   // and what will not work
+  ['You are down', "You're down!"],
   ['Cannot open it any more', "I can't open it any more."],
   ['We cannot get there', "We can't get there."],
   ['It holds. We cannot get in here', "It holds. We can't get in here."],
