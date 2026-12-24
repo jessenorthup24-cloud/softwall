@@ -358,8 +358,8 @@ export class ExportBox {
       choice.sound,
       v => (choice.sound = v),
     );
-    const info = el('p', 'edx-i', b),
-      f = el('div', 'edx-f', b);
+    const f = el('div', 'edx-f', b),
+      info = el('p', 'edx-i', f);
     btn(f, 'Close', () => this.hide(), 'sm');
     const go = btn(f, 'Export', () => this.start(), 'sm hot');
     let turn = 0;
@@ -371,7 +371,12 @@ export class ExportBox {
       if (k !== turn || !this.open || this.busy) return;
       go.disabled = !v;
       go.classList.toggle('off', !v);
-      const L = [];
+      const L = [],
+        n = e.clips.length,
+        w = e.clips.filter(q => q.look.body).length,
+        sl = e.clips.filter(q => q.rate < 1).length,
+        some = k => (n === 1 ? '' : k === n ? ' in every clip' : k === 1 ? ' in 1 clip' : ` in ${k} clips`);
+      if (w || sl) L.push('With ' + [w && 'bodycam' + some(w), sl && 'slow motion' + some(sl)].filter(Boolean).join(' and ') + '.');
       if (!v)
         L.push(
           typeof VideoEncoder === 'undefined'

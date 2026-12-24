@@ -14,6 +14,7 @@ const mm = (t, d = 1) => {
     return `${(t / 60) | 0}:${s < 10 ? '0' : ''}${d ? (Math.floor(s * 10) / 10).toFixed(1) : s | 0}`;
   },
   click = n => G.audio.play?.(n || 'click'),
+  PACE = { 0.25: 'Quarter', 0.5: 'Half' }, // slow motion, as it is written
   STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60];
 export class Editor {
   /** at: {t, who, mode} where the viewer was */
@@ -42,6 +43,7 @@ export class Editor {
     this.ptr = new Map();
     this.stick = [0, 0];
     this.want = null;
+    this.pace = 0.5; // the slow motion picked last
     this.z = 0; // pixels per second of film
     this.scroll = 0;
     this.build();
@@ -50,6 +52,23 @@ export class Editor {
     this.go(c ? this.e.at(c) + (at.t - c.a) / c.rate : 0);
     this.pick((c || this.e.cur || this.e.clips[0]).id);
     this.fit();
+    if (c) this.bring(c, at, first);
+  }
+  /** what was switched on while watching goes on here: the bodycam look, and slow motion for the moment that was up */
+  bring(c, at, first) {
+    const e = this.e,
+      L = [];
+    if (first) at.body && L.push('Bodycam');
+    else if (at.body && !c.look.body && !e.out) {
+      for (const q of e.clips.some(q => q.look.body) ? [c] : e.clips) q.look.body = true;
+      this.changed();
+      L.push('Bodycam');
+    }
+    if (at.speed < 1) {
+      this.pace = at.speed;
+      if (c.rate === 1 && this.moment(at.t)) L.push('Slow motion');
+    }
+    if (L.length) this.note(`${L.join(' and ')} kept from the replay`);
   }
   // ------------------------------------------------------------------ interface
   build() {
@@ -83,6 +102,7 @@ export class Editor {
     this.top = top;
     this.pic = el('div', 'edpic', r);
     this.say = el('div', 'edsay', this.pic);
+    this.effects(el('div', 'edfx', r));
     this.stickEl = el('div', 'rpstick', r, '<i></i>');
     this.panel(el('aside', 'edp', r));
     // ---- transport and tools
@@ -99,7 +119,7 @@ export class Editor {
     this.bi = tool(row, 'trima', 'Start the clip here (I)', () => this.edge('a'), 'Start here');
     this.bo = tool(row, 'trimb', 'End the clip here (O)', () => this.edge('b'), 'End here');
     this.bd = tool(row, 'dead', 'Remove the clip (Delete)', () => this.remove(), 'Remove');
-    this.b2 = tool(row, 'plus', 'Add a clip', b => this.adder(b), 'Add');
+    this.b2 = tool(row, 'plus', 'Add a clip', () => this.adder(), 'Add');
     this.bl = tool(row, 'arrow', 'Move the clip forward', () => this.shift(-1), '', 'flip');
     this.bm = tool(row, 'arrow', 'Move the clip back', () => this.shift(1));
     tool(row, 'chev', 'See more of the film', () => this.zoom(1 / 1.6), '', 'turnd');
@@ -113,11 +133,129 @@ export class Editor {
     this.box = new ExportBox(this);
     this.pointers();
   }
+  // the two everybody looks for stay in sight above the panel. Under each: what it is set to and for how much of the film
+  effects(p) {
+    const big = (label, title, fn) => {
+      const b = el('button', '', p);
+      el('b', '', b).textContent = label;
+      b._s = el('small', '', b);
+      b.title = title;
+      b.addEventListener('click', () => {
+        click();
+        fn();
+      });
+      return b;
+    };
+    this.fxs = big('Slow motion', 'Slow motion (M)', () => this.slowMenu());
+    this.fxb = big('Bodycam', 'Bodycam look (B)', () => this.bodyMenu());
+  }
+  slowMenu() {
+    const c = this.e.cur;
+    if (!c) return;
+    this.pop('slow', (m, add) => {
+      const slow = c.rate < 1,
+        k = slow ? null : this.killAt(c, this.want ? this.e.find(this.want.x).t : this.s.t),
+        d = el('div', 'edmh', m);
+      el('b', '', d).textContent = 'Slow motion';
+      seg(
+        d,
+        [0.5, 0.25].map(x => [x, PACE[x]]),
+        slow ? c.rate : this.pace,
+        v => {
+          this.pace = v;
+          if (slow) this.speed(c, v);
+        },
+      );
+      if (slow) return void add('Back to normal speed', () => this.e.normal(c) && this.after('Normal speed again'));
+      add(k ? `Just this ${k.k === 'kill' ? 'kill' : 'hit'}: ${this.rec.ops[k.i].name}` : 'Just this moment', () =>
+        this.note(this.moment(this.s.t) ? 'Slow motion. Drag its ends to make it longer' : 'Nothing to slow down here'),
+      );
+      add(this.e.clips.length > 1 ? 'This whole clip' : 'The whole film', () => this.speed(c, this.pace));
+    });
+  }
+  bodyMenu() {
+    const e = this.e,
+      c = e.cur,
+      n = e.clips.filter(q => q.look.body).length,
+      all = e.clips.length;
+    if (!c) return;
+    const put = (L, v) => {
+      for (const q of L) q.look.body = v;
+      this.f.jump();
+      this.changed();
+    };
+    if (all === 1) return put(e.clips, !n);
+    this.pop('body', (m, add) => {
+      el('b', '', el('div', 'edmh', m)).textContent = 'Bodycam';
+      if (n < all) add('On for the whole film', () => put(e.clips, true));
+      if (!c.look.body) add('On for this clip', () => put([c], true));
+      if (c.look.body) add('Off for this clip', () => put([c], false));
+      if (n) add('Off for the whole film', () => put(e.clips, false));
+    });
+  }
+  /** the kill that is on the screen around moment t, if there is one */
+  killAt(c, t) {
+    let k = null;
+    for (const q of this.rec.ev)
+      if (
+        (q.k === 'kill' || q.k === 'down') &&
+        q.t > c.a &&
+        q.t < c.b &&
+        q.t > t - 1.2 &&
+        q.t < t + 2.5 &&
+        (!k || Math.abs(q.t - t) < Math.abs(k.t - t))
+      )
+        k = q;
+    return k;
+  }
+  /** slow down a second and a half: the kill around moment t of the round, or else what happens there */
+  moment(t) {
+    const e = this.e,
+      c = e.cur,
+      k = c && this.killAt(c, t),
+      a = k ? k.t - 0.6 : t - 0.4,
+      n = c && e.slow(c, Math.max(c.a, a), Math.min(c.b, a + 1.5), this.pace);
+    if (!n) return false;
+    this.after();
+    this.go(e.at(n));
+    // wide enough on the strip to take hold of its ends
+    const l = e.len(n),
+      w = this.tw * 0.32;
+    if (l * this.z < w) {
+      this.z = clamp(w / l, this.zMin, 400);
+      this.scroll = (e.at(n) + l / 2) * this.z - this.tw / 2;
+      this.strip();
+    }
+    return true;
+  }
+  speed(c, v) {
+    if (v < 1) this.pace = v;
+    if (v === 1) this.e.normal(c);
+    else c.rate = v;
+    this.after();
+  }
+  // clips came, went or changed their length: the same moment stays up
+  after(text) {
+    const f = this.f,
+      t = this.s.t,
+      c = this.e.cur;
+    this.changed();
+    if (t >= c.a && t <= c.b) {
+      f.id = c.id;
+      f.x = this.e.at(c) + (t - c.a) / c.rate;
+      this.s.speed = c.rate;
+    } else f.id = -1;
+    this.go(f.x);
+    this.fit(true);
+    if (text) this.note(text);
+  }
   panel(p) {
     const R = this.rec,
-      part = (t, c = '') => {
-        const d = el('div', 'edg ' + c, p);
-        el('b', '', d).textContent = t;
+      part = t => {
+        const d = el('div', 'edg', p),
+          b = el('b', '', d);
+        b._t = b.textContent = t;
+        this.parts.push(b);
         return d;
       },
       set = (f, snap) => v => {
@@ -140,6 +278,7 @@ export class Editor {
         return b;
       };
     this.flags = [];
+    this.parts = [];
     let d = part('Camera');
     this.cam = seg(d, MODES, 'follow', m => this.setMode(m));
     this.men = [];
@@ -163,17 +302,8 @@ export class Editor {
     this.kd = btn(this.pts, 'Clear', () => this.points(), 'sm');
     this.kt = el('p', '', this.pts);
     d = part('Look');
-    this.look = seg(
-      d,
-      [
-        [false, 'Clean'],
-        [true, 'Bodycam'],
-      ],
-      false,
-      set((c, v) => (c.look.body = v), true),
-    );
     this.amt = el('label', 'eds', d);
-    el('span', '', this.amt).textContent = 'Strength';
+    el('span', '', this.amt).textContent = 'Bodycam strength';
     const i = (this.ai = el('input', '', this.amt));
     i.type = 'range';
     i.min = 10;
@@ -218,15 +348,7 @@ export class Editor {
       d,
       RATES.map(x => [x, { 0.25: '¼', 0.5: '½' }[x] || x + 'x']),
       1,
-      v => {
-        const c = this.e.cur,
-          t = this.s.t;
-        c.rate = v;
-        this.changed();
-        if (t >= c.a && t <= c.b) this.f.x = this.e.at(c) + (t - c.a) / v;
-        this.s.speed = v;
-        this.fit(true);
-      },
+      v => this.speed(this.e.cur, v),
     );
     flag(
       d,
@@ -246,7 +368,6 @@ export class Editor {
     this.root.classList.toggle('free', free);
     if (c) {
       this.cam.set(c.cam.mode);
-      this.look.set(c.look.body);
       this.rate.set(c.rate);
       this.ai.value = c.look.amt * 100;
       this.ai.style.setProperty('--p', ((c.look.amt * 100 - 10) / 90) * 100 + '%');
@@ -261,7 +382,14 @@ export class Editor {
           ? '1 point. Go to another moment, fly somewhere else and add the next one.'
           : `${n} points. The camera flies through them.`;
     }
-    const n = e.clips.length;
+    const n = e.clips.length,
+      no = e.clips.indexOf(c) + 1,
+      worn = e.clips.filter(q => q.look.body).length;
+    for (const b of this.parts) b.textContent = n > 1 ? `${b._t} of clip ${no}` : b._t;
+    this.fxs._s.textContent = c?.rate < 1 ? PACE[c.rate] + ' speed' : e.clips.some(q => q.rate < 1) ? 'Not this clip' : 'Off';
+    this.fxs.classList.toggle('on', c?.rate < 1);
+    this.fxb._s.textContent = !worn ? 'Off' : n === 1 ? 'On' : worn === n ? 'Whole film' : c?.look.body ? 'This clip' : 'Not this clip';
+    this.fxb.classList.toggle('on', !!c?.look.body);
     this.sum.textContent = `${n} ${n === 1 ? 'clip' : 'clips'}, ${mm(e.length)}`;
     const off = (b, v) => {
       b.disabled = v;
@@ -313,7 +441,7 @@ export class Editor {
     this.els = new Map();
     for (const c of e.clips) {
       const l = e.len(c),
-        d = el('div', 'edc' + (c.id === e.sel ? ' on' : '') + (c.look.body ? ' bc' : ''), this.lane);
+        d = el('div', 'edc' + (c.id === e.sel ? ' on' : '') + (c.look.body ? ' bc' : '') + (c.rate < 1 ? ' slo' : ''), this.lane);
       d.style.left = (x * z).toFixed(1) + 'px';
       d.style.width = Math.max(3, l * z - 2).toFixed(1) + 'px';
       d._c = c;
@@ -321,9 +449,10 @@ export class Editor {
         n = el('span', '', d),
         m = MODES.find(q => q[0] === c.cam.mode)[1];
       n.textContent =
+        (c.rate < 1 ? `${PACE[c.rate]} speed  ` : '') +
         (c.cam.mode === 'free' ? 'Free camera' : `${m}: ${o?.name || ''}`) +
         (c.look.body ? ', bodycam' : '') +
-        (c.rate !== 1 ? `, ${c.rate}x` : '') +
+        (c.rate > 1 ? `, ${c.rate}x` : '') +
         (c.mute ? ', no sound' : '');
       for (const q of R.ev) {
         if (q.t < c.a || q.t > c.b || (q.k !== 'kill' && q.k !== 'plant' && q.k !== 'defuse' && q.k !== 'boom' && q.k !== 'freed')) continue;
@@ -362,13 +491,14 @@ export class Editor {
     const tl = this.tl;
     tl.addEventListener('pointerdown', e => {
       e.preventDefault();
+      this.pop();
       tl.setPointerCapture?.(e.pointerId);
       const side = e.target.dataset?.side,
         d = e.target.closest?.('.edc');
       this.toggle(false);
       if (side && d) {
         const c = this.e.cur;
-        this.drag = { kind: 'trim', side, c, x: this.filmAt(e), v: c[side], x0: this.e.at(c), scroll: this.scroll };
+        this.drag = { kind: 'trim', side, c, x: this.filmAt(e), v: c[side], x0: this.e.at(c), scroll: this.scroll, n: this.e.next(c, side) };
         this.root.classList.add('trimming');
       } else {
         if (d) this.pick(d._c.id);
@@ -381,7 +511,7 @@ export class Editor {
       if (!d) return;
       if (d.kind === 'scrub') return this.go(this.filmAt(e), false);
       const c = d.c;
-      this.e.trim(c, d.side, d.v + (this.filmAt(e) - d.x) * c.rate);
+      this.e.trim(c, d.side, d.v + (this.filmAt(e) - d.x) * c.rate, d.n);
       // show the frame at the edge being moved
       this.go(this.e.at(c) + (d.side === 'a' ? 0 : this.e.len(c) - 0.001), false);
       this.strip();
@@ -415,6 +545,7 @@ export class Editor {
     p.addEventListener('pointerdown', e => {
       if (e.target.closest?.('button')) return;
       e.preventDefault();
+      this.pop();
       p.setPointerCapture?.(e.pointerId);
       const x = px(e),
         y = py(e),
@@ -613,7 +744,7 @@ export class Editor {
       c = f?.c;
     if (!c) return;
     if (side === 'a' ? c.b - f.t < MIN : f.t - c.a < MIN) return this.note('That would leave nothing of the clip');
-    e.trim(c, side, f.t);
+    e.trim(c, side, f.t, e.next(c, side));
     e.sel = c.id;
     this.changed();
     this.go(side === 'a' ? e.at(c) : e.at(c) + e.len(c) - 0.001);
@@ -652,30 +783,39 @@ export class Editor {
     this.go(this.f.x);
   }
   // kills to pick from, the whole round, or the chosen clip once more
-  adder(b) {
-    if (this.menu) {
-      this.menu.remove();
-      this.menu = null;
-      return;
-    }
-    const m = (this.menu = el('div', 'edmenu', this.root)),
-      R = this.rec,
-      c = this.e.cur,
-      add = (label, f) => {
-        const q = el('button', '', m);
-        el('span', '', q).textContent = label;
-        q.addEventListener('click', () => {
-          click();
-          this.menu?.remove();
-          this.menu = null;
+  adder() {
+    this.pop('add', (m, put) =>
+      this.adds((label, f) =>
+        put(label, () => {
           f();
           this.go(this.e.at(this.e.cur));
           this.sync();
           this.fit(true);
-        });
-        return q;
-      };
-    void b;
+        }),
+      ),
+    );
+  }
+  /** a small list to choose from. The same button closes it again, and pop() alone closes any */
+  pop(kind, fill) {
+    const o = this.menu;
+    o?.remove();
+    this.menu = null;
+    if (!kind || o?._k === kind) return;
+    const m = (this.menu = el('div', 'edmenu ' + kind, this.root));
+    m._k = kind;
+    fill(m, (label, f) => {
+      const q = el('button', '', m);
+      el('span', '', q).textContent = label;
+      q.addEventListener('click', () => {
+        click();
+        this.pop();
+        f();
+      });
+    });
+  }
+  adds(add) {
+    const R = this.rec,
+      c = this.e.cur;
     add('This clip again', () => this.e.double(c));
     add('The whole round', () => this.e.add(this.s.start, this.s.end, c));
     for (const k of R.ev)
@@ -720,13 +860,15 @@ export class Editor {
     this.keys.add(c);
     if (e.repeat && !/Arrow|Comma|Period/.test(c)) return;
     if (c === 'Escape') {
-      if (this.menu) this.adder();
+      if (this.menu) this.pop();
       else this.exit();
     } else if (c === 'Space') this.toggle();
     else if (c === 'Tab') this.next(e.shiftKey ? -1 : 1);
     else if (c === 'KeyC') this.cut();
     else if (c === 'KeyI') this.edge('a');
     else if (c === 'KeyO') this.edge('b');
+    else if (c === 'KeyM') this.slowMenu();
+    else if (c === 'KeyB') this.bodyMenu();
     else if (c === 'Delete' || c === 'Backspace') this.remove();
     else if (c === 'ArrowLeft' || c === 'ArrowRight') this.go((this.want?.x ?? this.f.x) + (c === 'ArrowLeft' ? -1 : 1));
     else if (c === 'Comma') this.nudge(-1);
@@ -740,12 +882,13 @@ export class Editor {
   }
   export() {
     this.toggle(false);
-    if (this.menu) this.adder();
+    this.pop();
     this.box.show();
   }
   exit() {
     click('back');
     const c = this.f.clip || this.e.cur;
+    this.e.out = c.look.body; // so the viewer's bodycam is not mistaken for a new wish
     this.onExit({ t: this.s.t, who: c.cam.who, mode: c.cam.mode === 'free' ? 'follow' : c.cam.mode, body: c.look.body, paused: true });
   }
   // ------------------------------------------------------------------ every frame

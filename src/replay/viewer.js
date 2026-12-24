@@ -406,7 +406,7 @@ export class Viewer {
     else this.go(this.s.start);
   }
   edit() {
-    this.onEdit({ t: this.s.t, who: this.i, mode: this.mode, body: this.body });
+    this.onEdit({ t: this.s.t, who: this.i, mode: this.mode, body: this.body, speed: this.s.speed });
   }
   exit() {
     click('back');

@@ -425,7 +425,7 @@ function editor(d) {
   }
   if (d.menu) {
     place('edmenu');
-    return walk(d.menu, () => d.adder(), null);
+    return walk(d.menu, () => d.pop(), null);
   }
   place('editor');
   const free = d.mode === 'free';
@@ -454,6 +454,8 @@ function editor(d) {
   else if (pad.hit(B.Y)) d.toggle();
   else if (pad.hit(B.VIEW)) d.undo();
   else if (pad.hit(B.MENU)) d.export();
+  else if (pad.hit(B.R3)) d.bodyMenu();
+  else if (!free && pad.hit(B.L3)) d.slowMenu();
   else if (pad.hit(B.LB) || pad.hit(B.RB)) d.clip(pad.hit(B.RB) ? 1 : -1);
   else walk(d.root, () => d.exit(), null, false);
 }

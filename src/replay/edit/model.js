@@ -3,7 +3,8 @@ import { clamp } from '../../core/ctx.js';
 import { shot } from './shots.js';
 export const MIN = 0.1, // shortest clip, seconds of the round
   RATES = [0.25, 0.5, 1, 2, 4];
-const copy = x => JSON.parse(JSON.stringify(x));
+const copy = x => JSON.parse(JSON.stringify(x)),
+  same = (a, b) => JSON.stringify([a.cam, a.look, a.rims]) === JSON.stringify([b.cam, b.look, b.rims]);
 export class Edit {
   /** from..to: what the first clip holds. start..end: what the recording has */
   constructor(start, end, from, to, who) {
@@ -89,10 +90,51 @@ export class Edit {
     this.sel = n.id;
     return this.done();
   }
-  /** move one edge of a clip to moment t of the round. Never past the other edge or out of the recording */
-  trim(c, side, t) {
-    if (side === 'a') c.a = clamp(t, this.start, c.b - MIN);
-    else c.b = clamp(t, c.a + MIN, this.end);
+  /** what a slowed part was taken out of: the clip that runs on from this edge in the same shot. Its edge moves along, so nothing is lost or seen twice */
+  next(c, side) {
+    const n = this.clips[this.clips.indexOf(c) + (side === 'a' ? -1 : 1)];
+    return c.part && n && n.rate !== c.rate && Math.abs(side === 'a' ? n.b - c.a : n.a - c.b) < 2e-3 && same(n, c) ? n : null;
+  }
+  /** move one edge of a clip to moment t of the round. Never past the other edge or out of the recording. n: next(c, side) */
+  trim(c, side, t, n = null) {
+    if (side === 'a') {
+      c.a = clamp(t, n ? n.a + MIN : this.start, c.b - MIN);
+      if (n) n.b = c.a;
+    } else {
+      c.b = clamp(t, c.a + MIN, n ? n.b - MIN : this.end);
+      if (n) n.a = c.b;
+    }
+  }
+  /** give moments a..b of clip c a speed of their own. The rest of it stays as it is. That part is selected */
+  slow(c, a, b, rate) {
+    a = a - c.a < MIN * 2 ? c.a : a;
+    b = c.b - b < MIN * 2 ? c.b : b;
+    const i = this.clips.indexOf(c),
+      L = [];
+    if (i < 0 || b - a < MIN) return null;
+    if (a > c.a) L.push(this.make(c.a, a, c));
+    const n = this.make(a, b, { ...c, rate, part: true });
+    L.push(n);
+    if (b < c.b) L.push(this.make(b, c.b, c));
+    this.clips.splice(i, 1, ...L);
+    this.sel = n.id;
+    this.done();
+    return n;
+  }
+  /** back to normal speed. A part that slow() took out of its clip grows back into it */
+  normal(c) {
+    const part = c.part;
+    c.rate = 1;
+    delete c.part;
+    if (part)
+      for (const d of [-1, 1]) {
+        const n = this.clips[this.clips.indexOf(c) + d];
+        if (!n || n.rate !== 1 || n.part || n.mute !== c.mute || !same(n, c) || Math.abs(d < 0 ? n.b - c.a : n.a - c.b) > 2e-3) continue;
+        if (d < 0) c.a = n.a;
+        else c.b = n.b;
+        this.clips.splice(this.clips.indexOf(n), 1);
+      }
+    return this.done();
   }
   remove(c) {
     const i = this.clips.indexOf(c);
@@ -119,7 +161,7 @@ export class Edit {
   add(a, b, c, o = {}) {
     a = clamp(a, this.start, this.end - MIN);
     b = clamp(b, a + MIN, this.end);
-    const n = this.make(a, b, { ...(c || {}), rate: 1, ...o });
+    const n = this.make(a, b, { ...(c || {}), rate: 1, part: undefined, ...o });
     this.clips.splice(c ? this.clips.indexOf(c) + 1 : this.clips.length, 0, n);
     this.sel = n.id;
     this.done();
