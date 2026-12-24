@@ -2,6 +2,8 @@
 
 A tactical shooter that runs in the browser: siege rounds, attacking or defending, and hostage rescue (`src/rescue/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
 
+How a man crouches is in `src/body/crouch.js`: still, on his right knee with his back up; walking, on both feet and low. There his trunk has one angle of its own. Don't add another forward bend anywhere else: several of them together used to fold him in half. His hips are as low as the eyes of the game (`op.eye`) take, so the picture from outside and the player's own view agree. The hostage has his old crouch.
+
 ## Run it
 Any web server on this folder will do, for example:
 

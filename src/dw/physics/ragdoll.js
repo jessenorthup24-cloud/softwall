@@ -548,6 +548,7 @@ class Body {
     if (this.knee) this.kneelPose(p, dt);
     else if (this.dips.length) this.dipPose(p, dt);
     this.bends(p, dt);
+    c.legs?.(dt);
   }
   /** a man with a gun up lets his legs do the walking: hips and knees soak up the gait, chest, head and weapon travel on a smooth line.
    *  Everything is filtered relative to the root, so turning and accelerating stay immediate. Full strength when aiming, a little when just carrying. */
@@ -630,7 +631,7 @@ class Body {
       mx *= 0.09 / l;
       mz *= 0.09 / l;
     }
-    my = clamp(my, -0.06, 0.05);
+    my = clamp(my, -0.06, 0.05) * (1 - (c.stance?.low || 0)); // crouched his height is his eyes' (src/body/crouch.js)
     p.p[0] += mx;
     p.p[1] += my - g.low;
     p.p[2] += mz;

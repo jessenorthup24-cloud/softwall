@@ -20,6 +20,7 @@ import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
 import { room } from './room.js';
+import { mkStance, legs } from './crouch.js';
 import { goDown, getUp, follow, extra, hands, scared, kneel } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
@@ -130,7 +131,9 @@ export const humans = {
       },
     };
     c.hot = 0;
+    c.stance = mkStance();
     c.extra = h => extra(c, h);
+    if (!op.civ) c.legs = h => legs(c, h);
     c.hands = () => (op.civ ? scared(c) : hands(c));
     attachAnim(c);
     attachBody(c);
@@ -473,7 +476,9 @@ function stand(op, c, dt, now) {
       const k = now ? 1 : 1 - Math.exp(-9 * dt);
       c.eh[0] += (x * cy - z * sy - c.eh[0]) * k;
       c.eh[1] += (-x * sy - z * cy - c.eh[1]) * k;
-      // crouched behind something: no higher than he looks (extra() in states.js bends him down by that much)
+      // crouched behind something: no higher and no lower than he looks (crouch.js, for the hostage extra() in states.js)
+      const e = eyeP[1] - t.wp[1];
+      if (e > 0) c.stance.e += (clamp(e, 0.3, 0.8) - c.stance.e) * k14(dt, now);
       if (op.crouch > 0.9 && !c.drive.air) c.ed = clamp((c.ed || 0) + (eyeP[1] - op.eye.y) * Math.min(1, 5 * dt), 0, 0.2);
     }
   }
@@ -501,7 +506,8 @@ function stand(op, c, dt, now) {
   c.sx = sp.x - op.pos.x;
   c.sz = sp.z - op.pos.z;
 }
-const eyeP = [0, 0, 0];
+const eyeP = [0, 0, 0],
+  k14 = (dt, now) => (now ? 1 : 1 - Math.exp(-14 * dt));
 // ---------------------------------------------------------------- what the operator wants, in the body's words
 function intent(op, c, dt, now, ticks = 1) {
   const I = c.intent,
@@ -617,7 +623,8 @@ function lead(c) {
   c.ta1.copy(want);
   c.taTick = D.tick;
   const calm = c.state === 'up' && b.st === 'up' && !c.kn && !(b.trip > 0) && D.time - b.lastHit > 0.8;
-  c.lead = calm ? Math.min(LEAD, c.lead + H * 1.4) : Math.max(0, c.lead - H * 9);
+  const most = LEAD + (0.97 - LEAD) * (c.stance?.low > 0 ? c.stance.k : 0); // on one knee he is as steady as it gets
+  c.lead = calm ? Math.min(most, c.lead + H * 1.4) : Math.max(0, c.lead - H * 9);
 }
 // a dead man who has come to rest is furniture
 function settle(c) {

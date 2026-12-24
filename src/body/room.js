@@ -653,6 +653,7 @@ export const room = {
         K = S.J['shin' + s] * 3,
         A = S.J['foot' + s] * 3,
         E = S.J['toe' + s] * 3;
+      const kr = c.stance?.low > 0.3 && !low ? 0.08 : 0.098; // a knee that comes down is down on its pad
       let mx = 0,
         my = 0,
         mz = 0,
@@ -662,7 +663,7 @@ export const room = {
         for (let i = 0; i < 3; i++) {
           const j = i ? E : A,
             f = i === 2 ? 0.07 : 0;
-          qv(t0, o.wq.subarray((A / 3) * 4, (A / 3) * 4 + 4), [0, 0, f]);
+          qv(t0, o.wq.subarray(((i === 2 ? E : A) / 3) * 4, ((i === 2 ? E : A) / 3) * 4 + 4), [0, 0, f]); // toes bend
           const d = N.push(w[j] + mx + t0[0], w[j + 1] + my + t0[1] + (i ? 0.012 : 0), w[j + 2] + mz + t0[2], i ? 0.034 : 0.062, N.x, N.y, N.z, o3, false, 1);
           if (d > best) {
             best = d;
@@ -675,7 +676,7 @@ export const room = {
         my += bo[1];
         mz += bo[2];
       }
-      if (!any && this.shank(N, w, T, w[K], w[K + 1], w[K + 2], w[A], w[A + 1], w[A + 2]) < EPS) continue;
+      if (!any && this.shank(N, w, T, w[K], w[K + 1], w[K + 2], w[A], w[A + 1], w[A + 2], kr) < EPS) continue;
       leg |= 1 << (e & 1); // and once more, now that it has bent
       const l = Math.hypot(mx, my, mz),
         f = l > 0.4 ? 0.4 / l : 1;
@@ -708,7 +709,7 @@ export const room = {
           px = t1[0] * cs + cx * sn,
           py = t1[1] * cs + cy * sn,
           pz = t1[2] * cs + cz * sn,
-          q = this.shank(N, w, T, w[T] + x * ca * L1[0] + px * sa, w[T + 1] + y * ca * L1[0] + py * sa, w[T + 2] + z * ca * L1[0] + pz * sa, t2[0], t2[1], t2[2]) + Math.abs(g) * 0.006;
+          q = this.shank(N, w, T, w[T] + x * ca * L1[0] + px * sa, w[T + 1] + y * ca * L1[0] + py * sa, w[T + 2] + z * ca * L1[0] + pz * sa, t2[0], t2[1], t2[2], kr) + Math.abs(g) * 0.006;
         if (q < bd) {
           bd = q;
           set3(pole, px, py, pz);
@@ -719,9 +720,10 @@ export const room = {
     }
   },
   /** a leg with its knee there and its ankle there: how deep */
-  shank(N, w, T, kx, ky, kz, ax, ay, az) {
+  shank(N, w, T, kx, ky, kz, ax, ay, az, r = 0.098) {
     return Math.max(
-      N.push(kx, ky, kz, 0.098, N.x, N.y, N.z, o3, false, 1),
+      N.push(kx, ky, kz, 0.098, N.x, N.y, N.z, o3, false, r < 0.098 ? 3 : 1),
+      r < 0.098 ? N.push(kx, ky, kz, r, N.x, N.y, N.z, o3, false, 1) : 0, // nearer to the floor only
       N.push((kx + w[T]) / 2, (ky + w[T + 1]) / 2, (kz + w[T + 2]) / 2, 0.09, N.x, N.y, N.z, o3, false, 1),
       N.push((kx + ax) / 2, (ky + ay) / 2, (kz + az) / 2, 0.065, N.x, N.y, N.z, o3, false, 1),
     );
