@@ -487,6 +487,9 @@ export const eyes = {
     ret.u.uOff.value.set((c.x / th) * lerp(1, 0.1, ae), (c.y / th) * lerp(1, 0.1, ae));
     ret.u.uM.value.set(KIND[s.kind] || 1, s.mag ? ae : wide ? 0 : 0.3 + 0.7 * ae, th, 0);
     ret.u.uSh.value.set(((d3.x + c.x * 0.02) / r[0]) * 0.5 * ae, (d3.y / r[1]) * 0.5 * ae);
+    // dark glass until he brings it to his eye, clear well before the sight is in the middle. While dark, the gun in front of it covers it
+    ret.u.uDark.value = 1 - (z >= 2.2 ? smooth((ae - 0.3) / 0.45) : smooth((ae - 0.1) / 0.45)); // a scope clears as its own picture comes up
+    ret.mat.depthTest = ae < (z >= 2.2 ? 0.75 : 0.55);
     if (info.st.nv) ret.u.uRet.value.set(0.25, 1, 0.35);
     else ret.u.uRet.value.set(1, 0.07, 0.03);
     U.uLensR.value.set(r[0] * 0.97, r[1] * 0.97, s.rect ? 1 : 0, 1);
@@ -618,15 +621,6 @@ export const eyes = {
     }
     h.view.update(L, 0);
     h.view.dirty = true;
-  },
-  /** somebody else's camera is about to look (helmet cams): give him his whole body back, then take it away again */
-  whole(v) {
-    if (!on) return;
-    const h = G.player.op.human;
-    if (v) {
-      own('all');
-      G.humans.show(G.player.op);
-    } else this.self();
   },
   /** a point on the gun (its own frame, as src/dw has it) where it seems to be in the world. The gun is drawn with a narrower lens than the house */
   point(p, out) {
