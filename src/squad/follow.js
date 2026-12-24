@@ -1,5 +1,5 @@
 // Moving with the player: a file on his own footsteps indoors, a loose wedge outdoors, and when he stops everyone takes a corner to watch.
-import { G, clamp, wrapAngle } from '../core/ctx.js';
+import { G, PACE, clamp, wrapAngle } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { V, hyp, outside, snap, sees, exposure } from './geo.js';
 const a = new V(),
@@ -153,7 +153,7 @@ export function update(dt, men) {
   const P = G.player,
     p = P.pos,
     last = trail[trail.length - 1];
-  speed += (Math.hypot(P.vel.x, P.vel.z) - speed) * Math.min(1, dt * 8);
+  speed += (Math.hypot(P.vel.x, P.vel.z) / PACE - speed) * Math.min(1, dt * 8);
   if (last && last.distanceTo(p) > 5) trail.length = 0;
   if (!trail.length || trail[trail.length - 1].distanceTo(p) > 0.3) {
     trail.push(p.clone());

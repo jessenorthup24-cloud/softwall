@@ -1,7 +1,7 @@
 // The hostage. Legs and path finding are those of any other bot (ops/ai.js), the head is somebody else's: no gun, no plan, only to stay close
 // to whoever leads and to keep low when it gets loud.
 import * as THREE from 'three';
-import { G, clamp, standing } from '../core/ctx.js';
+import { G, PACE, clamp, standing } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { Brain } from '../ops/ai.js';
 const V = THREE.Vector3,
@@ -92,7 +92,7 @@ export class Captive extends Brain {
     } else {
       const dy = Math.abs(L.pos.y - o.pos.y),
         D = hyp(L.pos, o.pos) + dy * 2.2,
-        v = Math.hypot(L.vel.x, L.vel.z),
+        v = Math.hypot(L.vel.x, L.vel.z) / PACE,
         run = D > LAG;
       this.still = v > 0.6 ? 0 : (this.still || 0) + dt;
       if (this.still > 0.7 && D < 4.2 && dy < 1) this.settle(L, dt, fear);

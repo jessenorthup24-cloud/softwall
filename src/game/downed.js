@@ -1,7 +1,7 @@
 // Downed and revive. Contract: op.downed is true while an operator is down; op.alive stays true until they die.
 // Everything about one man on the floor hangs off op.dn, so clearing the operators clears it all.
 import * as THREE from 'three';
-import { G, damp, standing, wrapAngle } from '../core/ctx.js';
+import { G, PACE, damp, standing, wrapAngle } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { contactsOf } from '../ops/ai.js';
 import { buildDownedHud, hudReset, hudUpdate } from './downed-hud.js';
@@ -314,7 +314,7 @@ export const downed = {
       if (d.by && d.by !== o) continue;
       if (!mine && d.claim && standing(d.claim) && G.time - d.claimT < 0.6 && D > d.claimD - 4) continue;
       if (D > (n.isPlayer ? 26 : 17) + (call ? 14 : 0) || G.time < (d.skip?.get(o.id) || 0)) continue;
-      if (d.by !== o && n.bleed < D / 3.6 + 0.6) continue;
+      if (d.by !== o && n.bleed < D / (3.6 * PACE) + 0.6) continue;
       let u = (n.isPlayer ? 0.98 : 0.85) + (call ? 0.14 : 0) + (mine ? 0.1 : 0) - D * 0.013;
       u -= heat(o.team, n.pos, 9, 2.5) * 0.16 + heat(o.team, n.pos, 13, 6) * 0.05;
       if (G.time < d.hotT) u -= 0.4;
