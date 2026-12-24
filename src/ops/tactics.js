@@ -24,19 +24,6 @@ export function taken(o) {
   for (const m of G.ops.list) if (m !== o && m.team === o.team && standing(m) && Math.abs(m.pos.y - o.pos.y) < 2) L.push(spotOf(m));
   return L;
 }
-export function nearestMate(o, max = 9) {
-  let best = null,
-    bd = max;
-  for (const m of G.ops.list) {
-    if (m === o || m.team !== o.team || !standing(m) || Math.abs(m.pos.y - o.pos.y) > 1.2) continue;
-    const D = hyp(m.pos, o.pos);
-    if (D < bd) {
-      bd = D;
-      best = m;
-    }
-  }
-  return best;
-}
 // everybody who may be looking at him: what he knows, not what is true
 export function threats(B, maxAge = 5, max = 4) {
   const L = [];

@@ -40,6 +40,18 @@ Each map is a pack in `src/maps/<id>/index.js`, listed in `src/maps/index.js`, w
 
 After a change to the walls, lamps, sky or surfaces of a map, run `node tools/bake.mjs`: it works out the light beforehand, so the map starts faster. Nothing breaks when it is forgotten, the game then does it while loading.
 
+## How soldiers think
+Both squads run on the same brain (`src/ops/ai.js`): it sees, hears and remembers, and picks one goal. Three rules keep them from running about.
+
+- In a fight a man has one place and works from it (`src/ops/dig.js`): hidden, one step from a look past the edge. He leaves it only when rounds find him
+  there, somebody gets round his cover, for a grenade, an order or the clock, or to go one place closer while one of his own covers him. When you want him to
+  react to something new, change what he does from his place. Do not add a goal that sends him somewhere else.
+- One moves, the others cover (`mayMove` in `src/ops/tactics.js`), and men in one room share out the ways into it (`sector`).
+- Attack teams of two or three take a building a room at a time (`src/ops/march.js`): both sides of the door, a look, in one after the other, a corner each.
+  Defenders hold in pairs that see each other (`src/ops/posts.js`).
+
+None of this knows the house: it reads rooms, doors and cover from the map.
+
 ## Voices
 Everything the soldiers, the hostage and the chief say is recorded: `assets/voice`, made by `tools/voice/build.py` from the lines in
 `tools/voice/lines.mjs`. The voices come from Kokoro-82M by hexgrad (Apache licence 2.0), a speech model trained on free and permissively licensed
