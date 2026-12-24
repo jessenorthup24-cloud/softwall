@@ -72,9 +72,8 @@ export function litSkin(map, tex, bare) {
     side: THREE.DoubleSide,
     uniforms: u,
     defines: { ...(nm ? { NMAP: '' } : {}), ...(bare ? { BARE: '' } : {}) },
-    vertHead: 'attribute float aMat; varying vec3 vBind; varying float vMat; uniform float uPlain;',
-    // without armour the plates only close the shirt where the vest used to sit
-    vertBody: 'vBind = position; vMat = aMat; if (uPlain > .5 && aMat > .5 && aMat < 1.5 && position.y > 1.1) transformed.z = position.z > 0. ? .128 + (position.z - .13)*.2 : -.092 + (position.z + .09)*.3;',
+    vertHead: 'attribute float aMat; varying vec3 vBind; varying float vMat;',
+    vertBody: 'vBind = position; vMat = aMat;',
     fragHead: `${FRAG}
       uniform sampler2D tOrm, tNorm; uniform vec3 uTeam, uCamo; uniform vec4 uDress; uniform float uGone, uPlain, uPart; uniform vec3 uWear[4];
       float bay4(vec2 p){ p=mod(floor(p),4.); vec2 q=mod(p,2.), r=floor(p*.5); return (mod(q.x+q.y,2.)*2.+q.y+.25*(mod(r.x+r.y,2.)*2.+r.y)+.125)/4.; }
@@ -93,7 +92,10 @@ export function litSkin(map, tex, bare) {
       else if (uPlain > .5 && vMat < 5.5) alb.rgb = uWear[3]*(.5 + dot(alb.rgb, vec3(.8)));
       vec3 orm = texture2D(tOrm, vUv).rgb;
       #ifdef BARE
-      float shine, shut; if (vMat > 6.5) { alb.rgb = paint(uWear[2]*.8, shine, shut); orm = vec3(1.-.8*shut, 1.-shine, 0.); }
+      if ((vMat < .5 || vMat > 8.5) && vBind.y > 1.03) { // one shirt, whatever pattern the jacket under it had
+        float wr = hairN(vec2(vBind.x*38. + vBind.z*30., vBind.y*30.)), th = hairN(vec2(vBind.x*900. + vBind.z*700., vBind.y*900.));
+        alb.rgb = uWear[0]*(.62 + .10*wr + .05*th); orm = vec3(1., .86, 0.); }
+      float shine, shut; if (vMat > 6.5 && vMat < 8.5) { alb.rgb = paint(uWear[2]*.8, shine, shut); orm = vec3(1.-.8*shut, 1.-shine, 0.); }
       #endif
       ao = mix(1., orm.r, .85);
       float rough = orm.g, met = orm.b;
@@ -106,7 +108,7 @@ export function litSkin(map, tex, bare) {
       #endif
       gloss = clamp(1. - rough, 0., 1.); gloss = gloss*gloss*1.1 + met*.12;
       alb.rgb *= 1.12; // jackets are darker than plaster: a touch of lift keeps the folds readable in shade
-      { vec3 vv = normalize(cameraPosition - vW); float rim = 1. - max(dot(n, vv), 0.); rim *= rim*rim; if (uPlain > .5 && vMat > 2.5) rim *= .3; alb.rgb = alb.rgb*(vMat < .5 || vMat > 1.5 ? uCamo : vec3(1.)) + (uPlain > .5 && vMat > 2.5 ? vec3(.3) : uTeam)*rim*(uPart > .5 ? .05 : .28); emis += rim*.22; if (uPart > 1.5) alb.rgb = alb.rgb*1.6 + .011 + .02*rim; } // right before his eyes: gloves and folds have to read
+      { vec3 vv = normalize(cameraPosition - vW); float rim = 1. - max(dot(n, vv), 0.); rim *= rim*rim; if (uPlain > .5 && vMat > 2.5 && vMat < 8.5) rim *= .3; alb.rgb = alb.rgb*(vMat < .5 || vMat > 1.5 ? uCamo : vec3(1.)) + (uPlain > .5 && vMat > 2.5 && vMat < 8.5 ? vec3(.3) : uTeam)*rim*(uPart > .5 ? .05 : .28); emis += rim*.22; if (uPart > 1.5) alb.rgb = alb.rgb*1.6 + .011 + .02*rim; } // right before his eyes: gloves and folds have to read
       if (vMat > 5.5 && vMat < 6.5) { vec3 rr = reflect(-normalize(cameraPosition - vW), n); emis += .0; alb.rgb += (vec3(.10,.13,.17)*smoothstep(-.02,.75,rr.y) + vec3(.16,.14,.11)*exp(-pow(rr.y*5.,2.))*.5)*(1.-min(1.,gBlood.x)); gloss = .9; }`,
   });
   m.userData.u = u;
