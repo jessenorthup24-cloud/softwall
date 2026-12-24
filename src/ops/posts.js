@@ -66,7 +66,7 @@ function buildGates() {
         w: s.w,
         rooms: [r, null],
         sides: [p, new V(e[0] - s.dir[0] * k, e[1], e[2] - s.dir[1] * k)],
-        outside: s.id === 'cellar' || s.id === 'terrace',
+        outside: !!s.out,
       });
     }
 }

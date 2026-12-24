@@ -80,10 +80,10 @@ export function buildPanel(def, i, L, surfOf, levelY) {
   p.skin = [def.matA, def.matB].map((mat, s) => {
     let k;
     const sf = surfOf(mat);
-    if (def.type === 'exterior') k = mat === 'siding' ? 'siding' : OUTER.has(mat) ? 'brick' : 'drywall';
+    if (def.type === 'exterior') k = mat === 'siding' ? 'siding' : OUTER.has(mat) || mat === 'brick_in' ? 'brick' : sf === 'metal' ? 'metal' : 'drywall';
     else if (p.wall) k = sf === 'metal' ? 'metal' : 'drywall';
     else if (def.type === 'roof') k = s === p.upSide ? 'tile' : 'wood';
-    else k = s === p.upSide ? 'wood' : 'drywall';
+    else k = sf === 'metal' ? 'metal' : s === p.upSide ? 'wood' : 'drywall';
     const r = RES[k];
     let surface = sf || (k === 'siding' ? 'wood' : k);
     if (k === 'drywall' && surface !== 'tile') surface = 'drywall';

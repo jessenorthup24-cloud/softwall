@@ -4,33 +4,65 @@
 import * as THREE from 'three';
 import { G } from '../core/ctx.js';
 import { U, LIGHT_SCALE } from '../core/materials.js';
-import { roofInfo } from './layout.js';
 import { LAYERS, LAYER_AVG } from './textures.js';
-const C = 0.5,
-  O = [-11, -3, -9],
-  NX = 46,
-  NY = 26,
-  NZ = 36,
-  NC = NX * NY * NZ,
-  SX = 1,
-  SY = NX,
-  SZ = NX * NY,
-  STR = [SX, SY, SZ],
-  DIM = [NX, NY, NZ];
-const idx = (x, y, z) => x + y * SY + z * SZ,
+const C = 0.5;
+// the box of cells is as big as the map asks for: spec.light in src/maps
+let spec = null,
+  O = [0, 0, 0],
+  NX = 0,
+  NY = 0,
+  NZ = 0,
+  NC = 0,
+  SY = 0,
+  SZ = 0,
+  STR = [1, 0, 0],
+  DIM = [0, 0, 0],
   LAMP_R = 6.5;
-const open = [0, 1, 2].map(() => new Float32Array(NC).fill(1)); // open[a][c]: between cell c and c + STR[a]
-const mat = [0, 1, 2].map(() => [new Uint8Array(NC).fill(255), new Uint8Array(NC).fill(255)]); // surface layer seen from the low / high side of the face
-const flag = [0, 1, 2].map(() => new Uint8Array(NC)); // 1 = has a panel (may open), 2 = permanent
-const edge = new Uint8Array(NC),
-  solid = new Uint8Array(NC),
-  inside = new Uint8Array(NC),
-  dirty = new Uint8Array(NC),
-  moving = new Uint8Array(NC);
-const E = new Float32Array(NC * 3),
-  tgt = new Float32Array(NC * 3),
-  sunV = new Float32Array(NC),
-  bytes = new Uint8Array(NC * 4).fill(255);
+const idx = (x, y, z) => x + y * SY + z * SZ;
+let open, // open[a][c]: between cell c and c + STR[a]
+  mat, // surface layer seen from the low / high side of the face
+  flag, // 1 = has a panel (may open), 2 = permanent
+  edge,
+  solid,
+  inside,
+  dirty,
+  moving,
+  E,
+  tgt,
+  sunV,
+  bytes;
+function allocate(L) {
+  spec = L;
+  O = L.origin;
+  [NX, NY, NZ] = DIM = L.cells;
+  NC = NX * NY * NZ;
+  SY = NX;
+  SZ = NX * NY;
+  STR = [1, SY, SZ];
+  LAMP_R = L.reach ?? 6.5;
+  const u8 = (n = NC) => new Uint8Array(n);
+  open = [0, 1, 2].map(() => new Float32Array(NC).fill(1));
+  mat = [0, 1, 2].map(() => [u8().fill(255), u8().fill(255)]);
+  flag = [0, 1, 2].map(() => u8());
+  edge = u8();
+  solid = u8();
+  inside = u8();
+  dirty = u8();
+  moving = u8();
+  E = new Float32Array(NC * 3);
+  tgt = new Float32Array(NC * 3);
+  sunV = new Float32Array(NC);
+  bytes = u8(NC * 4).fill(255);
+  near = new Int32Array(NC * 2);
+  far = new Int32Array(NC * 2);
+  NR = near.length;
+  act = new Int32Array(NC);
+  nh = nt = fh = ft = actN = actI = 0;
+  faceQ.length = faceHead = jobs.length = 0;
+  changed = null;
+  lampOf.clear();
+  clean = true;
+}
 let open0,
   E0,
   sun0,
@@ -64,20 +96,6 @@ function path(d, o = [0, 0, 0], len = 30) {
   }
   return Uint8Array.from(list);
 }
-function sky(d) {
-  // radiance of the evening sky; warm around the sun, blue overhead, mauve opposite
-  const y = d[1],
-    az = (d[0] * sun[0] + d[2] * sun[2]) / (Math.hypot(d[0], d[2]) * Math.hypot(sun[0], sun[2]) + 1e-6),
-    w = Math.max(0, az * 0.5 + 0.5) ** 2,
-    up = Math.max(0, y) ** 0.6;
-  if (y < -0.05) {
-    const k = 0.3 + 0.12 * w;
-    return [k * 0.62, k * 0.62, k * 0.42];
-  }
-  const h = [0.56 + 1.0 * w, 0.58 + 0.5 * w, 0.82 + 0.02 * w],
-    z = [0.42, 0.68, 1.22];
-  return h.map((v, i) => v + (z[i] - v) * up);
-}
 function setupDirs() {
   const n = 44;
   dirs = [];
@@ -86,7 +104,7 @@ function setupDirs() {
       r = Math.sqrt(1 - y * y),
       a = i * 2.399963 + 0.35,
       d = [Math.cos(a) * r, y, Math.sin(a) * r];
-    dirs.push({ d, p: path(d), s: sky(d) });
+    dirs.push({ d, p: path(d), s: spec.sky(d, sun) });
   }
   sunPaths = [
     [0, 0, 0],
@@ -304,24 +322,22 @@ function rasterise(layout) {
         const c = idx(x, y0 - 1, z);
         open[1][c] = 0;
         flag[1][c] = 3;
-        if (!foot(wx, wz)) mat[1][1][c] = LAYERS.grass;
+        if (!foot(wx, wz)) mat[1][1][c] = LAYERS[spec.ground || 'grass'];
       }
       if (foot(wx, wz) || hole(wx, wz)) for (let y = 0; y < NY; y++) inside[idx(x, y, z)] = 1;
     }
-  for (const wz of [-6.5, 6.5]) {
-    const z = Math.round((wz - O[2]) / C) - 1;
-    for (let x = 0; x < NX; x++)
-      for (let y = 18; y < NY; y++) {
-        const wx = O[0] + (x + 0.5) * C,
-          wy = O[1] + (y + 0.5) * C;
-        if (wx > -9 && wx < 3 && wy < roofInfo.ridgeY - Math.abs(wx - roofInfo.ridgeX) * Math.tan(roofInfo.slope)) {
-          const c = idx(x, y, z);
-          open[2][c] = 0;
-          flag[2][c] = 3;
-          mat[2][0][c] = mat[2][1][c] = LAYERS.siding;
-        }
-      }
-  }
+  // what no panel stands for: the gable triangles of a pitched roof. shut(axis, x, y, z, layer) closes the face on the high side of a cell for good
+  spec.extra?.({
+    O,
+    C,
+    DIM,
+    shut(a, x, y, z, layer) {
+      const c = idx(x, y, z);
+      open[a][c] = 0;
+      flag[a][c] = 3;
+      mat[a][0][c] = mat[a][1][c] = LAYERS[layer];
+    },
+  });
 }
 function encode(c) {
   // neighbour blur across open faces, then sqrt encode
@@ -357,17 +373,17 @@ function encode(c) {
   bytes[q + 2] = Math.min(255, Math.sqrt(b * s) * 255 + 0.5);
 }
 // ---------------------------------------------------------------- queues (time-sliced)
-const near = new Int32Array(NC * 2),
-  far = new Int32Array(NC * 2);
-let nh = 0,
+let near = null,
+  far = null,
+  NR = 0,
+  nh = 0,
   nt = 0,
   fh = 0,
   ft = 0;
-const NR = near.length;
 const faceQ = [];
 let faceHead = 0,
   changed = null,
-  act = new Int32Array(NC),
+  act = null,
   actN = 0,
   actI = 0,
   upT = 0,
@@ -507,7 +523,9 @@ export const light = {
   tex: null,
   layout: null,
   lamps,
-  cells: [NX, NY, NZ],
+  get cells() {
+    return [NX, NY, NZ];
+  },
   // everything the baked file depends on; a stale file is ignored and the light is computed at load instead (~0.4 s)
   key(layout) {
     let h = 2166136261;
@@ -519,8 +537,8 @@ export const light = {
       dirs.length,
       LAMP_R,
       LAYER_AVG.map(a => a.map(v => v.toFixed(2))),
-      sky.toString().length,
-      3,
+      [O, DIM, spec.sky.toString().length, C],
+      4,
     ]);
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
     return h >>> 0;
@@ -534,8 +552,10 @@ export const light = {
     }
     return o;
   },
-  init(layout, baked) {
+  /** L: the box and the sky of this map, baked: what tools/bake.mjs worked out for it, or null */
+  init(layout, L, baked) {
     this.layout = layout;
+    allocate(L);
     const S = U.uSunDir.value,
       K = U.uSunCol.value;
     sun.set([S.x, S.y, S.z]);
@@ -574,6 +594,7 @@ export const light = {
       }
     for (let c = 0; c < NC; c++) encode(c);
     this.ms = performance.now() - t0;
+    tex?.dispose();
     tex = this.tex = new THREE.Data3DTexture(bytes, NX, NY, NZ);
     tex.format = THREE.RGBAFormat;
     tex.type = THREE.UnsignedByteType;
@@ -590,15 +611,6 @@ export const light = {
     sun0 = sunV.slice();
     bytes0 = bytes.slice();
     ready = true;
-    G.on('worldChanged', e => {
-      if (e.reset) this.reset();
-      else this.relight(e.min, e.max);
-    });
-    G.on('propBroken', e => {
-      const pi = typeof e.part === 'number' ? e.part : (e.part?.pi ?? e.part?.index);
-      const id = lampOf.get(e.id + '|' + pi);
-      if (id) this.killLamp(id);
-    });
     return this;
   },
   // re-reads the openness of every wall face in the box from the world, then re-lights what it affects
@@ -701,3 +713,12 @@ export const light = {
     }
   },
 };
+G.on('worldChanged', e => {
+  if (e.reset) light.reset();
+  else light.relight(e.min, e.max);
+});
+G.on('propBroken', e => {
+  const pi = typeof e.part === 'number' ? e.part : (e.part?.pi ?? e.part?.index),
+    id = lampOf.get(e.id + '|' + pi);
+  if (id) light.killLamp(id);
+});

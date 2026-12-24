@@ -164,7 +164,7 @@ export const pickups = {
     this.clear();
     if (!data || !G.world.layout) return;
     const R = rng((Math.random() * 1e9) | 0),
-      rooms = G.world.layout.rooms.filter(r => r.id !== 'terrace'),
+      rooms = G.world.layout.rooms.filter(r => !r.outdoor && !r.bare),
       order = rooms.slice().sort(() => R() - 0.5),
       site = new Set(G.match.site?.rooms || []);
     order.sort((a, b) => (site.has(b.id) ? 1 : 0) - (site.has(a.id) ? 1 : 0));

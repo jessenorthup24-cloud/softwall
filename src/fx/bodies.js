@@ -21,6 +21,10 @@ export const bodies = {
   list: B,
   slots: [],
   active: 0,
+  rebind(skin, slots) {
+    skinBuf = skin;
+    this.slots = slots;
+  },
   init(scene, skin, slots) {
     batch = new BoxBatch(CAP, false);
     scene.add(batch.mesh);

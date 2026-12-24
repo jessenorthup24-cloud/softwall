@@ -25,6 +25,15 @@ export const shadow = {
   center: new THREE.Vector3(0, 1.5, 0),
   camera: cam,
   last: -9,
+  // what the map covers: as tight as the building allows
+  frame({ center, w, h }) {
+    this.center.set(...center);
+    cam.left = -w;
+    cam.right = w;
+    cam.top = h;
+    cam.bottom = -h;
+    this.dirty = true;
+  },
   setup() {
     rt?.dispose();
     rt?.depthTexture?.dispose();

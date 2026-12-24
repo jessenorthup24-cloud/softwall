@@ -625,7 +625,7 @@ export const nav = {
         o.sides.push(T.clone());
         o.rooms.push(at(T)?.id || null);
       }
-      o.outside = o.rooms.includes(null) || o.rooms.some(r => this.roomById(r)?.outdoor);
+      o.outside = !p.def.openings.find(q => q.id === o.id).high && (o.rooms.includes(null) || o.rooms.some(r => this.roomById(r)?.outdoor));
     }
     for (const p of W) {
       p.rooms = [1, -1].map(s => {
@@ -634,7 +634,7 @@ export const nav = {
       });
       p.center = new V(p.O[0] + (p.u[0] * p.w) / 2, p.O[1], p.O[2] + (p.u[2] * p.w) / 2);
     }
-    this.inside = L.rooms.filter(r => !r.outdoor);
+    this.inside = L.rooms.filter(r => !r.outdoor && !r.bare); // bare: nothing to stand on, the air of a tall hall
     for (let i = 0; i < YARD.length; i++)
       if (H[i] === H[i]) {
         const r = at(this.pos(i, T).setY(H[i] + 0.1));

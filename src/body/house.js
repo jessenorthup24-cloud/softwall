@@ -217,6 +217,18 @@ export function init() {
     }
   });
 }
+/** another map: all of it goes, the ground and the stairs too. To be called once the new one stands */
+export function rebuild() {
+  if (!D.world) return;
+  for (const q of live.values()) if (q.rec) D.world.freeBody(q.rec);
+  live.clear();
+  dirty.clear();
+  if (earth) D.world.freeBody(earth);
+  earth = stamp = null;
+  sid = 0;
+  sorted = false;
+  reset();
+}
 function drop(k, q) {
   if (q.rec) {
     const r = q.rec;

@@ -714,6 +714,11 @@ export const fx = {
     });
     this.meshes = { particles: mesh, decals: dmesh, beams: beams.mesh, debris: bodies.mesh };
   },
+  // another map: the same meshes, but its own boards, plates and flying pieces of wall
+  rebind(dynSkins, slots) {
+    bodies.rebind(dynSkins, slots);
+    this.reset();
+  },
   burst(kind, pos, normal, o) {
     fl = floorAt(pos.x + normal.x * 0.1, pos.z + normal.z * 0.1, pos.y + 0.05);
     (KINDS[kind] || KINDS.concrete)(pos, normal, o?.scale ?? 1);

@@ -131,7 +131,7 @@ export const menu = {
   },
   escape() {
     if (cur === 'pause') this.resume();
-    else if (cur === 'title') return;
+    else if (cur === 'title' || going) return;
     else if (cur === 'deploy' || cur === 'matchend') return;
     else if (this.blocking) {
       click('back');
@@ -246,6 +246,27 @@ S.setup = {
     const g = $('div', 'cols', p),
       a = $('div', 'col', g),
       b = $('div', 'col', g);
+    let place = G.maps.id;
+    const all = G.maps.choices();
+    if (all.length > 1) {
+      $('h3', '', a).textContent = 'Where';
+      const w = $('div', 'maps', a);
+      p.classList.add('two');
+      for (const m of all) {
+        const c = $('button', 'map' + (m.id === place ? ' on' : ''), w),
+          i = $('img', '', c);
+        i.src = new URL(`../../assets/maps/${m.id}.webp`, import.meta.url).href;
+        i.alt = '';
+        const t = $('span', '', c);
+        $('b', '', t).textContent = m.name;
+        $('i', '', t).textContent = m.about;
+        c.onclick = () => {
+          click();
+          place = m.id;
+          for (const q of w.children) q.classList.toggle('on', q === c);
+        };
+      }
+    }
     $('h3', '', a).textContent = 'Play';
     const sc = $('div', 'sides three', a),
       now = () => (cfg.mode === 'rescue' ? 'rescue' : cfg.startSide),
@@ -311,7 +332,12 @@ S.setup = {
     btn(
       f,
       'Next',
-      () => {
+      async () => {
+        if (place !== G.maps.id) {
+          cfg.site = null; // rooms and starting places of the other map
+          cfg.spawn = 0;
+          if (!(await travel(place))) return;
+        }
         store.set('setup', cfg);
         menu.show('deploy');
       },
@@ -320,6 +346,33 @@ S.setup = {
     );
   },
 };
+// to another map: takes the old one apart and builds the new one, which takes some seconds
+let going = false;
+async function travel(id) {
+  if (going) return false;
+  going = true;
+  const m = G.maps.list.find(q => q.id === id),
+    w = $('div', 'travel', root);
+  $('b', '', w).textContent = m.name;
+  const bar = $('s', '', $('i', '', w)),
+    s = $('span', '', w);
+  try {
+    await G.maps.use(id, async (t, f) => {
+      s.textContent = t;
+      bar.style.width = f * 100 + '%';
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); // let it be seen before the work begins
+    });
+  } catch (e) {
+    console.error(e);
+    s.textContent = 'This map did not load. Check the connection and try again.';
+    bar.parentNode.remove();
+    btn(w, 'Go back', () => location.reload(), 'hot'); // the old map is half taken apart: start it afresh
+    return false;
+  }
+  going = false;
+  w.remove();
+  return cur === 'setup';
+}
 function setQuality(t) {
   setSetting('tier', t);
   try {
@@ -356,7 +409,7 @@ function deployBody(p, side, compact) {
   for (const l of (L().levels || []).slice().sort((a, b) => b.y - a.y)) {
     const b = $('button', '', lg);
     b._l = l.id;
-    b.textContent = l.y < -1 ? 'Cellar' : l.y > 5 ? 'Attic' : l.y > 1 ? 'Upstairs' : 'Ground';
+    b.textContent = G.map.words.LEVEL[l.id];
     b.onclick = () => {
       click();
       if (side === 'defend' && cfg.site && sites().find(q => q.id === cfg.site)?.level !== l.id) pick(null);

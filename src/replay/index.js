@@ -253,6 +253,7 @@ export function init() {
     true,
   );
   W.init();
+  G.on('map', () => W.init());
   rec.install();
   G.on('opKilled', e => {
     if (!e.op?.isPlayer || settings.killCam === false || replay.active) return;

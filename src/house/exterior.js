@@ -9,8 +9,8 @@ import { roofInfo as RF } from './layout.js';
 import { design } from './props.js';
 import { FOLIAGE } from './yard.js';
 import { buildOverlays } from './overlay.js';
-import { MOOD, SKY } from './mood.js';
-export function applyMood() {
+import { SKY } from './mood.js';
+export function applyMood(MOOD) {
   U.uSunDir.value.set(...MOOD.sun).normalize();
   U.uSunCol.value.setRGB(...MOOD.sunCol);
   U.uFogCol.value.setRGB(...MOOD.fogCol);
@@ -27,7 +27,7 @@ const FC = [
   [0, 1, 0, 0, 1, 2, 'top'],
   [0, -1, 0, 0, 1, 2, 'bottom'],
 ];
-class Geo {
+export class Geo {
   constructor() {
     this.p = [];
     this.n = [];
@@ -877,6 +877,7 @@ function grass(layout) {
   };
   lim();
   G.on('quality', lim);
+  me.addEventListener('dispose', () => (G.off('quality', lim), tx.dispose()));
   me.userData = {
     clear(x, z, R) {
       let ch = 0;
@@ -903,8 +904,9 @@ function grass(layout) {
   };
   return me;
 }
-function skyDome() {
-  const t = new THREE.TextureLoader().load(new URL('../../assets/house/sky.jpg', import.meta.url).href);
+/** the painted sky. sun: how much of a glow there is around where the light comes from */
+export function skyDome(href = new URL('../../assets/house/sky.jpg', import.meta.url).href, K = SKY, sun = 'vec3(1.,.72,.42)*(pow(s,26.)*.10+pow(s,300.)*.5)') {
+  const t = new THREE.TextureLoader().load(href);
   t.colorSpace = THREE.NoColorSpace;
   t.wrapS = THREE.RepeatWrapping;
   t.magFilter = t.minFilter = THREE.LinearFilter;
@@ -915,12 +917,13 @@ function skyDome() {
     side: THREE.BackSide,
     vertexShader:
       'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
-    fragmentShader: `varying vec3 vD; uniform sampler2D map; uniform vec3 uSunDir, uTint; uniform float uFlash; void main(){ vec3 d=normalize(vD); float el=asin(d.y), u=atan(d.x,d.z)/6.2831853; vec2 uv=vec2(u<0.?u+1.:u, clamp((el-(${SKY.el0.toFixed(3)}))/${(SKY.el1 - SKY.el0).toFixed(3)},.004,.996));
-      vec3 c=textureLod(map,uv,0.).rgb; float s=max(dot(d,uSunDir),0.); c+=vec3(1.,.72,.42)*(pow(s,26.)*.10+pow(s,300.)*.5); c=mix(c*uTint,vec3(1.),uFlash); gl_FragColor=vec4(c,1.); }`,
+    fragmentShader: `varying vec3 vD; uniform sampler2D map; uniform vec3 uSunDir, uTint; uniform float uFlash; void main(){ vec3 d=normalize(vD); float el=asin(d.y), u=atan(d.x,d.z)/6.2831853; vec2 uv=vec2(u<0.?u+1.:u, clamp((el-(${K.el0.toFixed(3)}))/${(K.el1 - K.el0).toFixed(3)},.004,.996));
+      vec3 c=textureLod(map,uv,0.).rgb; float s=max(dot(d,uSunDir),0.); c+=${sun}; c=mix(c*uTint,vec3(1.),uFlash); gl_FragColor=vec4(c,1.); }`,
   });
   const s = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 3), m);
   s.frustumCulled = false;
   s.renderOrder = 50;
+  s.addEventListener('dispose', () => t.dispose());
   return s;
 }
 export function buildExterior(tex, layout) {
@@ -969,7 +972,7 @@ export function buildExterior(tex, layout) {
   lap('grass');
   const sky = skyDome();
   lap('sky');
-  const over = buildOverlays(layout);
+  const over = buildOverlays(layout, { halos: [-16, 13].map(x => ({ id: '', pos: [x, 4.28, 16.4], r: 1.1, c: [1, 0.72, 0.4], k: 0.3 })) });
   lap('meshes');
   yard.layers.enable(LAYER_CAST);
   leaves.layers.enable(LAYER_CAST);
@@ -1045,10 +1048,12 @@ export function buildExterior(tex, layout) {
     }
   };
   let dirty = false;
-  G.on('propBroken', e => {
+  const heard = [],
+    on = (type, fn) => heard.push([type, G.on(type, fn)]);
+  on('propBroken', e => {
     if (e.type === 'hedge' || e.type === 'trunk' || e.type === 'chimney') dirty = true;
   });
-  G.on('explosion', e => {
+  on('explosion', e => {
     const R = e.radius || 2;
     dirty = true;
     for (const q of groups) {
@@ -1075,7 +1080,7 @@ export function buildExterior(tex, layout) {
     tufts.userData.reset();
     over.reset();
   };
-  G.on('worldChanged', e => {
+  on('worldChanged', e => {
     if (e.reset) restore();
     else {
       dirty = true;
@@ -1125,6 +1130,8 @@ export function buildExterior(tex, layout) {
   return {
     ms: T,
     group,
+    // for the replay: the buffers a round changes
+    watch: { leaves: () => leaves.geometry.attributes.position, grass: () => tufts.geometry.attributes.gi },
     yard,
     leaves,
     far,
@@ -1134,6 +1141,18 @@ export function buildExterior(tex, layout) {
     groups,
     update,
     restore,
+    // another map is coming
+    dispose() {
+      for (const h of heard) G.off(...h);
+      over.reset();
+      group.removeFromParent();
+      for (const m of group.children) {
+        m.dispatchEvent({ type: 'dispose' });
+        m.geometry.dispose();
+        m.material.dispose();
+        m.userData.shadowMat?.dispose?.();
+      }
+    },
     tris: [yard, leaves, far].reduce((n, m) => n + m.geometry.index.count / 3, 0) + tufts.geometry.instanceCount * 9 + 1280,
   };
 }

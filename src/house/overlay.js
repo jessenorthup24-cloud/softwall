@@ -26,7 +26,8 @@ const CC = [
   [-1, 1],
 ];
 export const siteMarks = { value: 1 }; // the painted squares where a charge goes: not in a rescue
-export function buildOverlays(layout) {
+/** halos: lamps that are not in the layout (street lamps) */
+export function buildOverlays(layout, { halos = [] } = {}) {
   // ── decals on the floor
   const D = [],
     skip =
@@ -122,7 +123,7 @@ export function buildOverlays(layout) {
     const strip = pr?.type === 'strip';
     H.push({ id: l.id, pos, r: strip ? 0.85 : 0.5 + l.power * 0.16, c: l.color, k: strip ? 0.09 : 0.15 });
   }
-  for (const x of [-16, 13]) H.push({ id: '', pos: [x, 4.28, 16.4], r: 1.1, c: [1, 0.72, 0.4], k: 0.3 });
+  H.push(...halos);
   const F = [];
   {
     const f = layout.props.find(p => p.type === 'fireplace');
