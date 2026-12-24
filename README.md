@@ -20,6 +20,8 @@ because the service worker refuses files that do not match the list. `node tools
 
 When you add something to the house, let no two faces lie in the same plane or within a few millimetres of it: a phone shows that as flicker. Sink one of them, or end one where the other begins (see `emitEdges` in `src/destruct/panels.js`).
 
+A shaft of sunlight belongs to the hole it comes through: `fitShaft` in `src/destruct/index.js` drops or resizes it whenever the wall or the boards around it change. Give every new one its wall (and opening, for boards) through `beams.addHole`.
+
 ## Host it
 Every push to `main` goes online by itself at https://jessenorthup24-cloud.github.io/softwall/ (`.github/workflows/pages.yml`, which also writes
 `sw.js` again). It needs Settings > Pages > Source set to GitHub Actions, once.
