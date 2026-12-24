@@ -560,12 +560,18 @@ export const nav = {
     this.semantics();
     return this;
   },
-  reset() {
+  /** every door and window on the outside of the house nailed shut, from inside. Once the round is being recorded: a replay starts from the bare house.
+     reset(true) has planned with them before that */
+  seal() {
+    if (!L) return;
+    for (const o of openings) if (outer(o)) G.world.barricade(o.id, o.sides[(r => (r && !r.outdoor ? 0 : 1))(o.rooms[0] && this.roomById(o.rooms[0]))], true);
+  },
+  reset(sealed) {
     if (!L) return;
     for (const p of W) intact(p);
     for (const s of solids) s.alive = true;
     for (const o of openings) {
-      o.barricaded = false;
+      o.barricaded = !!sealed && outer(o);
       o.glass = false;
     }
     for (const s of L.glass || []) if (opById[s.opening]) opById[s.opening].glass = true;
@@ -1190,6 +1196,7 @@ export const nav = {
     this.stats.ms += performance.now() - t0;
   },
 };
+const outer = o => !!o.outside && o.panel.kind === 'wall' && o.kind !== 'arch';
 let dr = null,
   strip = null;
 const dirty = (ax, az, bx2, bz, fl) => {
@@ -1203,7 +1210,7 @@ const dirty = (ax, az, bx2, bz, fl) => {
   }
 };
 G.on('worldChanged', e => {
-  if (!L || e.reset) return;
+  if (!L || e.reset || e.seal) return; // sealed: reset() has planned with it
   const [ax, ay, az] = e.min,
     [bx2, by, bz] = e.max;
   for (const p of W) {

@@ -75,10 +75,12 @@ export function createEngine(canvas) {
     if (scale !== old) resize();
   }
   G.postRender = [];
+  G.preRender = []; // pictures the frame itself needs (the glass of the thermal tablet)
   G.render = () => {
     r.info.reset();
     G.camera.updateMatrixWorld();
     shadow.update();
+    for (const f of G.preRender) f(r);
     r.clear(true, true, false);
     r.render(G.scene, G.camera);
     if (G.vmVisible !== false) {

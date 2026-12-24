@@ -11,7 +11,7 @@ const NAMES = ['Entry', 'Close Quarters', 'Wall Opener', 'Overwatch', 'Suppresso
   ];
 const GA = [
     ['breach', 'flash'],
-    ['hammer', 'flash'],
+    ['breach', 'frag'],
     ['hard', 'breach'],
     ['smoke', 'frag'],
     ['breach', 'smoke'],
@@ -35,6 +35,14 @@ const good = s => {
     return null;
   }
 };
+// what somebody saved before the sledgehammer went: another tool in its place, and never the same one twice
+const kept = (l, own) => {
+  const D = G.gadgets?.defs || {};
+  if (l?.length !== 2) return own.slice();
+  const r = l.filter((g, i) => D[g] && l.indexOf(g) === i);
+  for (const g of [...own, 'breach', 'flash', 'c4', 'mine']) if (r.length < 2 && D[g] && D[g].side === D[own[0]].side && !r.includes(g)) r.push(g);
+  return r;
+};
 export const defSpec = (f, i = 0) => {
   const A = G.arsenal,
     ids = Object.keys(A.families || {});
@@ -54,8 +62,8 @@ export function loadLoadouts() {
       name: o.name || n,
       primary: good(o.primary) || defSpec(FAM[i][0]),
       secondary: good(o.secondary) || defSpec(FAM[i][1]),
-      attack: o.attack?.length === 2 ? o.attack : GA[i].slice(),
-      defend: o.defend?.length === 2 ? o.defend : GD[i].slice(),
+      attack: kept(o.attack, GA[i]),
+      defend: kept(o.defend, GD[i]),
     };
   });
   lo.attack = s.attack ?? 0;

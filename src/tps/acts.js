@@ -1,4 +1,4 @@
-// What hands do when they are not holding a gun: throw, stick a charge on, swing a hammer, plant, defuse, treat, work the tablet. Played on the same
+// What hands do when they are not holding a gun: throw, stick a charge on, nail boards up, plant, defuse, treat, work the tablet. Played on the same
 // arms as everything else (dw/weapons/arms.js) for the player and every bot. One-handed jobs leave the gun in the right hand, two-handed ones sling it
 // on the back first.
 import * as THREE from 'three';
@@ -9,6 +9,7 @@ import { v3, q4, qv, qm, qcm, set3, nl, lp3 } from '../dw/weapons/vq.js';
 import { mk, place, CUP, FLAT, PINCH } from '../dw/weapons/anim.js';
 import { FIST, HAND, setFingers, RELAX } from '../dw/weapons/hand.js';
 import { armIK, fkr } from '../dw/weapons/arms.js';
+import { glass } from '../tablet/index.js';
 const smooth = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const POSE = { flat: FLAT, cup: CUP, pinch: PINCH, fist: FIST, relax: RELAX };
 const W = '#6e4527',
@@ -16,14 +17,6 @@ const W = '#6e4527',
   DK = '#25282c',
   OR = '#c4552a';
 const TOOLS = {
-  sledge: () =>
-    kit('w_sledge', [
-      [0.034, 0.78, 0.03, 0, 0.12, 0, W],
-      [0.036, 0.2, 0.032, 0, -0.18, 0, DK],
-      [0.072, 0.068, 0.19, 0, 0.5, 0, ST],
-      [0.08, 0.076, 0.03, 0, 0.5, -0.095, '#8b929a'],
-      [0.08, 0.076, 0.03, 0, 0.5, 0.095, '#8b929a'],
-    ]),
   hammer: () =>
     kit('w_hammer', [
       [0.024, 0.28, 0.02, 0, 0.05, 0, W],
@@ -43,6 +36,23 @@ const TOOLS = {
       [0.02, 0.05, 0.02, -0.11, 0, 0.012, '#3a3e44'],
       [0.02, 0.05, 0.02, 0.11, 0, 0.012, '#3a3e44'],
     ]),
+  // the thermal one: a thick frame with grips, and a picture on it
+  thermal: op => {
+    const m = kit('w_therm', [
+      [0.3, 0.206, 0.02, 0, 0, 0, DK],
+      [0.278, 0.186, 0.006, 0, 0, 0.0095, '#0b0d10'],
+      [0.034, 0.12, 0.03, -0.152, 0, 0.002, '#34393f'],
+      [0.034, 0.12, 0.03, 0.152, 0, 0.002, '#34393f'],
+      [0.03, 0.03, 0.028, -0.139, 0.092, 0.001, OR],
+      [0.03, 0.03, 0.028, 0.139, 0.092, 0.001, OR],
+      [0.03, 0.03, 0.028, -0.139, -0.092, 0.001, OR],
+      [0.03, 0.03, 0.028, 0.139, -0.092, 0.001, OR],
+      [0.06, 0.04, 0.03, 0.05, 0.04, -0.02, '#4a5058'],
+      [0.03, 0.026, 0.02, 0.05, 0.04, -0.042, '#15181b'],
+    ]);
+    m.add(glass(op));
+    return m;
+  },
   pack: () =>
     kit('w_pack', [
       [0.13, 0.05, 0.09, 0, 0, 0, '#5a6048'],
@@ -132,6 +142,23 @@ const A = {
     loop: 0.6,
     head: [0, 1.1, 0.45],
   },
+  scan: {
+    tool: 'thermal',
+    in: 'L',
+    free: true,
+    loop: 2.6,
+    L: [
+      [0, [0.158, 1.28, 0.42], [-0.12, 0.62, 0.7], [-0.86, 0.1, -0.3], 'cup'],
+      [0.5, [0.157, 1.284, 0.421], [-0.12, 0.62, 0.7], [-0.86, 0.1, -0.3], 'cup'],
+      [1, [0.158, 1.28, 0.42], [-0.12, 0.62, 0.7], [-0.86, 0.1, -0.3], 'cup'],
+    ],
+    R: [
+      [0, [-0.158, 1.28, 0.42], [0.12, 0.62, 0.7], [0.86, 0.1, -0.3], 'cup'],
+      [0.45, [-0.157, 1.283, 0.42], [0.12, 0.62, 0.7], [0.86, 0.1, -0.3], 'cup'],
+      [1, [-0.158, 1.28, 0.42], [0.12, 0.62, 0.7], [0.86, 0.1, -0.3], 'cup'],
+    ],
+    head: [0, 1.3, 0.6],
+  },
   plant: {
     free: true,
     loop: 1.3,
@@ -197,18 +224,21 @@ const A = {
       [1, [0.14, 1.34, 0.5], [-0.15, 0.95, 0.1], [0, 0, 1], 'flat'],
     ],
   },
-  sledge: {
+  // boards off a door or window with bare hands: take hold of one, lean back
+  rip: {
     free: true,
-    fast: true,
-    tool: 'sledge',
-    in: 'R',
-    two: 0.2,
+    loop: 0.5,
+    L: [
+      [0, [0.17, 1.38, 0.5], [-0.35, 0.8, 0.35], [-0.1, -0.25, 0.95], 'cup'],
+      [0.4, [0.17, 1.4, 0.53], [-0.35, 0.8, 0.35], [-0.1, -0.25, 0.95], 'cup'],
+      [0.72, [0.21, 1.27, 0.3], [-0.3, 0.7, 0.55], [-0.1, -0.4, 0.9], 'fist'],
+      [1, [0.17, 1.38, 0.5], [-0.35, 0.8, 0.35], [-0.1, -0.25, 0.95], 'cup'],
+    ],
     R: [
-      [0, [-0.2, 1.2, 0.3], [0.7, 0.3, 0.6], [0.5, 0.2, -0.6], 'fist'],
-      [0.24, [-0.34, 1.62, 0.02], [0.3, 0.8, -0.4], [0.9, -0.3, 0.1], 'fist'],
-      [0.4, [-0.02, 1.32, 0.55], [0.55, 0.1, 0.8], [0.6, -0.6, -0.4], 'fist'],
-      [0.52, [0.04, 1.2, 0.52], [0.7, -0.1, 0.65], [0.4, -0.7, -0.5], 'fist'],
-      [1, [-0.18, 1.15, 0.32], [0.7, 0.2, 0.6], [0.5, 0.2, -0.6], 'fist'],
+      [0, [-0.17, 1.3, 0.5], [0.35, 0.8, 0.35], [0.1, -0.25, 0.95], 'cup'],
+      [0.4, [-0.17, 1.32, 0.53], [0.35, 0.8, 0.35], [0.1, -0.25, 0.95], 'cup'],
+      [0.7, [-0.21, 1.2, 0.3], [0.3, 0.7, 0.55], [0.1, -0.4, 0.9], 'fist'],
+      [1, [-0.17, 1.3, 0.5], [0.35, 0.8, 0.35], [0.1, -0.25, 0.95], 'cup'],
     ],
   },
   melee: { gun: true },
@@ -256,7 +286,7 @@ class Act {
     this.mesh = null;
     const T = this.A.tool;
     if (T && G.scene) {
-      const m = T === 'item' ? (MODELS[o.id] ? MODELS[o.id]() : null) : TOOLS[T]();
+      const m = T === 'item' ? (MODELS[o.id] ? MODELS[o.id]() : null) : TOOLS[T](op);
       if (m) {
         this.mesh = m;
         m.frustumCulled = false;
@@ -313,32 +343,6 @@ class Act {
       setFingers(tg.q, s, cur.a);
       fkr(tg, S.J['thumb1' + s], S.J['pinky3' + s]);
     }
-    if (this.A.two) {
-      // the left hand is on the same handle, a hand further down
-      const H = HAND.R,
-        j = H.h;
-      set3(t0, H.F[0] * 0.09 + H.N[0] * 0.03, H.F[1] * 0.09 + H.N[1] * 0.03, H.F[2] * 0.09 + H.N[2] * 0.03);
-      for (let i = 0; i < 3; i++) t0[i] -= H.K[i] * this.A.two;
-      qv(wp, tg.wq.subarray(j * 4, j * 4 + 4), t0);
-      for (let i = 0; i < 3; i++) wp[i] += tg.wp[j * 3 + i];
-      // its palm faces the other way round the handle
-      const L = HAND.L;
-      const Kw = qv(v3(), tg.wq.subarray(j * 4, j * 4 + 4), H.K),
-        Fw = qv(v3(), tg.wq.subarray(j * 4, j * 4 + 4), H.F),
-        o = place(
-          mk(FIST),
-          'L',
-          wp,
-          Fw,
-          [-Kw[0] * 0 - Fw[1] * Kw[2] + Fw[2] * Kw[1], -Fw[2] * Kw[0] + Fw[0] * Kw[2], -Fw[0] * Kw[1] + Fw[1] * Kw[0]],
-          [0.09, 0.03, 0],
-        );
-      void L;
-      qv(pole, q0, set3(t0, 0.7, -0.7, -0.1));
-      armIK(tg, 'L', o.p, o.q, pole, w);
-      setFingers(tg.q, 'L', FIST);
-      fkr(tg, S.J.thumb1L, S.J.pinky3L);
-    }
   }
   /** the thing in the hand follows the drawn hand */
   draw(o, vis) {
@@ -350,7 +354,8 @@ class Act {
       on = vis && this.w > 0.4 && !(this.A.drop && !this.loop && this.k > this.A.drop) && !(this.A.drop && this.end);
     m.visible = on;
     if (!on) return;
-    const n = this.A.tool === 'tablet' ? 0.03 : 0.045;
+    const flat = this.A.tool === 'tablet' || this.A.tool === 'thermal',
+      n = flat ? 0.03 : 0.045;
     set3(t0, H.F[0] * 0.095 + H.N[0] * n, H.F[1] * 0.095 + H.N[1] * n, H.F[2] * 0.095 + H.N[2] * n);
     qv(wp, o.wq.subarray(j * 4, j * 4 + 4), t0);
     m.position.set(o.wp[j * 3] + wp[0], o.wp[j * 3 + 1] + wp[1], o.wp[j * 3 + 2] + wp[2]);
@@ -358,7 +363,7 @@ class Act {
     // handle along the fist: tool y = towards the index finger, tool z = out of the knuckles
     X.fromArray(H.K);
     Y.fromArray(H.F);
-    if (this.A.tool === 'tablet') {
+    if (flat) {
       // held between both hands, screen to the face
       const r = HAND.R.h;
       m.position.set((o.wp[j * 3] + o.wp[r * 3]) / 2, (o.wp[j * 3 + 1] + o.wp[r * 3 + 1]) / 2 + 0.05, (o.wp[j * 3 + 2] + o.wp[r * 3 + 2]) / 2);

@@ -21,7 +21,7 @@ let strip = null,
   lastGun = null,
   startT = 0;
 const THROW = { frag: 'Throw frag', flash: 'Throw flash', smoke: 'Throw smoke', impact: 'Throw impact', c4: 'Throw C4' },
-  PLACE = { breach: 'Place charge', hard: 'Place hard charge', mine: 'Place mine', wire: 'Lay wire', hammer: 'Swing hammer' };
+  PLACE = { breach: 'Place charge', hard: 'Place hard charge', mine: 'Place mine', wire: 'Lay wire' };
 /** what can he do right now: [key, words, minimal too] */
 function now() {
   const P = G.player,
@@ -73,6 +73,7 @@ function now() {
     add('HOLD ' + k('orders'), c && c.kind !== 'none' && c.label ? 'Orders: ' + c.label : 'Orders');
   }
   if (P.safe) {
+    if (G.tablet?.up || G.tablet?.can) add(k('drone'), G.tablet.up ? 'Put the tablet away' : 'Thermal tablet', 1);
     if (M.phase === 'prep' && input.device === 'pad') add(k('loadout'), 'Loadout');
     return L;
   }
@@ -118,7 +119,7 @@ const SHEET = [
       ['F', 'Pick up, reinforce, plant, revive'],
       ['G', 'Use gadget, set it off'],
       ['Z', 'Other gadget'],
-      ['T', 'Drone'],
+      ['T', 'Thermal tablet, then drone'],
       ['K', 'Loadout, first 20 s'],
     ],
   ],

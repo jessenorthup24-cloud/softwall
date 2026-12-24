@@ -498,42 +498,22 @@ function toss(T, B, o, d, k, q, dt) {
   return G.time - d.thrown > FUSE[k] ? 'done' : '';
 }
 // ---------------------------------------------------------------- opening a way
-export const thick = P => P.wall?.type === 'exterior'; // brick
 function canOpen(P, men, sub) {
   if (P.kind !== 'hatch' ? open(P) : open(P)) return { how: 'open' };
-  const c = sum(men, 'breach'),
-    h = has(men, 'hammer').length > 0 && !thick(P);
+  const c = sum(men, 'breach');
   if (P.kind === 'hatch') return c ? { how: 'charge' } : { why: 'No charge left' };
   if (steel(P)) return c > 1 ? { how: 'charge' } : { why: c ? 'Steel takes two charges' : 'Steel, and no charge left' };
   if (boarded(P)) {
     if (sub === 'charge') return c ? { how: 'charge' } : { why: 'No charge left' };
-    if (sub === 'hammer') return h ? { how: 'hammer' } : { why: thick(P) ? 'Too thick for a hammer' : 'No hammer' };
     if (sub === 'kick') return { how: 'kick' };
-    return { how: h ? 'hammer' : c ? 'charge' : 'kick' };
+    return { how: c && !G.rescue?.quiet ? 'charge' : 'kick' }; // a charge wakes the house
   }
   if (sub === 'kick') return { why: 'Walls do not kick in' };
-  if (sub === 'hammer') return h ? { how: 'hammer' } : { why: thick(P) ? 'Too thick for a hammer' : 'No hammer' };
-  if (sub === 'charge') return c ? { how: 'charge' } : { why: 'No charge left' };
-  return c ? { how: 'charge' } : h ? { how: 'hammer' } : { why: 'No charge and no hammer' };
+  return c ? { how: 'charge' } : { why: 'No charge left' };
 }
-// room for a man's shoulders all the way through
-function clearance(P) {
-  for (let i = 0; i <= 6; i++)
-    if (
-      G.world.blocked(
-        b
-          .copy(P.a)
-          .lerp(P.b, 0.2 + i * 0.1)
-          .setY(P.c.y + 0.43),
-        0.21,
-        1.6,
-      )
-    )
-      return false;
-  return true;
-}
-const passable = (P, blown) => {
-  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return blown || P.rough || clearance(P);
+// has the charge made a way through?
+const passable = P => {
+  if (P.kind === 'wall' && !P.hole && nav.straight(P.a, P.b)) return true;
   if (open(P)) return true;
   if (P.kind !== 'wall') return false;
   const p = nav.path(P.a, P.b, { danger: 0, partial: false, barr: 40 });
@@ -576,62 +556,34 @@ function opener(T, B, o, dt) {
     if (o.charge) return 'set';
     return '';
   }
-  // boards: boot or hammer. walls: hammer only
-  const sledge = T.how === 'hammer';
+  // boards: with the boot, or by hand while nobody in there knows
   if (!T.fire) return 'set';
-  set(o, 'breach', sledge ? 'Hammering' : 'Kicking it in');
-  if (P.o ? !boarded(P) : passable(P)) return 'done';
-  const at = P.o ? (d.fr ||= snap(a.copy(P.c).addScaledVector(P.n, 0.62), 2) || P.a) : P.a;
+  const soft = !!G.rescue?.quiet;
+  set(o, 'breach', soft ? 'Pulling the boards off' : 'Kicking it in');
+  if (!boarded(P)) return 'done';
+  const at = (d.fr ||= snap(a.copy(P.c).addScaledVector(P.n, 0.62), 2) || P.a);
   if (!go(B, at, 3.4, { near: 0.3 }) && (d.gt = (d.gt || 0) + dt) < 5) return '';
   B.stop();
   d.w1 ||= P.c.clone().setY(P.c.y + 1.2);
   B.watch = d.w1;
   B.lockAim = true;
+  if (soft && d.hit == null) G.acts?.play(o, 'rip', 2.4);
   if ((d.hit = (d.hit ?? 0.35) - dt) > 0) return '';
-  d.hit = sledge ? 0.6 : 0.62;
+  d.hit = 0.62;
   d.n = (d.n || 0) + 1;
-  o.rig.play('melee', 0.5);
-  let u = 0,
-    h = 1.1;
-  if (!P.o) {
-    // a man-sized piece, waist first; whatever is gone already is skipped
-    const from = b.set(0, 0, 0),
-      was = d.gi;
-    for (let i = 0; i < 18; i++) {
-      const q = (d.gi = ((d.gi ?? -1) + 1) % 18);
-      u = [0, -0.28, 0.28][q % 3];
-      h = [1.1, 0.75, 0.4, 1.42, 0.14, 1.74][(q / 3) | 0];
-      from
-        .copy(P.c)
-        .addScaledVector(P.r, u)
-        .addScaledVector(P.n, 0.8)
-        .setY(P.c.y + h);
-      if (G.world.raycast(from, a.copy(P.n).negate(), 1.05, { ignoreProps: true })) break;
-    }
-    // the same splinter again and again: that will do
-    d.dup = d.gi === was ? (d.dup || 0) + 1 : 0;
-    if (d.dup > 1) P.rough = true;
+  if (!soft) {
+    o.rig.play('melee', 0.5);
+    a.copy(P.c).setY(P.c.y + 1.1);
+    b.copy(o.eye).setY(P.c.y + 1.3);
+    G.world.melee(b.clone(), a.sub(b).normalize().clone(), 1.6);
+    G.audio.play?.('hammer', { pos: P.c });
   }
-  a.copy(P.c)
-    .addScaledVector(P.r, u)
-    .setY(P.c.y + h);
-  b.copy(o.eye).setY(P.c.y + clamp(h + 0.2, 0.7, 1.5));
-  if (P.o) G.world.melee(b.clone(), a.sub(b).normalize().clone(), sledge ? 3.2 : 1.6);
-  else {
-    b.set(P.c.x + P.n.x * 0.8 + P.r.x * u, P.c.y + h, P.c.z + P.n.z * 0.8 + P.r.z * u);
-    G.world.melee(b.clone(), P.n.clone().negate(), 3.2);
-  }
-  G.audio.play?.(sledge ? 'sledge' : 'hammer', { pos: P.c });
-  G.emit('noise', { pos: o.pos, loud: 0.9, team: o.team });
-  if (P.o) {
-    nav.touchOpening(P.o);
-    if (d.n >= (sledge ? 2 : 4)) {
-      G.world.removeBarricade(P.o.id);
-      nav.touchOpening(P.o);
-      return 'done';
-    }
-  } else if (d.n > 34) return 'fail';
-  return '';
+  G.emit('noise', { pos: o.pos, loud: soft ? 0.12 : 0.9, team: o.team });
+  nav.touchOpening(P.o);
+  if (d.n < 4) return '';
+  G.world.removeBarricade(P.o.id);
+  nav.touchOpening(P.o);
+  return 'done';
 }
 // ---------------------------------------------------------------- the orders
 const roomWord = r => roomName(r);
@@ -824,7 +776,7 @@ const ENTRY = {
     }
     // the man with the tool, who is not the one with the grenade if it can be helped
     if (T.how !== 'open') {
-      const k = T.how === 'charge' ? 'breach' : T.how === 'hammer' ? 'hammer' : null,
+      const k = T.how === 'charge' ? 'breach' : null,
         L = near(k ? has(men, k) : men, P.a);
       T.op = L.find(o => !T.nade || !(o.gear?.[T.nade] > 0)) || L[0];
     }
@@ -839,7 +791,7 @@ const ENTRY = {
       all = f => up.every(o => f(T.d(o), o));
     if (T.op && !up.includes(T.op) && T.ph < 2) {
       // the tool went down with him
-      const k = T.how === 'charge' ? 'breach' : T.how === 'hammer' ? 'hammer' : null,
+      const k = T.how === 'charge' ? 'breach' : null,
         blown = T.placed && !T.placed.charge;
       if (!blown && !T.placed?.charge) {
         T.op = near(k ? has(up, k) : up, P.a)[0];
@@ -857,7 +809,7 @@ const ENTRY = {
       return T.how !== 'open' ? T.next(1) : T.nade ? T.next(2) : lineUp(T, up);
     }
     if (T.ph === 1) {
-      const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P, true) : T.opened;
+      const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P) : T.opened;
       if (ok && T.only) return T.end(true);
       if (ok) return T.nade ? T.next(2) : lineUp(T, up);
       if (T.how === 'charge' && T.placed && !T.placed.charge) {
@@ -874,17 +826,6 @@ const ENTRY = {
           T.d(o).ready = false;
           say(o, 'Steel! Second charge', 'breach');
         }
-      }
-      if (T.failed && T.how === 'hammer' && P.wall && sum(up, 'breach')) {
-        // too much behind that wall for a hammer
-        T.how = 'charge';
-        T.failed = T.fire = false;
-        T.set0 = 0;
-        T.op = near(has(up, 'breach'), P.a)[0];
-        share(T, up, P, Math.max(0.45, 1.9 - P.w / 2));
-        for (const o of up) Object.assign(T.d(o), { at: false, here: false, t: 0 });
-        say(T.op, 'Hammer will not do. Charge', 'breach');
-        return T.next(0);
       }
       if (T.t > 40 || T.failed) return T.end(false, 'It did not open', 'We cannot open it');
       return;

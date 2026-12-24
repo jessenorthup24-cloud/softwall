@@ -52,8 +52,7 @@ const WHY = {
     const w = WHY.way(c);
     if (w) return w;
     const P = orders.portal(c),
-      ch = num(L, 'breach'),
-      hm = has(L, 'hammer');
+      ch = num(L, 'breach');
     if (sub === 'frag' || sub === 'flash' || sub === 'smoke') {
       const k = sub === 'frag' ? orders.kindFor('frag', L) : sub;
       if (!has(L, k)) return NONE[k];
@@ -61,12 +60,10 @@ const WHY = {
       if (u) return u;
       sub = null;
     }
-    if (open(P)) return sub === 'charge' || sub === 'hammer' || sub === 'kick' ? 'It is open already' : null;
+    if (open(P)) return sub === 'charge' || sub === 'kick' ? 'It is open already' : null;
     if (sub === 'kick') return boarded(P) ? null : 'Only boards kick in';
-    if (steel(P)) return sub === 'hammer' ? 'Steel laughs at a hammer' : ch > 1 ? null : 'Steel takes two charges';
-    if (sub === 'charge' || P.kind === 'hatch') return ch ? null : NONE.breach;
-    if (sub === 'hammer') return hm ? (orders.thick(P) ? 'Too thick for a hammer' : null) : 'No hammer';
-    return boarded(P) || ch || (hm && !orders.thick(P)) ? null : hm ? NONE.breach : 'No charge and no hammer';
+    if (steel(P)) return ch > 1 ? null : 'Steel takes two charges';
+    return ch || (sub !== 'charge' && P.kind !== 'hatch' && boarded(P)) ? null : NONE.breach;
   },
   clear(L, c) {
     const P = c.kind === 'door' || c.kind === 'window' || c.hole ? orders.portal(c) : null,
@@ -164,7 +161,7 @@ function options(ctx, group = squad.sel) {
     const shut = !open(P);
     if (shut) {
       sub.push(O('breach:charge', 'Charge', 'breach'));
-      sub.push(boarded(P) && !has(L, 'hammer') ? O('breach:kick', 'Kick it in', 'boards') : O('breach:hammer', 'Hammer', 'hammer'));
+      if (boarded(P)) sub.push(O('breach:kick', G.rescue?.quiet ? 'Boards off, quietly' : 'Kick it in', 'boards'));
     }
     sub.push(
       O('breach:flash', 'Bang and clear', 'flash'),
@@ -208,7 +205,7 @@ const ACK = {
   regroup: () => 'Coming back to you',
   stack: c => `Stacking, ${it(c)}`,
   breach: (c, s) =>
-    ({ flash: 'Bang and clear', frag: 'Frag and clear', smoke: 'Smoke, then in', charge: 'Charge', hammer: 'Hammer', kick: 'Kicking it in' })[s] +
+    ({ flash: 'Bang and clear', frag: 'Frag and clear', smoke: 'Smoke, then in', charge: 'Charge', kick: G.rescue?.quiet ? 'Boards coming off' : 'Kicking it in' })[s] +
     `, ${it(c)}`,
   clear: (c, s, T) => `Clearing ${T?.room ? roomName(T.room) : it(c)}`,
   frag: c => `Frag, ${it(c)}`,

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, wrapAngle, standing } from '../core/ctx.js';
 import { U } from '../core/materials.js';
 import { nav } from './nav.js';
-import { drones, launchDrone, updateDrones, clearDrones } from './drone.js';
+
 import { learn, known, count, talk, tell, radius, where, placeName, holes, resetKnow } from './know.js';
 import { seek, claim, taken, nearestMate, threats, doorQueue } from './tactics.js';
 import { survey, surveyStep, resetPosts, gatesOf, eyeAt, angleTo, defence, repost, pickPost, overlook } from './posts.js';
@@ -122,7 +122,6 @@ export function aiReset() {
   T.attack = T.defend = null;
   resetKnow();
   resetPosts();
-  clearDrones();
 }
 const canFight = o => (G.match.canFight ? G.match.canFight(o) !== false : !(G.match.phase === 'prep' && o.team === 'attack'));
 const say = {
@@ -170,7 +169,6 @@ function lightAt(p) {
 }
 const sees = (p, q) => G.world.los(p, q) && !G.gadgets?.smokeBlocks?.(p, q);
 // a scout's screen: he sees it, and says it like anything else he sees
-const report = (t, en, p, by, conf) => by?.brain?.mem && learn(by.brain, en, p, { err: 0.8, conf, src: 'see' });
 // ---------------------------------------------------------------- senses that arrive as events
 // loud enough, near enough, not through too many walls. It takes a moment to register, and the place is only roughly right
 function hear(pos, rad, srcTeam, src, kind) {
@@ -402,6 +400,7 @@ function planAttack(P) {
     });
   }
 }
+const BOARD = 0.6; // how many of the doorways that are not mined they nail shut
 function planDefend(P) {
   const S = new Set(siteRooms()),
     bots = live().filter(o => o.team === 'defend' && o.brain instanceof Brain),
@@ -415,18 +414,35 @@ function planDefend(P) {
   }
   tasks.sort((x, y) => y.pr - x.pr);
   tasks.length = G.rescue?.on ? 0 : Math.min(tasks.length, Math.max(3, Math.min(9, Math.round(tasks.length * 0.7)))); // men who expect nobody board nothing up
-  for (const o of nav.openings) {
-    if (G.rescue?.on) break;
-    if (o.panel.kind !== 'wall' || o.kind === 'arch') continue;
-    const s = o.rooms.map(r => S.has(r)),
-      n = s.filter(Boolean).length;
-    if (n === 2) continue;
-    const side = s[0] ? 0 : s[1] ? 1 : o.rooms[0] && !nav.roomById(o.rooms[0])?.outdoor ? 0 : 1;
-    if (n === 1 && !(o.outside ? rnd() < 0.95 : rnd() < 0.55)) continue;
-    if (n === 0 && !(o.outside && rnd() < 0.45)) continue;
-    const i = nav.cell(o.sides[side], 1.5);
-    if (i < 0 || hyp(nav.pos(i, b2), o.sides[side]) > 0.6 || Math.abs(b2.y - o.sides[side].y) > 0.5) continue; // over the stairwell: nobody can stand there
-    tasks.push({ kind: 'barricade', o, pos: o.sides[side], at: o.center, pr: n ? (o.outside ? 8.4 : 4) : 2, away: !n, dur: R(1.4, 1.9) });
+  // the outside is boarded when the round starts. What is left for them is inside: the doorways into their rooms get a trap or boards, the rest a few boards
+  if (!G.rescue?.on) {
+    const all = k => bots.reduce((n, o) => n + (o.gear?.[k] || 0), 0),
+      ways = [];
+    let mines = all('mine'),
+      wires = all('wire');
+    for (const o of nav.openings) {
+      if (o.panel.kind !== 'wall' || o.kind === 'window' || o.barricaded) continue;
+      const s = o.rooms.map(r => S.has(r)),
+        n = s.filter(Boolean).length;
+      if (n === 2 || (n === 0 && !(o.kind === 'door' && rnd() < 0.16))) continue;
+      const side = s[0] ? 0 : 1,
+        i = nav.cell(o.sides[side], 1.5);
+      if (i < 0 || hyp(nav.pos(i, b2), o.sides[side]) > 0.6 || Math.abs(b2.y - o.sides[side].y) > 0.5) continue; // over the stairwell: nobody can stand there
+      ways.push({ o, n, side, k: rnd() - (o.kind === 'arch' ? 1 : 0) - n * 2 });
+    }
+    ways.sort((x, y) => x.k - y.k); // archways first: nothing else closes those
+    for (const { o, n, side } of ways) {
+      const t = { o, pos: o.sides[side], at: o.center, away: !n };
+      if (n && mines > 0 && o.w <= 2) {
+        const p = o.panel,
+          k = o.x + 0.06;
+        mines--;
+        tasks.push({ ...t, kind: 'mine', point: new V(p.O[0] + p.u[0] * k, p.O[1] + 0.32, p.O[2] + p.u[2] * k), normal: new V(...p.u), pr: 9.5, dur: R(1.5, 1.9) });
+      } else if (n && wires > 0 && rnd() < 0.45) {
+        wires--;
+        tasks.push({ ...t, kind: 'wire', point: o.sides[1 - side].clone(), normal: new V(0, 1, 0), pr: 7.5, dur: R(1.5, 1.9) });
+      } else if (o.kind === 'door' && (!n || rnd() < BOARD)) tasks.push({ ...t, kind: 'barricade', pr: n ? 5 : 2, dur: R(1.4, 1.9) });
+    }
   }
   P.tasks = tasks;
   const n = bots.length,
@@ -479,10 +495,11 @@ function squadUpdate(S, P) {
     set('assault');
     bark(al[0], 'go');
   }
-  // the scouts say that way in is held: take the other one
+  // the tablets (or somebody who has seen them) say that way in is held: take the other one
   if (S.phase === 'approach' && S.alt && !S.swapped) {
     let n = 0;
     for (const k of P.contacts.values()) if (standing(k.op) && G.time - k.t < 12 && k.pos.distanceTo(S.entry.in) < 4.5) n++;
+    for (const k of P.heat?.values() || []) if (standing(k.op) && !P.contacts.has(k.op) && G.time - k.t < 16 && k.pos.distanceTo(S.entry.in) < 4.5) n++;
     if (n >= 2) {
       S.swapped = true;
       S.entry = S.alt.entry;
@@ -846,7 +863,7 @@ export class Brain {
       if (this.seenHoles.has(h) || G.time - h.t > 40 || h.pos.distanceTo(o.eye) > 11) continue;
       if (!G.world.los(o.eye, a.copy(h.pos).lerp(o.eye, 0.15))) continue;
       this.seenHoles.add(h);
-      if (t !== 'defend') continue;
+      if (t !== 'defend' || this.calm) continue; // boards that are gone: see below. A charge has woken them anyway
       this.sus = { pos: h.pos, t: G.time, kind: 'hole' };
       if (!P.holes.has(h) && h.w > 0.7) {
         P.holes.add(h);
@@ -855,9 +872,13 @@ export class Brain {
     }
     if (t === 'defend' && P.boards)
       for (const [q, on] of P.boards) {
-        if (!on || q.barricaded || hyp(q.center, o.pos) > 9 || Math.abs(q.center.y - o.pos.y) > 2.5) continue;
+        if (!on || q.barricaded || hyp(q.center, o.pos) > (this.calm ? 5.5 : 9) || Math.abs(q.center.y - o.pos.y) > 2.5) continue;
         if (!G.world.los(o.eye, eyeAt({ center: q.center, floor: q.panel.O[1], y: q.y, kind: q.kind }, a))) continue;
         P.boards.set(q, false);
+        if (this.calm) {
+          G.rescue.heard(this, { p: q.center.clone(), kind: 'boards' }); // that was shut a minute ago
+          continue;
+        }
         this.sus = { pos: q.center.clone(), t: G.time, kind: 'boards' };
         bark(o, 'boards', q.sides[q.rooms[0] ? 0 : 1]);
       }
@@ -1094,7 +1115,6 @@ export class Brain {
         bd = D;
         this.droneT = p;
       };
-      for (const q of drones) look(q.pos);
       const pd = G.gadgets?.drone;
       if (pd?.out && G.player?.op?.team === 'attack') look(pd.pos);
       if (this.droneT && !this.droneS) this.droneS = G.time + R(0.5, 1.1);
@@ -1495,6 +1515,7 @@ export class Brain {
     for (const t of P.tasks) {
       if (t.done || t.by) continue;
       if (t.kind === 'reinforce' && (G.match.reinforceLeft?.defend ?? 9) <= 0) continue;
+      if ((t.kind === 'mine' || t.kind === 'wire') && !(this.op.gear?.[t.kind] > 0)) continue;
       const D = hyp(t.pos, this.op.pos) + Math.abs(t.pos.y - this.op.pos.y) * 3;
       const back = t.away ? hyp(t.pos, a.set(...G.match.site.defend[0])) + Math.abs(t.pos.y - G.match.site.defend[0][1]) * 3 : 0;
       if ((D + back) / (3.3 * PACE) + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
@@ -1558,7 +1579,7 @@ export class Brain {
     if (k === 'order') return G.squad.run(this, dt);
     if (k === 'calm' || k === 'chase' || k === 'cut' || k === 'free' || k === 'lead') return G.rescue.run(this, k, dt);
     if (k === 'gather') {
-      // outside, weapons cold: get low behind something, check kit, watch the windows, fly the drone
+      // outside, weapons cold: get low behind something and look at the house through the tablet (scan)
       if (!s.p) {
         const h = nav.roomById(siteRooms()[0]),
           th = new V((h.min[0] + h.max[0]) / 2, o.pos.y + 1.5, (h.min[2] + h.max[2]) / 2),
@@ -1573,20 +1594,13 @@ export class Brain {
           });
         s.p = cv ? cv.pos : o.pos.clone();
         s.low = cv ? cv.low : rnd() < 0.4;
-        s.fly = false; // no drones before the clock ends, for nobody
         s.go = G.time + R(0.4, 2.5);
         s.th = th;
       }
       if (G.time > s.go) this.move(s.p, 2.6);
       if (this.arrived || o.pos.distanceTo(s.p) < 0.4) {
-        if (s.fly && !s.dr && G.time > s.go + 1.5) s.dr = launchDrone(o) || { alive: false };
-        const fly = s.dr?.alive;
-        this.wantC = fly || s.low ? 1 : 0;
-        o.ready = fly ? 0 : 1;
-        if (fly) {
-          s.w ||= new V(o.pos.x - Math.sin(o.yaw) * 0.8, o.pos.y + 0.5, o.pos.z - Math.cos(o.yaw) * 0.8);
-          this.watch = s.w;
-        } else {
+        this.wantC = s.low ? 1 : 0;
+        if (o.job !== 'scan') {
           if ((s.t = (s.t ?? 0) - dt) < 0) {
             s.t = R(1.8, 4.2);
             const w = pick(nav.openings.filter(q => q.outside && q.center.distanceTo(o.pos) < 24)),
@@ -2125,7 +2139,7 @@ export class Brain {
         let bd = 1e9;
         for (const q of M.site.plant) {
           const D = Math.hypot(q[0] - o.pos.x, q[2] - o.pos.z) + rnd() * 3 + Math.abs(q[1] - o.pos.y) * 2 - Math.min(8, this.nearFact(q)) * 0.6;
-          if (D < bd) {
+          if (D < bd || !s.p) {
             bd = D;
             s.p = new V(...q);
           }
@@ -2206,6 +2220,18 @@ export class Brain {
         this.watch = s.w;
         s.t = (s.t || 0) + dt;
         o.job = s.t > 0.25 ? 'hammer' : null;
+        if (t.point) {
+          // a trap: down on one knee
+          this.wantC = 1;
+          if (!s.put && s.t > 0.3) s.put = use(o, t.kind, { point: t.point.clone(), normal: t.normal.clone() }) || (s.t = 9);
+          if (s.t >= t.dur) {
+            o.job = null;
+            t.done = true;
+            this.task = null;
+            this.rethink = 0;
+          }
+          return;
+        }
         if (s.t >= t.dur) {
           o.job = null;
           t.done = true;
@@ -2640,6 +2666,7 @@ export class Brain {
     }
     this.directT = Math.max(0, (this.directT || 0) - 1);
     this.run(dt);
+    this.scan(dt);
     if (!this.target && o.ammo < (o.stats.mag || 30) * 0.35 && G.time - (this.seenAny || 0) > 2.2) this.reload();
     if (o.ammo <= 0) this.reload();
     if (this.target) this.seenAny = G.time;
@@ -2651,6 +2678,24 @@ export class Brain {
     o.wantCrouch = this.wantC || 0;
     this.aim(dt);
     this.shoot(dt);
+  }
+  // the house is shut and nobody goes in yet: whoever has found his place holds up the thermal tablet and looks from room to room (src/tablet)
+  scan(dt) {
+    const o = this.op,
+      M = G.match,
+      on = M.phase === 'prep' && o.team === 'attack' && standing(o) && M.time > 1.5 + (o.index % 5) * 0.16 && (this.arrived || !this.path);
+    this.scanT = on ? (this.scanT || 0) + dt : 0;
+    if (this.scanT < 0.5) {
+      if (o.job === 'scan') o.job = null;
+      return;
+    }
+    o.job = 'scan';
+    if (!this.scanP || (this.scanN -= dt) < 0) {
+      this.scanN = R(1.6, 3.6);
+      const r = pick(rnd() < 0.5 ? siteRooms().map(id => nav.roomById(id)) : nav.inside);
+      this.scanP = new V((r.min[0] + r.max[0]) / 2, clamp(r.min[1] + 1.3, 0.8, 4.4), (r.min[2] + r.max[2]) / 2);
+    }
+    this.watch = this.scanP;
   }
   follow(dt) {
     const o = this.op;
@@ -2931,6 +2976,19 @@ export class Brain {
     this.bw.y = o.pos.y + 1.25;
     this.watchT = 0.3;
     if (hyp(o.pos, w.center) > 0.95) o.want.copy(a).setLength(1.2);
+    if (o.team === 'attack' && G.rescue?.quiet) {
+      // nobody knows we are here: off with them one by one, no boots
+      if (!(G.time - (w.pullT ?? -9) < 0.5)) w.pull = 0;
+      w.pullT = G.time;
+      this.wantC = 1;
+      if (!w.pull) G.acts?.play(o, 'rip', 2.3);
+      if ((w.pull += dt) < 2.2) return;
+      w.pull = 0;
+      G.world.removeBarricade?.(w.id);
+      G.emit('noise', { pos: o.pos, loud: 0.12, team: o.team });
+      nav.touchOpening(w);
+      return;
+    }
     if ((this.breakT -= dt) > 0) return;
     this.breakT = 0.72;
     o.rig.play('melee', 0.5);
@@ -3213,7 +3271,8 @@ const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(
 const QUEUE = new Set(['hunt', 'clear', 'assist', 'flank', 'retake', 'post', 'stage', 'plant', 'hold', 'roam', 'escort', 'chase', 'cut', 'free']); // goals that wait their turn at a doorway
 const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
-let gt = 0;
+let gt = 0,
+  heatT = 0;
 export function aiTick(dt) {
   if (!nav.version || !G.match) return;
   surveyStep(G.match.phase === 'prep' ? 0.5 : 0.25);
@@ -3238,8 +3297,17 @@ export function aiTick(dt) {
         if (!(standing(S.escort) && G.time - (S.moveT || G.time) < 14 && G.match.time > 40)) squadUpdate(S, P);
         else S.t = G.time;
   }
-  if (G.match.phase === 'prep') plan('attack');
-  updateDrones(dt, (t, en, p, by) => report(t, en, p, by, 0.7));
+  if (G.match.phase === 'prep') {
+    plan('attack');
+    if ((heatT -= dt) < 0) {
+      heatT = 0.8;
+      const A = team('attack'),
+        L = live().filter(o => o.team === 'defend' && standing(o)),
+        o = L.length && live().some(q => q.job === 'scan') && pick(L);
+      // roughly there, and nobody shouts about it: it only decides which way in they take
+      if (o) (A.heat ||= new Map()).set(o, { op: o, t: G.time, pos: o.pos.clone().add(a.set(R(-1.4, 1.4), 0, R(-1.4, 1.4))) });
+    }
+  }
   for (const o of live()) if (o.brain && o.alive) o.brain.frame(dt);
 }
 // for src/squad: drop the current team plan so it is made again around the men who have orders

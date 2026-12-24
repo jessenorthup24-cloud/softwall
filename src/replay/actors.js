@@ -191,7 +191,7 @@ export function copy(src) {
     inv = new THREE.Matrix4().copy(src.matrixWorld).invert(),
     add = o => {
       if (!o.isMesh || o.isInstancedMesh) return;
-      const m = new THREE.Mesh(o.geometry, o.material);
+      const m = new THREE.Mesh(o.geometry, o.userData.far || o.material);
       m.matrix.multiplyMatrices(inv, o.matrixWorld);
       m.matrixAutoUpdate = false;
       m.frustumCulled = false;

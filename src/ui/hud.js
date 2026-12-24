@@ -301,7 +301,7 @@ function hook() {
       if (e.wallbang) tags.push(['Wallbang', 'wall']);
       if (e.finish) tags.push(e.bled ? ['Bled out', 'dead'] : ['Finished', 'skull']);
       if (gad && !e.bled) tags.push([G.gadgets.defs?.[gad]?.name || gad, gadgetIcon(gad)]);
-      if (e.stats?.melee && !e.bled) tags.push(['Melee', 'hammer']);
+      if (e.stats?.melee && !e.bled) tags.push(['Melee', 'melee']);
       pop(
         killPoints(e),
         nm(e.op),
@@ -373,7 +373,7 @@ function hook() {
     }
   });
   G.on('worldChanged', e => {
-    if (e.big) track.walls++;
+    if (e.big && !e.seal) track.walls++;
   });
   G.on('spotted', e => {
     if (e.op && !found.has(e.op)) {
@@ -1045,7 +1045,7 @@ function objective(m, planted) {
     E.obj,
     Z
       ? m.phase === 'prep'
-        ? 'Hostage: ' + site
+        ? (G.tablet?.up ? 'Look through the walls: ' : 'Hostage: ') + site
         : Z.stage === 'in'
           ? Z.seen
             ? 'Free the hostage'
@@ -1061,7 +1061,9 @@ function objective(m, planted) {
         : 'Disarm the charge'
       : m.phase === 'prep'
         ? at
-          ? 'Get ready to breach'
+          ? G.tablet?.up
+            ? 'Look for them through the walls'
+            : 'Get ready to breach'
           : 'Fortify ' + site + (m.reinforcements ? ', ' + m.reinforcements + ' steel left' : '')
         : (at ? 'Attack ' : 'Defend ') + site,
   );

@@ -102,7 +102,7 @@ export function learn(B, en, p, o = {}) {
     t = o.t ?? G.time;
   let k = B.mem.get(en);
   if (!k) B.mem.set(en, (k = { op: en, pos: new V(), vel: new V(), t: -99, seenT: -99, conf: 0, err: 9, src: '', by: null, said: -99 }));
-  if (t < k.t) return k;
+  if (t < k.t || !Number.isFinite(p.x + p.y + p.z)) return k;
   const err = seen ? 0.2 : (o.err ?? 1);
   // worse news does not push out better news
   if (!seen && G.time - k.t < 2.5 && radius(k) < err && k.pos.distanceTo(p) < err * 2 + 1) {

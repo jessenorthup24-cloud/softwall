@@ -116,6 +116,7 @@ export function look(eye, dir, max = 26) {
       dist = Math.hypot(d3.x, d3.z) * q.t,
       next = L[i + 1],
       past = D - q.t;
+    if (q.o && G.world.isBarricaded(q.o.id)) return passCtx(q, pos); // boards: what shows through a gap between them is not what he means
     if (dist < 0.9 && (next || past > 1.2)) continue;
     if (dist < 2.2 && next && next.t - q.t < 9) continue; // through the near one at the next one
     if (dist < 3.6 && !next && onFloor && past > 2.4) continue; // through it at a spot on the floor

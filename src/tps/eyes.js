@@ -75,8 +75,9 @@ const LOOK = {
   revive: [1.14, 0.04],
   floor: [1.1, 0.04],
   hammer: [1.55, 0.02],
-  sledge: [1.4, -0.02],
+  rip: [1.5, 0.0],
   drone: [1.44, 0.0],
+  scan: [1.325, 0.0],
 };
 const EYE = [1.63, 0.0]; // up, forward of his eyes over his shoulders
 const relief = (s, cls) =>
