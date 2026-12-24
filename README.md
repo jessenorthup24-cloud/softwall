@@ -25,6 +25,7 @@ A shaft of sunlight belongs to the hole it comes through: `fitShaft` in `src/des
 ## Host it
 Every push to `main` goes online by itself at https://jessenorthup24-cloud.github.io/softwall/ (`.github/workflows/pages.yml`, which also writes
 `sw.js` again). It needs Settings > Pages > Source set to GitHub Actions, once.
+When a deploy fails with "try again later", running it again fails too: it goes online with the next push.
 
 Anywhere else: upload the whole folder to any https host. It works in a subfolder, so GitHub Pages at user.github.io/softwall/ is fine. Upload `sw.js`
 together with everything else. The host must not rewrite the files (no minifying, no line ending changes; `.gitattributes` takes care of git).
