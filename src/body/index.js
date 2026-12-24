@@ -458,6 +458,7 @@ function stand(op, c, dt, now) {
     c.sx = c.sz = 0;
     c.eh = [0, 0]; // his eyes from his hips: right, forward
     c.sw = 0;
+    c.sf = 1;
   }
   const on = c.state === 'up' && !op.downed && !op.vault && !WORK[op.job] && !(op.isPlayer && G.player.vaulting) && op.grounded !== false;
   c.sw = now ? 1 : damp(c.sw, on ? 1 : 0, on ? 7 : 12, dt);
@@ -487,6 +488,12 @@ function stand(op, c, dt, now) {
     x *= 0.45 / l;
     z *= 0.45 / l;
   }
+  // on a stair the step behind him is higher or lower: there his hips stay nearly over his feet, or his legs run into it and he stumbles
+  const dh = Math.abs(G.world.floorAt(op.pos.x + x, op.pos.z + z, op.pos.y + 0.6) - op.pos.y),
+    sf = 1 - 0.8 * clamp((dh - 0.06) / 0.1, 0, 1);
+  c.sf = now ? sf : damp(c.sf, sf, sf < c.sf ? 14 : 5, dt);
+  x *= c.sf;
+  z *= c.sf;
   // never through a wall behind him
   sp.copy(op.pos);
   sv.set(x, -0.01, z);
