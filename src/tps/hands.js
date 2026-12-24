@@ -127,6 +127,8 @@ export const hands = {
         if (P.view === 'drone' && P.alive && !h.over) acts.play(op, 'drone', 1, { job: 'drone', loop: true });
       }
       if (h.over?.job === 'drone' && P.view !== 'drone') h.over.end = true;
+      if (G.tablet?.up) h.over || acts.play(op, 'scan', 1, { job: 'scan', loop: true });
+      else if (h.over?.job === 'scan') h.over.end = true;
       // nothing to shoot at: the gun hangs low and he looks where the player looks
       if (!I.ready) {
         const l = (I.look ||= [0, 0, 0]),
@@ -165,5 +167,5 @@ export const hands = {
     } else if (O?.job) O.end = true;
   },
 };
-const JOB = { plant: 'plant', defuse: 'plant', hammer: 'hammer', revive: 'revive' };
+const JOB = { plant: 'plant', defuse: 'plant', hammer: 'hammer', revive: 'revive', scan: 'scan' };
 void lerp;

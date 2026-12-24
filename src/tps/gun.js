@@ -228,7 +228,7 @@ export const gun = {
       id = G.gadgets.slots?.[G.gadgets.active]?.id;
     if (!kind) return acts.stop(P.op, true);
     hold()?.stopReload();
-    acts.play(P.op, kind === 'hammer' && sec <= 1 ? 'sledge' : kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, {
+    acts.play(P.op, kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, {
       id,
       loop: !!P.busy || sec > 1.2,
     });
