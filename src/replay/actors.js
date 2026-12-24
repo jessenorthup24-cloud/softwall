@@ -74,6 +74,7 @@ class Actor {
     const mk = (m, o) => {
       const b = new THREE.SkinnedMesh(this.body.geometry, m);
       b.bind(this.skel, ID);
+      b.boundingSphere = this.body.boundingSphere; // three.js would work it out from every point there is, other people's clothes included
       b.frustumCulled = false;
       b.matrixAutoUpdate = false;
       b.renderOrder = o;
