@@ -800,7 +800,7 @@ export class Hold {
     op[0] += Cp[0];
     op[1] += Cp[1];
     op[2] += Cp[2];
-    const bz = this.gun.coach || this.gun.id === 'coach' ? -0.33 : m.butt[2] < -0.05 ? m.butt[2] : m.butt[2];
+    const bz = this.pull_(m); // where the shoulder is on it
     set3(t0, 0, m.butt[1] + (this.gun.coach || this.gun.id === 'coach' ? 0.03 : 0), bz);
     qv(t0, oq, t0);
     op[0] -= t0[0];
@@ -821,6 +821,10 @@ export class Hold {
       op[1] += t0[1];
       op[2] += t0[2];
     }
+  }
+  /** end of the stock along the gun. One with next to none is held out by that much, or his elbow would have to fold flat */
+  pull_(m) {
+    return this.gun.coach || this.gun.id === 'coach' ? -0.33 : Math.min(m.butt[2], (m.trig?.[0]?.[2] ?? 0.1) - 0.3);
   }
   eye(tg, o) {
     const h = S.J.head,
@@ -1097,6 +1101,7 @@ export class Hold {
           z = rp[2],
           w = rq[0] + rq[1] * 2 + rq[2] * 3;
         G.room.gun(this, rp, rq, dt);
+        this.slew(o, rp, rq, dt);
         if (this.rw > 0.5 && (rp[0] !== x || rp[1] !== y || rp[2] !== z || rq[0] + rq[1] * 2 + rq[2] * 3 !== w)) {
           qv(t0, rq, T.grip.p);
           for (let i = 0; i < 3; i++) t0[i] += rp[i];
@@ -1175,6 +1180,24 @@ export class Hold {
     qm(q0, rq, R.q);
     this.bendOf(o, 'R');
     armIK(o, 'R', t0, q0, pole, 1);
+  }
+  /** whatever comes in his way, the gun is a thing of some weight: it swings and does not jump */
+  slew(o, rp, rq, dt) {
+    const l = (this.last ||= { q: q4(), p: v3(), t: -9 }),
+      j = S.J.chest * 3,
+      T = G.time;
+    if (dt > 0 && T - l.t < 0.1 && !DOWN[this.c.state]) {
+      const a = 2 * Math.acos(clamp(Math.abs(l.q[0] * rq[0] + l.q[1] * rq[1] + l.q[2] * rq[2] + l.q[3] * rq[3]), 0, 1)),
+        d = Math.hypot(rp[0] - o.wp[j] - l.p[0], rp[1] - o.wp[j + 1] - l.p[1], rp[2] - o.wp[j + 2] - l.p[2]),
+        k = Math.min(1, (17 * dt) / Math.max(a, 1e-4), (4.5 * dt) / Math.max(d, 1e-4));
+      if (k < 1) {
+        nl(rq, l.q, rq, k);
+        for (let i = 0; i < 3; i++) rp[i] = o.wp[j + i] + l.p[i] + (rp[i] - o.wp[j + i] - l.p[i]) * k;
+      }
+    }
+    cp(l.q, rq);
+    for (let i = 0; i < 3; i++) l.p[i] = rp[i] - o.wp[j + i];
+    l.t = T;
   }
   /** keep the elbow where the simulation has it */
   bendOf(o, s) {

@@ -414,14 +414,16 @@ export const eyes = {
     // ---- a wall in front: the same as his body does with the real one, drawn in and then lowered or raised
     wallE = damp(wallE, two || melee >= 0 ? 0 : room.held(h), 24, dt);
     if (wallE > 0.003) {
-      const dir = h.td || 1,
+      const dd = h.dd ?? 1, // 1 down, -1 up
         w = smooth(wallE / 0.55),
-        f = Math.min(1, Math.abs(tip(wallE, dir, P.viewPitch)) / TIP) * (1 - se * 0.8);
-      a.z += (pr ? 0.05 : 0.035) * w + (dir > 0 ? 0.02 : 0) * f;
-      a.y -= 0.01 * w + (dir > 0 ? (pr ? 0.01 : 0.028) : pr ? 0.03 : 0.085) * f;
-      a.x += (dir > 0 ? -0.022 : 0.018) * f;
-      qa.premultiply(qb.setFromEuler(eu.set((dir > 0 ? (pr ? -0.75 : -0.56) : pr ? 0.95 : 0.8) * f, (dir > 0 ? (pr ? 0.3 : 0.52) : 0.16) * f, 0, 'YXZ')));
-      qa.multiply(qb.setFromEuler(eu.set(0, 0, (dir > 0 ? -0.16 : 0.2) * f, 'YXZ')));
+        g = (d, k) => ((Math.min(1, Math.abs(tip(wallE, d, P.viewPitch)) / TIP) * (1 + d * dd)) / 2) * k * (1 - se * 0.8),
+        f = g(1, 1),
+        r = g(-1, 1);
+      a.z += (pr ? 0.05 : 0.035) * w + 0.02 * f;
+      a.y -= 0.01 * w + (pr ? 0.01 : 0.028) * f + (pr ? 0.03 : 0.085) * r;
+      a.x += -0.022 * f + 0.018 * r;
+      qa.premultiply(qb.setFromEuler(eu.set((pr ? -0.75 : -0.56) * f + (pr ? 0.95 : 0.8) * r, (pr ? 0.3 : 0.52) * f + 0.16 * r, 0, 'YXZ')));
+      qa.multiply(qb.setFromEuler(eu.set(0, 0, -0.16 * f + 0.2 * r, 'YXZ')));
     }
     // ---- the shot turns it about the shoulder side of the grip
     const zk = lerp(1, z >= 2.2 ? 0.55 : 0.8, ae),

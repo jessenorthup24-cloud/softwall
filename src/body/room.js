@@ -11,6 +11,7 @@ import { G, clamp, damp, smooth } from '../core/ctx.js';
 import { Near } from '../destruct/near.js';
 import { S, ik2 } from '../dw/core/pose.js';
 import { v3, q4, qv, qm, set3, cp, ax, nq, nl } from '../dw/weapons/vq.js';
+import { HAND } from '../dw/weapons/hand.js';
 import { ARM, armIK, reachable } from '../dw/weapons/arms.js';
 const EPS = 0.004,
   AWAY = 0.03, // how much further than needed he holds it off while he moves about
@@ -52,11 +53,19 @@ function balls(g) {
   if (b && T) for (const k of [0.15, 0.6]) L.push([0, b[0][1] * (1 - k) + b[1][1] * k + 0.012, (b[0][2] + b[1][2]) / 2, 0.016]);
   if (m.sight) L.push([0, m.sight[1] + 0.012, m.sight[2], 0.018]);
   L.push([0, m.bbox[1][1] - 0.014, m.sight?.[2] ?? 0, 0.012]);
-  // the hands on it
-  if (T) {
-    L.push([T.grip.p[0] * 0.5, T.grip.p[1] * 0.5 - 0.01, T.grip.p[2] * 0.5, 0.045]);
-    L.push([T.sup.p[0] * 0.45, T.sup.p[1] * 0.45, T.sup.p[2] + 0.05, 0.04]);
-  }
+  // the hands on it: about the knuckles
+  if (T)
+    for (const [w, s] of [
+      [T.grip, 'R'],
+      [T.sup, 'L'],
+    ]) {
+      const F = qv(t0, w.q, HAND[s].F),
+        x = w.p[0] + F[0] * 0.085,
+        y = w.p[1] + F[1] * 0.085,
+        z = w.p[2] + F[2] * 0.085,
+        N = qv(t1, w.q, HAND[s].N);
+      L.push([x + N[0] * 0.012, y + N[1] * 0.012, z + N[2] * 0.012, 0.05]);
+    }
   const front = T ? Math.max(T.grip.p[2] + PALM, T.sup.p[2] + PALM) : 0.1;
   m.front = front;
   return (m.balls = L.map(x => Float32Array.from([...x, x[2] < front ? 1 : 0])));
@@ -174,15 +183,15 @@ function close(h, o) {
   h.carry(C[1], Ku.p, Ku.q, q, cc);
   if (!h.long) h.carry(CLOSE.in, Ki.p, Ki.q, q, cc);
   const m = h.gun.m;
-  set3(butt, 0, m.butt?.[1] ?? 0, h.long ? Math.min(-0.12, m.butt?.[2] ?? -0.2) : 0);
+  set3(butt, 0, m.butt?.[1] ?? 0, h.long ? h.pull_(m) : 0);
 }
-/** the gun held closer by k (0..1), dir 1 muzzle down, -1 up. First the arms bend a little, then it turns about the shoulder it rests in, at last he
+/** the gun held closer by k (0..1), dir 1 muzzle down, -1 up, between them on its way from one to the other. First the arms bend a little, then it turns about the shoulder it rests in, at last he
  *  has it across his chest */
 export function drawIn(p, q, k, dir, long) {
   if (k <= 0) return;
   const e = barrel(q);
   if (long) {
-    const b = (butt[2] < -0.26 ? 0.05 : 0.015) * smooth(clamp(k / 0.25, 0, 1)); // short stocks have the elbow bent as it is
+    const b = (butt[2] < -0.24 ? 0.05 : 0.015) * smooth(clamp(k / 0.25, 0, 1)); // short stocks have the elbow bent as it is
     for (let i = 0; i < 3; i++) p[i] -= t2[i] * b;
   } else {
     const b = smooth(clamp(k / 0.5, 0, 1));
@@ -200,15 +209,16 @@ export function drawIn(p, q, k, dir, long) {
   }
   const c = smooth(clamp((k - 0.4) / 0.5, 0, 1));
   if (c > 0) {
-    const K = dir > 0 ? Kd : Ku;
-    for (let i = 0; i < 3; i++) p[i] += (K.p[i] - p[i]) * c;
-    nl(q, q, K.q, c);
+    const u = (1 - dir) / 2;
+    nl(q0, Kd.q, Ku.q, u);
+    for (let i = 0; i < 3; i++) p[i] += (Kd.p[i] + (Ku.p[i] - Kd.p[i]) * u - p[i]) * c;
+    nl(q, q, q0, c);
   }
 }
 /** as far as it is tipped with the butt in the shoulder (radians from level). Further than this wrists do not go: then it comes across the chest */
 export const TIP = 0.9;
 /** how far it is tipped at k, starting from a barrel at pitch e. Also what the player's own view does (src/tps/eyes.js) */
-export const tip = (k, dir, e) => dir * Math.max(0, TIP + dir * e) * smooth(clamp((k - 0.22) / 0.6, 0, 1));
+export const tip = (k, dir, e) => ((1 + dir) * Math.max(0, TIP + e) - (1 - dir) * Math.max(0, TIP - e)) * 0.5 * smooth(clamp((k - 0.22) / 0.6, 0, 1));
 /** smallest k that gives it room, 1.x if there is none */
 function least(N, B, p, q, dir, long, extra, skip) {
   let lo = 0,
@@ -343,7 +353,7 @@ export const room = {
       const vx = c.root.vx || 0,
         vz = c.root.vz || 0,
         turn = Math.abs(h.yr) > 0.5 ? h.yr * 0.1 : 0;
-      if (want < 0.95 && (vx * vx + vz * vz > 0.25 || turn)) {
+      if (want < 0.95 && ((vx * vx + vz * vz > 0.25 && !h.stop) || turn)) {
         const w = c.target.wp;
         ax(q0, 0, 1, 0, turn);
         set3(t1, p2[0] - w[0], 0, p2[2] - w[2]);
@@ -362,7 +372,8 @@ export const room = {
       h.stay = 0.09;
     } else if (h.stay <= 0 && !(want > h.tk - 0.08 && want > 0.05)) h.tk = damp(h.tk, want, want > 0 ? 6 : 7.5, dt);
     if (h.tk < 0.004) h.tk = 0;
-    drawIn(p, q, h.tk, h.td, h.long);
+    h.dd = damp(h.dd ?? 1, h.td || 1, h.tk > 0.05 ? 11 : 30, dt);
+    drawIn(p, q, h.tk, h.dd, h.long);
     if (!(Math.abs(p[0] + p[1] + p[2] + q[0] + q[3]) < 1e5)) {
       cp(p, keepP);
       cp(q, keepQ);
@@ -381,6 +392,15 @@ export const room = {
       return;
     }
     if ((h.beat + op.id) % 3 || (I.aiming && h.ads < 0.85)) return; // the gun comes up first
+    // only where he could not walk on anyway: at a window, boards, a sofa, the end of a wall. In a doorway or on the stairs the gun gives way, not he
+    const X = op.pos.x + rz * 0.55,
+      Z = op.pos.z - rx * 0.55,
+      up = G.world.floorAt(X, Z, op.pos.y + 0.5, 0.05) - op.pos.y,
+      go = Math.hypot(op.vel.x, op.vel.z) > 0.6;
+    if ((up > 0.08 && up < 0.45) || !G.world.blocked(X, op.pos.y + 0.32, Z, 0.22, 0.9)) {
+      h.give = h.stop = null;
+      return;
+    }
     const at = (a, b) => {
         cp(p1, p);
         cp(q1, q);
@@ -399,7 +419,7 @@ export const room = {
       };
     if (ok) {
       h.give = null;
-      h.stop = at(0, 0.05) ? null : (h.stop ||= [0, 0]);
+      h.stop = at(0, 0.04 + 0.11 * Math.max(0, (c.root.vx || 0) * rz - (c.root.vz || 0) * rx)) ? null : (h.stop ||= [0, 0]);
       if (h.stop) {
         h.stop[0] = rz;
         h.stop[1] = -rx;
@@ -408,7 +428,7 @@ export const room = {
     }
     let g = null;
     for (const w of STEPS)
-      if (at(w[0], w[1]) && sees(w[0], w[1])) {
+      if ((!go || !w[0]) && at(w[0], w[1]) && sees(w[0], w[1])) {
         g = w;
         break;
       }
@@ -455,13 +475,11 @@ export const room = {
         bias = 0.22, // down is the habit, up only over something low
         a = want + (dir > 0 ? 0 : bias),
         b = other + (dir > 0 ? bias : 0);
-      if (hard ? other < want - 0.05 : b < a) {
+      if (hard ? other < want - 0.15 : b < a) {
         dir = -dir;
         want = other;
       }
     }
-    // a change of mind goes through the middle
-    if (dir !== h.td && h.tk > 0.12) return 0;
     h.td = dir;
     return Math.min(1, want);
   },
@@ -485,10 +503,11 @@ export const room = {
     N.from(p[0], p[1], p[2]);
     cp(t3, p);
     cp(qs, q);
+    const dd = h.dd ?? 1;
     const at = k => {
       cp(p, t3);
       cp(q, qs);
-      drawIn(p, q, k, h.td || 1, h.long);
+      drawIn(p, q, k, dd, h.long);
       return nudge(N, B, p, q, 0.002, 0, 6, 0.07, 0.2);
     };
     if (at(h.kx)) return;
@@ -498,11 +517,11 @@ export const room = {
     }
     cp(p, t3);
     cp(q, qs);
-    h.kx = Math.min(1, least(N, B, p, q, h.td || 1, h.long, 0.002, 0));
+    h.kx = Math.min(1, was + 0.3, least(N, B, p, q, dd, h.long, 0.002, 0));
     if (at(h.kx)) return;
     cp(p, t3);
     cp(q, qs);
-    drawIn(p, q, h.kx, h.td || 1, h.long);
+    drawIn(p, q, h.kx, dd, h.long);
     // whatever it takes. Furniture may have to give way to the wall
     if (!nudge(N, B, p, q, 0.004, 0, 26, 1, 3)) nudge(N, B, p, q, 0.004, 1, 14, 1, 3);
   },

@@ -224,7 +224,7 @@ export const player = {
     }
     // ---- stance
     const canStand = !blockedAbove(P);
-    const wantC = T.crouch || dn || LOW_WORK[P.busy] || (P.crouch > 0.5 && !canStand) ? 1 : 0;
+    const wantC = T.crouch || dn || vaulting || LOW_WORK[P.busy] || (P.crouch > 0.5 && !canStand) ? 1 : 0;
     P.crouch = damp(P.crouch, wantC, 13, dt);
     if (P.crouch < 0.004) P.crouch = 0;
     height = dn ? LOW : lerp(STAND, CROUCH, P.crouch);
