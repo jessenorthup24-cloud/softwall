@@ -1,11 +1,10 @@
 // What the dot in the middle of the screen is on, and whether the muzzle can see it too.
 import * as THREE from 'three';
 import { G, clamp, damp } from '../core/ctx.js';
+import { room } from '../body/room.js';
 const V = THREE.Vector3,
-  o = new V(),
   a = new V(),
-  b = new V(),
-  c = new V();
+  b = new V();
 let inv = 0.1,
   first = true,
   blockT = 0;
@@ -47,24 +46,20 @@ export const aim = {
     this.point.copy(G.camera.position).addScaledVector(this.dir, 1 / inv + skip);
     // ---- the muzzle's own line
     const H = P.op?.human?.hold,
-      up = !G.eyes?.on && H?.gun && H.up > 0.5 && !P.busy && G.gun.ready; // in first person bullets leave from the eyes
+      up = H?.gun && H.up > 0.5 && !P.busy && G.gun.ready;
     let blk = false;
     if (up) {
       muzzleOf(P.op, this.muzzle);
-      const w0 = through(P, this.muzzle, a);
-      if (w0) {
-        blk = true;
-        this.block.copy(w0);
-      } else {
+      if (H.shut) {
+        blk = true; // a wall keeps the barrel off his line altogether
+        this.block.copy(this.exact);
+      } else if (!room.line(H, P.eye, this.exact, this.muzzle, dt)) {
         b.copy(this.exact).sub(this.muzzle);
-        const l = b.length();
-        if (l > 0.4) {
-          b.divideScalar(l);
-          const w = G.world.raycast(this.muzzle, b, l - 0.22, { bullet: true });
-          if (w) {
-            blk = true;
-            this.block.copy(w.point);
-          }
+        const l = b.length(),
+          w = l > 0.4 && G.world.raycast(this.muzzle, b.divideScalar(l), l - 0.22, { bullet: true });
+        if (w) {
+          blk = true;
+          this.block.copy(w.point);
         }
       }
     }
@@ -81,17 +76,14 @@ export const aim = {
 export function muzzleOf(op, out) {
   const H = op.human?.hold;
   if (!H?.gun || !H.op[1]) return out.copy(op.gunW || op.eye);
+  // as it was last drawn: what a wall keeps back is back for the bullet too
+  if (H.rp && H.drawn === H.gun) {
+    const m = H.gun.m.muzzle;
+    q.set(H.rq[0], H.rq[1], H.rq[2], H.rq[3]);
+    return out.set(m[0], m[1], m[2]).applyQuaternion(q).add(a.set(H.rp[0], H.rp[1], H.rp[2]));
+  }
   const m = H.muzzle(tmp);
   return out.set(m[0], m[1], m[2]);
 }
-const tmp = [0, 0, 0];
-/** a gun poked through a wall: the first thing between the shoulder and the muzzle, or null */
-export function through(who, muzzle, out) {
-  o.copy(who.eye);
-  o.y -= who.op?.downed || who.downed ? 0.05 : 0.18;
-  c.copy(muzzle).sub(o);
-  const l = c.length();
-  if (l < 0.05) return null;
-  const w = G.world.raycast(o, c.divideScalar(l), l + 0.02, { bullet: true });
-  return w ? out.copy(w.point) : null;
-}
+const tmp = [0, 0, 0],
+  q = new THREE.Quaternion();

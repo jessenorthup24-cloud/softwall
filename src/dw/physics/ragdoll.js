@@ -1103,8 +1103,17 @@ class Body {
   reach(on) {
     if (this.armsFree === on) return;
     this.armsFree = on;
+    this.past = false;
     const W = G.world;
     for (let i = 0; i < NB; i++) W.bi.SetObjectLayer(this.h.R[i].body.GetID(), !on ? LAYER.HUMAN : ARMS.includes(i) ? LAYER.REACH : LAYER.LIVE);
+  }
+  /** he has walked on and his body hangs behind a door frame: until it has caught up only his feet touch anything */
+  slip(on) {
+    on = on && !!this.armsFree;
+    if (!!this.past === on) return;
+    this.past = on;
+    const W = G.world;
+    if (this.armsFree) for (let i = 0; i < NB; i++) if (!ARMS.includes(i) && !/foot|toe/.test(BNAME[i])) W.bi.SetObjectLayer(this.h.R[i].body.GetID(), on ? LAYER.REACH : LAYER.LIVE);
   }
   /** is his upper body touching the house (anything fixed) or another man on his feet this step? */
   brushing() {

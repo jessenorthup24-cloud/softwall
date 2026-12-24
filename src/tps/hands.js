@@ -5,6 +5,7 @@ import { defOf, store, byId, setSockets } from './guns.js';
 import { acts } from './acts.js';
 import { playerFire } from './gun.js';
 import { muzzleOf } from './aim.js';
+import { room } from '../body/room.js';
 import { G as D } from '../dw/core/ctx.js';
 const V = THREE.Vector3,
   a = new V(),
@@ -33,6 +34,10 @@ export const armory = {
 function fire(h) {
   if (h.c.op?.isPlayer) playerFire(h); // a bot's bullets are already on their way, see ops.shoot
 }
+const reach = op => {
+  const T = op.brain?.target?.op || op.brain?.target;
+  return clamp(T?.pos ? Math.hypot(T.pos.x - op.eye.x, T.pos.y + 1.2 - op.eye.y, T.pos.z - op.eye.z) : 9, 1.2, 40);
+};
 export const hands = {
   /** gun into the hands of a bot (the player's own come from G.gun). Resolves once it is there */
   async give(op, spec, now = false) {
@@ -57,21 +62,25 @@ export const hands = {
     h.cyc = -1;
     h.shoot();
   },
-  /** where a bot's bullet starts. From the muzzle, unless that is stuck in his own cover while his eyes are over it */
+  /** a bot is about to fire along dir. Is the barrel free, and does his own cover leave the muzzle a way out? What his eyes see over the sofa the
+   *  gun may not: then he holds it higher or closer first (room.line), and does not fire until that is done */
+  clear(op, dir, dt = 1 / 30) {
+    const h = op.human?.hold;
+    if (!h?.gun) return true;
+    if (h.shut) return false;
+    muzzleOf(op, m);
+    a.copy(op.eye).addScaledVector(dir, reach(op));
+    return room.line(h, op.eye, a, m, dt);
+  },
+  /** where a bot's bullet starts: at the muzzle. The sights meet the line of the bullet at the man he is shooting at */
   origin(op, dir, out) {
     muzzleOf(op, m);
     a.copy(op.eye);
-    // the sights meet the line of the bullet at the man he is shooting at (his chest, not his boots), so up close the round
-    // goes where the eyes look instead of crossing that line somewhere behind him
-    const T = op.brain?.target?.op || op.brain?.target,
-      L = clamp(T?.pos ? Math.hypot(T.pos.x - a.x, T.pos.y + 1.2 - a.y, T.pos.z - a.z) : 9, 1.2, 40);
+    const L = reach(op);
     b.copy(a).addScaledVector(dir, L).sub(m);
     const l = b.length();
-    if (m.distanceToSquared(a) > 1.6 || l < 0.8) return out.copy(a);
-    b.divideScalar(l);
-    const w = G.world.raycast(m, b, Math.min(l, 1.3), { bullet: true });
-    if (w || G.world.raycast(a, m.clone().sub(a).normalize(), m.distanceTo(a), { bullet: true })) return out.copy(a);
-    dir.copy(b);
+    if (m.distanceToSquared(a) > 2.2 || l < 0.5 || b.dot(dir) < 0) return out.copy(a); // somebody closer than the end of the barrel
+    dir.copy(b.divideScalar(l));
     return out.copy(m);
   },
   /** point somebody's gun at a place. ads: sights up; fire: finger on the trigger */
@@ -85,39 +94,11 @@ export const hands = {
     I.aiming = ads;
     I.fire = f;
   },
-  /** is there room for the barrel where he points it? */
-  tuck(op, h) {
-    let want = 0;
-    const g = h.gun;
-    if (g && h.long && op.alive && !op.downed) {
-      const p = op.isPlayer ? op.pitch || 0 : (op.aimP ?? 0),
-        y = op.isPlayer || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
-        L = 0.24 + g.m.muzzle[2] - g.m.butt[2] - 0.12;
-      a.copy(op.eye);
-      a.y -= 0.19;
-      b.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
-      a.x += Math.cos(y) * 0.1;
-      a.z -= Math.sin(y) * 0.1;
-      const w = G.world.raycast(a, b, L, {});
-      if (w) want = clamp((L - w.dist) / 0.42, 0, 1);
-      // and where it points at this moment: turning beside a wall, or carried across the chest
-      muzzleOf(op, m).sub(a);
-      const l = m.length();
-      if (l > 0.25 && l < 1.6) {
-        const q = G.world.raycast(a, m.divideScalar(l), l + 0.12, {});
-        if (q) want = Math.max(want, clamp((l + 0.12 - q.dist) / 0.3 + h.tk * 0.6, 0, 1));
-      }
-    }
-    // over something low the muzzle goes up, at a wall it goes down
-    if (want > 0.3 && h.tk < 0.35) h.td = G.world.raycast(op.eye, b, 1.1, {}) ? 1 : -1;
-    h.tk += (want - h.tk) * (want > h.tk ? 0.28 : 0.08);
-  },
   /** called by src/body for everybody, every frame, after it has filled in movement and stance */
   intent(op, c) {
     const h = c.hold,
       I = c.intent;
     h.ext = true;
-    this.tuck(op, h);
     if (op.isPlayer) {
       I.look = null;
       const P = G.player;

@@ -3245,6 +3245,18 @@ export class Brain {
       this.strafeT = 0;
       return;
     }
+    if (G.hands && !G.hands.clear(o, d)) {
+      // no room for the barrel, or his own cover is in its way: give the arms a moment, then find a better spot
+      if (G.time - (this.stuckT || -9) > 0.6) this.stuck0 = G.time;
+      this.stuckT = G.time;
+      this.pause = G.time + 0.03;
+      if (G.time - this.stuck0 > 0.35) this.strafeT = 0;
+      if (G.time - this.stuck0 > 1.1) {
+        this.rethink = 0;
+        this.stuck0 = G.time;
+      }
+      return;
+    }
     if (this.burst <= 0)
       this.burst = Math.max(1, Math.round((D < 5 ? R(6, 13) : D < 13 ? R(3, 6) : R(1.6, 3.6)) * this.sk.burst * (st.auto ? 1 : 0.5) * (n && busy(n) ? 1.6 : 1)));
     if (G.time < this.first) {

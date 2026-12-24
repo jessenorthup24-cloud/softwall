@@ -9,6 +9,7 @@ import { ARM, armIK, fkr } from '../dw/weapons/arms.js';
 import { setFingers } from '../dw/weapons/hand.js';
 import { makeView } from '../dw/body/index.js';
 import { store, HeldGun } from './guns.js';
+import { room, tip } from '../body/room.js';
 import { Reticle } from './sight.js';
 const V3 = THREE.Vector3,
   Q4 = THREE.Quaternion,
@@ -112,6 +113,7 @@ let on = false,
   vE = 0,
   oneE = 0,
   workE = 0,
+  wallE = 0,
   eyeH = [...EYE],
   lastYaw = 0,
   lastPitch = 0,
@@ -409,6 +411,18 @@ export const eyes = {
     a.y -= arc * 0.008;
     qa.slerp(qb, ae);
     qa.multiply(qb.setFromEuler(eu.set(arc * 0.03, 0, -arc * 0.1 * (aim ? 1 : 0.6), 'YXZ')));
+    // ---- a wall in front: the same as his body does with the real one, drawn in and then lowered or raised
+    wallE = damp(wallE, two || melee >= 0 ? 0 : room.held(h), 24, dt);
+    if (wallE > 0.003) {
+      const dir = h.td || 1,
+        w = smooth(wallE / 0.55),
+        f = Math.min(1, Math.abs(tip(wallE, dir, P.viewPitch)) / 1.2) * (1 - se * 0.8);
+      a.z += (pr ? 0.05 : 0.035) * w + (dir > 0 ? 0.02 : 0) * f;
+      a.y -= 0.01 * w + (dir > 0 ? (pr ? 0.01 : 0.028) : pr ? 0.03 : 0.085) * f;
+      a.x += (dir > 0 ? -0.022 : 0.018) * f;
+      qa.premultiply(qb.setFromEuler(eu.set((dir > 0 ? (pr ? -0.75 : -0.56) : pr ? 0.95 : 0.8) * f, (dir > 0 ? (pr ? 0.3 : 0.52) : 0.16) * f, 0, 'YXZ')));
+      qa.multiply(qb.setFromEuler(eu.set(0, 0, (dir > 0 ? -0.16 : 0.2) * f, 'YXZ')));
+    }
     // ---- the shot turns it about the shoulder side of the grip
     const zk = lerp(1, z >= 2.2 ? 0.55 : 0.8, ae),
       pv = c.set(0, pr ? -0.02 : 0.03, ae > 0.5 ? 0 : pr ? 0.02 : 0.1);
