@@ -49,6 +49,7 @@ export class Character {
     this.body?.shape?.(dt);
     this.hold?.pre(dt);
     this.hands?.();
+    this.hold?.ease?.(dt);
     this.body?.pre(dt);
   }
   /** AFTER the world stepped */

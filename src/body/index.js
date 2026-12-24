@@ -8,7 +8,7 @@ import { G as D, on, emit } from '../dw/core/ctx.js';
 import { TIERS } from '../dw/core/quality.js';
 import { initSim } from '../dw/core/setup.js';
 import { Character } from '../dw/core/character.js';
-import { S } from '../dw/core/pose.js';
+import { S, Pose } from '../dw/core/pose.js';
 import { attachAnim } from '../dw/motion/index.js';
 import { attachBody } from '../dw/physics/ragdoll.js';
 import { attachHold } from '../dw/weapons/index.js';
@@ -353,6 +353,7 @@ export const humans = {
         } else {
           c.post(H);
           settle(c);
+          lead(c);
         }
       }
       D.arsenal.tick(H);
@@ -401,6 +402,12 @@ export const humans = {
         const k = c.body.light && c.skip ? clamp((D.tick - c.tk + al) / c.skip, 0, 1) : al;
         o.copy(c.prev);
         o.blend(c.pose, k);
+        if (!c.body.light && c.lead > 0.001 && c.taTick >= D.tick - 1) {
+          const a = c.ta;
+          a.copy(c.ta0);
+          a.blend(c.ta1, k);
+          o.blend(a, c.lead);
+        }
         o.fk();
         c.hold.render(k, dt, o);
         if (vis) c.view?.update(o, dt);
@@ -532,6 +539,26 @@ const loose = () => {
   }
   return false;
 };
+// A man on his feet is drawn mostly as the animation says, his simulated body only lending it weight: muscles cannot follow a weapon
+// swap, a crouch or a shoulder along a door frame as fast as the animation goes, and what lagged behind read as flailing. A bullet, a
+// shove, a stumble, a fall or death hands him over to the physics at once; on his feet again he is the animation's within a second.
+const LEAD = 0.82;
+function lead(c) {
+  const b = c.body;
+  if (!c.ta) {
+    c.ta = new Pose();
+    c.ta0 = new Pose();
+    c.ta1 = new Pose();
+    c.lead = 0;
+  }
+  const want = b.over ? b.goal : c.target; // what his muscles were asked for this tick, reflexes and a hand on a wound included
+  if (c.taTick !== D.tick - 1) c.ta1.copy(want); // first full tick after a while: no old animation pose to come from
+  c.ta0.copy(c.ta1);
+  c.ta1.copy(want);
+  c.taTick = D.tick;
+  const calm = c.state === 'up' && b.st === 'up' && !c.kn && !(b.trip > 0) && D.time - b.lastHit > 0.8;
+  c.lead = calm ? Math.min(LEAD, c.lead + H * 1.4) : Math.max(0, c.lead - H * 9);
+}
 // a dead man who has come to rest is furniture
 function settle(c) {
   if (c.state !== 'dead' || c.body.dying) return;

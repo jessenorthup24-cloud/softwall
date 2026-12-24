@@ -23,7 +23,16 @@
 // ────────────────────────────────────────────────────────────────────────────────────────────────────────
 import initJolt from '../../../vendor/jolt.js';
 import { G, emit } from '../core/ctx.js';
-export const LAYER = { STATIC: 0, HUMAN: 1, PROP: 2, GUN: 3 };
+// HELD: a gun in a living man's hands touches nothing (see attachToHand). A man on his feet (src/dw/physics/ragdoll.js, reach) is LIVE,
+// his arms REACH: the arms pass walls, door frames and other standing men by instead of hooking on them and wrenching him round; trunk
+// and legs still meet the house and each other. Fallen and dead men are HUMAN again and meet everything.
+export const LAYER = { STATIC: 0, HUMAN: 1, PROP: 2, GUN: 3, HELD: 4, REACH: 5, LIVE: 6 };
+const APART = [
+  [LAYER.STATIC, LAYER.REACH],
+  [LAYER.REACH, LAYER.REACH],
+  [LAYER.REACH, LAYER.LIVE],
+];
+const meet = (i, j) => !!j && i !== LAYER.HELD && j !== LAYER.HELD && !APART.some(([a, b]) => (a === i && b === j) || (a === j && b === i));
 export const GUN_SUB = 18; // sub group of a held gun inside its holder's collision group
 let W = null;
 /** shared scratch: V[i]/Q[i] are Jolt objects, vp/qp their heap float index */
@@ -38,7 +47,7 @@ class World {
     const J = (this.Jolt = await initJolt());
     this.layers = LAYER;
     const s = new J.JoltSettings(),
-      n = 4;
+      n = 7;
     s.mMaxWorkerThreads = 0;
     s.mMaxBodies = 4096;
     s.mMaxBodyPairs = 8192;
@@ -49,7 +58,7 @@ class World {
       l1 = new J.BroadPhaseLayer(1);
     for (let i = 0; i < n; i++) {
       bp.MapObjectToBroadPhaseLayer(i, i ? l1 : l0);
-      for (let j = i; j < n; j++) if (j) lp.EnableCollision(i, j);
+      for (let j = i; j < n; j++) if (meet(i, j)) lp.EnableCollision(i, j);
     }
     s.mObjectLayerPairFilter = lp;
     s.mBroadPhaseLayerInterface = bp;
@@ -296,6 +305,9 @@ class World {
       this._setGroup(gun, char);
     }
     gun.relAt = 0;
+    // while it is held it is part of the man: a barrel caught on a door frame, a table or a teammate would wrench the arm and the whole
+    // body with it through the stiff grip. The hold pulls it in at walls instead; it is a thing in the world again once let go (detach)
+    if (!gun.joints.length) this.bi.SetObjectLayer(gun.body.GetID(), LAYER.HELD);
     const a = { gun, char, side, soft: o.soft || false, p: [...gripPos], q: [...gripQuat], c: null };
     gun.joints.push(a);
     this._makeGrip(a);
@@ -382,7 +394,10 @@ class World {
     a.c = null;
     const L = a.gun.joints;
     L.splice(L.indexOf(a), 1);
-    if (a.gun.body) this.bi.ActivateBody(a.gun.body.GetID());
+    if (a.gun.body) {
+      if (!L.length) this.bi.SetObjectLayer(a.gun.body.GetID(), LAYER.GUN);
+      this.bi.ActivateBody(a.gun.body.GetID());
+    }
   }
   release(gun, vel = null) {
     for (const a of [...gun.joints]) this.detach(a);

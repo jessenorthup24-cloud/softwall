@@ -2,13 +2,15 @@
 // pre:  c.target (animation) → torso twist, head to the stock → gun goal (stance blend, sway, recoil, spring with the gun's weight) → both arms solved onto the gun's real grip → fingers.
 // The gun itself is a rigid body in the physics world fixed in the right hand; the left hand is on a soft joint. render: the visible gun hangs on the rendered right hand, the left hand is re-solved onto it, so nothing ever slides.
 import { G, emit, rnd } from '../core/ctx.js';
-import { S, clamp, wrap, qmul } from '../core/pose.js';
+import { S, clamp, wrap, qmul, qnlerp } from '../core/pose.js';
 import { v3, q4, qm, qmc, qcm, qv, qvi, set3, cp, ax, nl, lp3, nq, n3, rvec, integ, look, basis } from './vq.js';
 import { HAND, setFingers, RELAX } from './hand.js';
 import { ARM, armIK, clavicle, fkr } from './arms.js';
 import { targets, reloadPose, cycle, magInHand, kindOf, EV, mk, place, CUP, pulse } from './anim.js';
 import { fire, muzzleOf } from './ballistics.js';
 import { drop as dropGun } from './drops.js';
+const EASED = ['spine1', 'chest', 'neck', 'head', 'clavL', 'armL', 'forearmL', 'handL', 'clavR', 'armR', 'forearmR', 'handR'];
+let EASE = null;
 const DOWN = { falling: 1, down: 1, crawl: 1, getup: 1, dead: 1 },
   D2 = Math.PI / 180;
 const t0 = v3(),
@@ -185,6 +187,12 @@ export class Hold {
     else boxes.push({ pos: m.R.p.map((v, i) => (i ? v * 0.8 : 0)), half: [0.013, 0.045, 0.02] });
     this.com = [0, -0.015, this.long ? clamp(((z0 + z1) / 2) * 0.55 + 0.06, m.trig[0][2] + 0.03, 0.3) : 0.045];
     const T = this.T.grip;
+    // born where this gun's grip sits in the hand as it is now: the last gun's place would leave the new one off its grip,
+    // and the fixed joint would snap it there through the arm in one step
+    const hj = HAND.R.h;
+    qcm(this.oq, c.pose.wq.subarray(hj * 4, hj * 4 + 4), T.q);
+    qv(t0, this.oq, T.p);
+    for (let i = 0; i < 3; i++) this.op[i] = c.pose.wp[hj * 3 + i] - t0[i];
     this.body = W.addGunBody({ char: c, boxes, mass: g.mass, pos: this.op, quat: this.oq, com: this.com });
     qmc(q0, T.q, [0, 0, 0, 1]);
     qv(t0, q0, [-T.p[0], -T.p[1], -T.p[2]]);
@@ -228,6 +236,25 @@ export class Hold {
     this.over = null;
     this.free();
     this.gun = null;
+  }
+  /** a weapon swap is a fast move with a hard cut in it (one gun's grip and stance for the other's, at the moment the new one is in
+   *  hand). Over the swap and a little after it, the upper body glides after that instead of jumping: a short critically damped follow */
+  ease(dt) {
+    const tg = this.c.target,
+      E = (this.eq ||= Float32Array.from(tg.q));
+    this.easeT = this.sw ? 0.3 : Math.max(0, (this.easeT || 0) - dt);
+    if (!(this.easeT > 0) || !this.eOk) {
+      E.set(tg.q);
+      this.eOk = !!this.gun;
+      return;
+    }
+    const k = 1 - Math.exp(-dt * 15);
+    for (const j of (EASE ||= EASED.map(n => S.J[n]))) {
+      const i = j * 4;
+      qnlerp(E, i, E, i, tg.q, i, k);
+      for (let a = 0; a < 4; a++) tg.q[i + a] = E[i + a];
+    }
+    tg.fk();
   }
   // ── reload ──
   reload() {

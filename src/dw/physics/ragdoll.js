@@ -6,6 +6,7 @@
 import { G, emit, rnd, rr } from '../core/ctx.js';
 import { S, Pose, clamp, wrap, smooth, qrot, qaxis, qmul, qnlerp, damp } from '../core/pose.js';
 import { Human, NB, BI, BPAR, BMASS, MASS, BNAME, SOLE } from './human.js';
+import { LAYER } from './world.js';
 import { bend, setLocal, handQ, copyLimb, armTo, legTo, curl } from './reflex.js';
 const GR = 9.81,
   SIDES = ['L', 'R'],
@@ -169,6 +170,7 @@ class Body {
       h.place(c.target, c.root.vx, c.root.vz);
       this.track(c.target, dt, true);
     }
+    this.reach(this.st === 'up' && c.state !== 'dead');
     if (c.state === 'dead' && !this.dying) return;
     this.t += dt;
     this.level(dt);
@@ -521,8 +523,10 @@ class Body {
     // only a real shove (or being carried off by something) costs him his balance – never his own turning, stopping or crouching
     if (this.trip > 0) this.trip -= dt;
     if (this.grace > 0) this.grace -= dt;
-    const big = this.player ? 0.85 : 0.55;
-    this.offT = this.off > big && Math.hypot(h.vel[0], h.vel[2]) > 0.8 ? this.offT + dt : 0;
+    const big = this.player ? 0.85 : 0.55,
+      // a shoulder along a door frame or a wall, or a teammate squeezing past, is no shove: people brush past those and walk on
+      brush = !(this.trip > 0) && G.time - this.lastHit > 1 && this.brushing();
+    this.offT = !brush && this.off > big && Math.hypot(h.vel[0], h.vel[2]) > 0.8 ? this.offT + dt : 0;
     this.lowT = h.o[1] < p.wp[1] - 0.3 || b.tilt > 1.3 ? this.lowT + dt : 0;
     if ((gone && sup < 0.42 && !flying) || this.lowT > 0.12) {
       this.fall();
@@ -1094,6 +1098,25 @@ class Body {
   }
 
   // ───────────────────────── STUMBLE: capture-point stepping ─────────────────────────
+  /** on his feet his arms go past walls, door frames and other standing men instead of hooking on them and wrenching him round;
+   *  knocked off his feet, falling or dead, all of him meets everything again (see LAYER in world.js) */
+  reach(on) {
+    if (this.armsFree === on) return;
+    this.armsFree = on;
+    const W = G.world;
+    for (let i = 0; i < NB; i++) W.bi.SetObjectLayer(this.h.R[i].body.GetID(), !on ? LAYER.HUMAN : ARMS.includes(i) ? LAYER.REACH : LAYER.LIVE);
+  }
+  /** is his upper body touching the house (anything fixed) or another man on his feet this step? */
+  brushing() {
+    const R = this.h.R,
+      id = G.world.stepId - 1;
+    for (let i = 0; i < UPPER.length; i++) {
+      const r = R[UPPER[i]],
+        o = r.other;
+      if (r.touch >= id && o && !o.gun && (o.char ? o.char.state === 'up' : !o.M)) return true;
+    }
+    return false;
+  }
   stumble() {
     if (this.st === 'up') {
       this.steps = 0;
@@ -2602,6 +2625,8 @@ const GK = [0.55, 0.75, 0.9, 0.5, 0.7];
 let gj = null;
 const GJ = J => (gj ||= [J.hips, J.spine1, J.chest, J.neck, J.head]);
 const c_alive = b => b.c.state !== 'dead';
+const ARMS = ['clavL', 'armL', 'forearmL', 'handL', 'clavR', 'armR', 'forearmR', 'handR'].map(n => BI[n]);
+const UPPER = ['hips', 'spine', 'chest', 'head', 'clavL', 'armL', 'forearmL', 'handL', 'clavR', 'armR', 'forearmR', 'handR'].map(n => BI[n]);
 /** rotation vector taking quat b to quat a (world) */
 function rotvec(o, ax, ay, az, aw, bx, by, bz, bw) {
   let x = -aw * bx + ax * bw - ay * bz + az * by,
