@@ -61,5 +61,8 @@ export function spring(s, target, stiffness, damping, dt) {
   return s.x;
 }
 
+/** how fast everybody on two feet moves: the player, both teams and the hostage. 1 = as it was made. Speeds elsewhere are written for 1:
+ *  brains ask for them, src/ops/ops.js and src/game/player.js scale the steps; whoever compares a real speed with them divides by PACE */
+export const PACE = 0.86;
 // standing = alive and not downed. Use this for "can act / counts for the round"; use op.alive for "has a body that can be hit".
 export const standing = op => !!op && op.alive && !op.downed;

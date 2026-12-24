@@ -1,6 +1,6 @@
 // Panel objects: geometry, masks, framing (studs/joists/rafters), coarse cells, structural islands.
 import { atlas, sample, fill, TX, CELL } from './mask.js';
-import { writeQuad } from './skins.js';
+import { writeQuad, STRIDE } from './skins.js';
 export const OUTER = new Set(['brick', 'siding', 'stone', 'stucco']);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -55,7 +55,7 @@ export function buildPanel(def, i, L, surfOf, levelY) {
       openings: [],
       lines: [],
       parts: [],
-      q: [[], []],
+      q: [[], [], []], // side A, side B, cut edges
       version: 0,
       level: def.level ?? 0,
       topSup: true,
@@ -138,9 +138,18 @@ export function rects(p) {
   return out;
 }
 export function emitPanel(p, vb, wallsNear) {
-  const R = rects(p),
-    ao = cornerFlags(p, wallsNear);
+  const R = rects(p);
   for (let s = 0; s < 2; s++) {
+    // the ceiling may end halfway along a wall: each stretch gets the corner shadow it has
+    const cut = [];
+    let was = null;
+    if (p.wall)
+      for (let u = 0.375; u < p.w - 0.3; u += 0.25) {
+        const f = cornerFlags(p, wallsNear, u)[s],
+          t = f[2] + ',' + f[3];
+        if (was !== null && t !== was) cut.push(u - 0.125);
+        was = t;
+      }
     const k = p.skin[s],
       side = s ? -1 : 1,
       m = {
@@ -150,18 +159,97 @@ export function emitPanel(p, vb, wallsNear) {
         core: k.core,
         back: k.back,
         thick: k.thick,
-        eao: ao[s],
+        eao: null,
         uvx: dot(p.O, p.U) / 2,
         uvy: p.wall ? (p.O[1] - p.baseY) / 2 : dot(p.O, p.V) / 2,
       };
     for (const r of R) {
-      const q = vb.alloc();
-      p.q[s].push(q);
-      writeQuad(vb, q, p.O, p.U, p.V, p.N, p.hw * side, side, r[0], r[1], r[2], r[3], m, p.w, p.h);
+      const us = [r[0], ...cut.filter(u => u > r[0] + 0.01 && u < r[2] - 0.01), r[2]];
+      for (let i = 0; i + 1 < us.length; i++) {
+        const q = vb.alloc();
+        p.q[s].push(q);
+        m.eao = cornerFlags(p, wallsNear, cut.length ? Math.min(p.w - 0.375, Math.max(0.375, (us[i] + us[i + 1]) / 2)) : undefined)[s];
+        writeQuad(vb, q, p.O, p.U, p.V, p.N, p.hw * side, side, us[i], r[1], us[i + 1], r[3], m, p.w, p.h);
+      }
     }
   }
 }
-function cornerFlags(p, all) {
+// is the point inside this wall or floor (not in one of its openings)
+function within(q, x, y, z, e = 0.001) {
+  if (x < q.min[0] - e || x > q.max[0] + e || y < q.min[1] - e || y > q.max[1] + e || z < q.min[2] - e || z > q.max[2] + e) return false;
+  const d = [x - q.O[0], y - q.O[1], z - q.O[2]],
+    a = dot(d, q.U),
+    b = dot(d, q.V);
+  return a > -e && a < q.w + e && b > -e && b < q.h + e && Math.abs(dot(d, q.N)) < q.hw + e && !q.openings.some(o => !o.covered && a > o.u0 && a < o.u1 && b > o.v0 && b < o.v1);
+}
+/* A panel is two skins with timber between them. Where it ends in the open (a floor at a stairwell, the top of a half wall) nothing closed it, and
+   one looked in between the skins and out through the far one. Every such stretch of edge gets a board. It goes when the panel there goes. */
+export function emitEdges(p, vb, all, layerOf) {
+  if (p.type === 'ground' || p.kind === 'roof') return;
+  const near = all.filter(q => q !== p && [0, 1, 2].every(k => q.min[k] < p.max[k] + 0.3 && q.max[k] > p.min[k] - 0.3)),
+    solid = (x, y, z) => near.some(q => within(q, x, y, z)),
+    layer = p.wall && p.type !== 'soft' ? (p.skin.find(k => OUTER.has(k.mat)) || p.skin[0]).layer : layerOf('wood_white'),
+    P = [0, 0, 0];
+  for (let k = 0; k < 4; k++) {
+    const alongV = k < 2,
+      A = alongV ? p.V : p.U,
+      out = (alongV ? p.U : p.V).map(x => (k & 1 ? x : -x)),
+      len = alongV ? p.h : p.w,
+      far = k & 1 ? (alongV ? p.w : p.h) : 0,
+      base = [0, 1, 2].map(i => p.O[i] + (alongV ? p.U : p.V)[i] * far),
+      at = (s, w, o) => {
+        for (let i = 0; i < 3; i++) P[i] = base[i] + A[i] * s + p.N[i] * w + out[i] * o;
+        return P;
+      },
+      n = Math.max(1, Math.round(len / 0.125)),
+      runs = [];
+    for (let i = 0; i < n; i++) {
+      const s = ((i + 0.5) * len) / n;
+      // an opening that reaches the edge has a frame of its own
+      const open = p.openings.some(
+        o => (alongV ? s > o.v0 && s < o.v1 : s > o.u0 && s < o.u1) && (k === 0 ? o.u0 < 0.01 : k === 1 ? o.u1 > p.w - 0.01 : k === 2 ? o.v0 < 0.01 : o.v1 > p.h - 0.01),
+      );
+      let ext = 0;
+      if (open || [-0.96, -0.6, 0, 0.6, 0.96].every(w => solid(...at(s, w * p.hw, 0.02)))) {
+        runs.push(null);
+        continue;
+      }
+      // a floor between a wall above and a wall below: the board lies flush with them, or it would leave a slot
+      if (!p.wall) while (ext < 0.14 && solid(...at(s, p.hw + 0.03, ext + 0.01)) && solid(...at(s, -p.hw - 0.03, ext + 0.01))) ext += 0.02;
+      if (ext > 0.13) ext = 0; // that wall runs away from the edge, not along it
+      const r = runs[runs.length - 1],
+        e = Math.round(ext * 50) / 50;
+      if (r && Math.abs(r.e - e) < 0.001) r.b = ((i + 1) * len) / n;
+      else runs.push({ a: (i * len) / n, b: ((i + 1) * len) / n, e });
+    }
+    const quad = (a, b, O, V, v1, lay) => {
+      const c = cross(A, V),
+        side = lay.dir * dot(c, lay.n) > 0 ? 1 : -1,
+        q = vb.alloc();
+      if (q < 0) return;
+      p.q[2].push(q);
+      const m = { s: p.perm ? null : p.s, ch: 2, layer: lay.l, core: lay.l, back: lay.l, thick: 0.001, eao: null, uvx: dot(O, A) / 2, uvy: 0 };
+      writeQuad(vb, q, O, A, V, c, 0, side, a, 0, b, v1, m, 0, 0);
+      if (p.perm) return;
+      // it lives and dies with the last bit of skin beside it
+      const us = side > 0 ? [a, b, b, a] : [b, a, a, b],
+        f = Math.min(Math.max(far * TX, 1.5), (alongV ? p.cols : p.rows) - 1.5);
+      for (let j = 0; j < 4; j++) {
+        const o = (q * 4 + j) * STRIDE;
+        vb.a[o + 13] = p.s.ax + (alongV ? f : us[j] * TX);
+        vb.a[o + 14] = p.s.ay + (alongV ? us[j] * TX : f);
+      }
+    };
+    for (const r of runs)
+      if (r) {
+        const O = [...at(0, -p.hw, r.e)];
+        quad(r.a, r.b, O, p.N, p.t, { l: layer, n: out, dir: 1 });
+        if (r.e)
+          for (const s of [1, -1]) quad(r.a, r.b, [...at(0, p.hw * s, 0)], out, r.e, { l: p.skin[s > 0 ? 0 : 1].layer, n: p.N, dir: s });
+      }
+  }
+}
+function cornerFlags(p, all, mid = p.w * 0.5) {
   // +9 where nothing meets that edge on that side
   const F = [
       [9, 9, 9, 9],
@@ -178,7 +266,7 @@ function cornerFlags(p, all) {
   for (let s = 0; s < 2; s++) {
     const w = (s ? -1 : 1) * (p.hw + 0.3),
       e = 0.0,
-      T = [pt(e, p.h * 0.5, w), pt(p.w - e, p.h * 0.5, w), pt(p.w * 0.5, e, w), pt(p.w * 0.5, p.h - e, w)];
+      T = [pt(e, p.h * 0.5, w), pt(p.w - e, p.h * 0.5, w), pt(mid, e, w), pt(mid, p.h - e, w)];
     for (let k = 0; k < 4; k++)
       for (const q of all) {
         if (q === p) continue;

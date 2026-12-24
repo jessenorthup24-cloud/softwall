@@ -1,7 +1,7 @@
 // Operator brains. Each bot perceives (sight cone, light, smoke, sound), remembers, shares callouts, scores goals several times a second, and
 // aims through a spring with human error. Team "plans" only hand out intentions (entries, tasks, roles); every bot decides for itself how to act.
 import * as THREE from 'three';
-import { G, clamp, damp, lerp, wrapAngle, standing } from '../core/ctx.js';
+import { G, PACE, clamp, damp, lerp, wrapAngle, standing } from '../core/ctx.js';
 import { U } from '../core/materials.js';
 import { nav } from './nav.js';
 import { drones, launchDrone, updateDrones, clearDrones } from './drone.js';
@@ -1472,7 +1472,7 @@ export class Brain {
         P.defuser = who;
       }
       const tl = pl.timer ?? 30,
-        need = 6.5 + D / 3.6; // disarming and the way there
+        need = 6.5 + D / (3.6 * PACE); // disarming and the way there
       if (who === o && (P.retake?.go || tl < need + 3)) add('defuse', 0.7 + (tl < need + 7 ? 0.35 : 0) + (tl < need + 3 ? 0.4 : 0) - count(this, pl.pos, 8, 4) * 0.12);
       return add('retake', 0.62 + (D > 6 ? 0.1 : 0));
     }
@@ -1497,7 +1497,7 @@ export class Brain {
       if (t.kind === 'reinforce' && (G.match.reinforceLeft?.defend ?? 9) <= 0) continue;
       const D = hyp(t.pos, this.op.pos) + Math.abs(t.pos.y - this.op.pos.y) * 3;
       const back = t.away ? hyp(t.pos, a.set(...G.match.site.defend[0])) + Math.abs(t.pos.y - G.match.site.defend[0][1]) * 3 : 0;
-      if ((D + back) / 3.3 + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
+      if ((D + back) / (3.3 * PACE) + t.dur > G.match.time - 2) continue; // done, and back at a post, when they come
       const s = t.pr * 0.8 - D * 0.55;
       if (s > bs) {
         bs = s;
@@ -1987,7 +1987,7 @@ export class Brain {
         }
         s.sec = L.yaw + (this.slot % 2 ? 1 : -1) * R(0.4, 2.2);
       }
-      if (s.p) this.move(s.p, L.vel.length() > 4 || o.pos.distanceTo(L.pos) > 7 ? RUN : L.vel.length() < 0.3 ? 2.2 : W, { loose: 0.5 });
+      if (s.p) this.move(s.p, L.vel.length() > 4 * PACE || o.pos.distanceTo(L.pos) > 7 ? RUN : L.vel.length() < 0.3 ? 2.2 : W, { loose: 0.5 });
       this.wantC = this.arrived && L.crouch > 0.5 ? 1 : 0;
       if (this.arrived) {
         s.w ||= new V();
@@ -3012,8 +3012,8 @@ export class Brain {
       this.tp.lerp(a, 1 - Math.exp(-dt / sk.lag));
       face(this.tp);
       const D = o.pos.distanceTo(n.pos),
-        sp = Math.hypot(n.vel.x, n.vel.z),
-        own = Math.hypot(o.vel.x, o.vel.z),
+        sp = Math.hypot(n.vel.x, n.vel.z) / PACE,
+        own = Math.hypot(o.vel.x, o.vel.z) / PACE,
         pl = G.player?.op,
         mate = G.squad?.drill?.(o, 'aim') || (pl && pl.alive && pl.team === o.team && pl.pos.distanceTo(n.pos) < 12 ? 1.5 : 1);
       const fl =

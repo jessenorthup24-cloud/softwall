@@ -66,8 +66,6 @@ export const DEFAULTS = {
   coach: true,
   keyHints: 'all', // key caps and the context strip on mouse and keyboard, or a pad: all, min, off
   blood: 'full',
-  helmetCams: true,
-  camSize: 1,
   killCam: true,
   voices: 1, // how loud people speak, 0: not at all
   chiefTalk: true,

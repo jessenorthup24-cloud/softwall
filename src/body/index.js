@@ -380,7 +380,7 @@ export const humans = {
     T.full += full;
     T.n++;
   },
-  /** bring one body up to date outside the usual round (helmet cams, replays). nohead: seen from his own brow */
+  /** bring one body up to date outside the usual round (replays). nohead: seen from his own brow */
   show(op, nohead = false) {
     const c = op.human;
     if (!c?.view) return;

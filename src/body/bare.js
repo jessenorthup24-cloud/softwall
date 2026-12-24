@@ -1,7 +1,8 @@
-// The bare head of somebody who is no soldier. The head in the body file is only finished as far as a helmet leaves it open: no crown, no
+// The bare head and the plain shirt of somebody who is no soldier. The head in the body file is only finished as far as a helmet leaves it open: no crown, no
 // eyes behind the lids. This makes a copy that is whole: crown, hair with some body to it, eyes, a closed mouth. Skin, brows, lips and hair
 // colour are painted in skin.js (BARE). uv.y says how far inside a hollow
 // (nostril, mouth, socket) a point is.
+import { SHIRT } from './shirt.js';
 const TAU = Math.PI * 2,
   CY = 1.72,
   CZ = 0.05,
@@ -200,6 +201,43 @@ export function addBare(d) {
     }
     made.push({ name: 'bare', set: 'bare', lod: part.lod, count: ix.length, idx: Uint16Array.from(ix, i => i + n0) });
   }
+  // the shirt where the armour was
+  SHIRT.forEach((s, lod) => {
+    const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)),
+      v = new DataView(b.buffer),
+      n = v.getUint16(0, true),
+      m = v.getUint16(2, true),
+      c = v.getUint16(4, true),
+      first = M.length + n0,
+      jacket = d.parts.find(p => p.name === 'jacket' && p.lod === lod).idx,
+      tris = 6 + n * 17,
+      swap = tris + m * 2,
+      bits = swap + c * 2,
+      now = new Map(),
+      ix = [];
+    for (let i = 0; i < c; i++) now.set(v.getUint16(swap + i * 2, true), first + n - c + i);
+    for (let i = 0; i < jacket.length; i++) {
+      const t = (i / 3) | 0;
+      if (!((b[bits + (t >> 3)] >> (t & 7)) & 1)) ix.push(now.get(jacket[i]) ?? jacket[i]);
+    }
+    for (let i = 0; i < n; i++) {
+      const o = 6 + i * 9,
+        q = 6 + n * 9 + i * 8;
+      for (let k = 0; k < 3; k++) {
+        P.push(v.getInt16(o + k * 2, true) / 1e4);
+        N.push(v.getInt8(o + 6 + k) / 127);
+      }
+      for (let k = 0; k < 4; k++) {
+        J.push(b[q + k]);
+        W.push(b[q + 4 + k]);
+      }
+      const old = i < n - c ? -1 : v.getUint16(swap + (i - n + c) * 2, true); // jacket stays jacket
+      M.push(old < 0 ? 9 : 0);
+      U.push(...(old < 0 ? [0, 0] : [d.uv[old * 2] / 65535, d.uv[old * 2 + 1] / 65535]));
+    }
+    for (let i = 0; i < m; i++) ix.push(first + v.getUint16(tris + i * 2, true));
+    made.push({ name: 'shirt', set: 'bare', lod, count: ix.length, idx: Uint16Array.from(ix) });
+  });
   const grow = (T, a, b) => {
       const o = new T(a.length + b.length);
       o.set(a);

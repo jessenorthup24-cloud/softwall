@@ -5,7 +5,7 @@ import { U } from '../core/materials.js';
 import { LAYER_CAST } from '../core/shadow.js';
 import { grain, atlas, stamp, stampRect, fill, sample, last, TX, ATLAS_W } from './mask.js';
 import { SkinBuffer, quadIndex, writeQuad, makeMaterials } from './skins.js';
-import { RES, buildPanel, emitPanel, resetPanel, cells, islands, settleLines, countCuts, skinSolid, inOpening } from './panels.js';
+import { RES, buildPanel, emitPanel, emitEdges, resetPanel, cells, islands, settleLines, countCuts, skinSolid, inOpening } from './panels.js';
 import { parts as S, generate, buildParts, makePartMesh, updatePartMesh, partMesh, SHOCK, FLAG } from './parts.js';
 import {
   W,
@@ -1137,7 +1137,9 @@ function updatePanelIndex(c) {
     if (p.damaged) {
       for (const q of p.q[0]) b = wq(B.array, b, q);
       for (const q of p.q[1]) b = wq(B.array, b, q);
+      for (const q of p.q[2]) b = wq(B.array, b, q);
     } else {
+      for (const q of p.q[2]) a = wq(A.array, a, q);
       if (d > p.hw - 0.75) for (const q of p.q[0]) a = wq(A.array, a, q);
       if (d < 0.75 - p.hw) for (const q of p.q[1]) a = wq(A.array, a, q);
     }
@@ -1455,9 +1457,10 @@ export const world = {
     const M = makeMaterials(tex);
     boxMats(tex);
     setGrainV(layerOf('stud'), layerOf('rafter'));
-    const nq = W.P.length * 14 + 64;
+    const nq = W.P.length * 16 + 320;
     vb = new SkinBuffer(nq);
     for (const p of W.P) emitPanel(p, vb, W.P);
+    for (const p of W.P) emitEdges(p, vb, W.P, layerOf);
     dyn = new SkinBuffer(64 + 70 + 40 + 220, true);
     glassBuf = new SkinBuffer(80, true);
     for (let i = 0; i < dyn.cap; i++) {}

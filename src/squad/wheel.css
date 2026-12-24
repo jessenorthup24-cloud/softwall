@@ -31,9 +31,5 @@
 /* desktop and pad: the same Go call as a line above the weapon card */
 .ogo{position:absolute;left:50%;bottom:calc(6.4rem + var(--sb)*.6);transform:translateX(-50%);display:none;align-items:center;gap:.8rem;background:var(--or);color:var(--ink);padding:.3rem 1.2rem .3rem .5rem;font-size:var(--t2);font-weight:800;white-space:nowrap;clip-path:var(--torn)}
 .desk .ogo.on{display:flex}
-/* helmet cams show who the next order is for */
-.hc.pick{outline:.22rem solid var(--or);outline-offset:-.02rem;z-index:1}
-.hc s{position:absolute;left:.6rem;right:.2rem;top:.75rem;text-decoration:none;font-size:max(9px,.92rem);font-weight:700;line-height:1;color:#ffd9a8;text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap;overflow:hidden}
-.hc:is(.down,.dead) s{display:none}.hc.big s{font-size:1.3rem;top:1.5rem;left:.9rem}
 /* the icon says it; the words are only needed to leave the drone again */
 #touch:not(.dv):not(.edit) .tb.drone .blbl{display:none}

@@ -1,6 +1,6 @@
 // G.ops: spawning, movement body, hit zones, damage, death, rendering and level of detail for every operator.
 import * as THREE from 'three';
-import { G, clamp, damp, lerp, wrapAngle } from '../core/ctx.js';
+import { G, PACE, clamp, damp, lerp, wrapAngle } from '../core/ctx.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { litMaterial, glowMaterial } from '../core/materials.js';
 import { LOOKS } from './looks.js';
@@ -302,7 +302,7 @@ export const ops = {
   // ---- called by the brain: fire one trigger pull along the current aim
   shoot(op) {
     const st = op.stats,
-      sp = lerp(st.spreadHip ?? 0.04, st.spreadAds ?? 0.008, op.ads) * (1 + op.vel.length() * 0.12) + 0.0015,
+      sp = lerp(st.spreadHip ?? 0.04, st.spreadAds ?? 0.008, op.ads) * (1 + (op.vel.length() / PACE) * 0.12) + 0.0015,
       cp = Math.cos(op.aimP);
     for (let i = 0; i < (st.pellets || 1); i++) {
       const r = Math.sqrt(Math.random()) * sp,
@@ -357,7 +357,7 @@ export const ops = {
       op.stunT = Math.max(op.stunT, 0.12);
     }
     const st = op.stagger > 0 || op.stunT > 0,
-      k = (op.slow ?? 1) * (st ? 0.35 : 1) * (op.limp > G.time ? 0.75 : 1);
+      k = (low ? 1 : PACE) * (op.slow ?? 1) * (st ? 0.35 : 1) * (op.limp > G.time ? 0.75 : 1);
     op.vel.x = damp(op.vel.x, op.want.x * k, op.grounded ? 11 : 2, dt);
     op.vel.z = damp(op.vel.z, op.want.z * k, op.grounded ? 11 : 2, dt);
     if (op.stagger > 0) {
@@ -389,7 +389,7 @@ export const ops = {
     const sp = Math.hypot(op.vel.x, op.vel.z);
     if (op.grounded && sp > (low ? 0.25 : 0.5)) {
       op.stride += sp * dt;
-      const L = sp > 4 ? 1.3 : op.crouch > 0.5 ? 0.8 : 0.95;
+      const L = sp > 4 * PACE ? 1.3 : op.crouch > 0.5 ? 0.8 : 0.95;
       // heard when the boot comes down, not when a distance is full
       if (op.stride > L * 1.4 || (op.stride > L * 0.45 && op.human?.step)) {
         if (op.human) op.human.step = false;
@@ -399,7 +399,7 @@ export const ops = {
           own: false,
           pos: op.pos,
           surface: op.surface,
-          loud: low ? 0.12 : op.sprint ? 1 : op.crouch > 0.5 ? 0.18 : sp < 1.8 ? 0.3 : 0.55,
+          loud: low ? 0.12 : op.sprint ? 1 : op.crouch > 0.5 ? 0.18 : sp < 1.8 * PACE ? 0.3 : 0.55,
         });
       }
     }
