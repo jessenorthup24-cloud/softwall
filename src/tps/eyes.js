@@ -9,7 +9,7 @@ import { ARM, armIK, fkr } from '../dw/weapons/arms.js';
 import { setFingers } from '../dw/weapons/hand.js';
 import { makeView } from '../dw/body/index.js';
 import { store, HeldGun } from './guns.js';
-import { room, tip } from '../body/room.js';
+import { room, tip, TIP } from '../body/room.js';
 import { Reticle } from './sight.js';
 const V3 = THREE.Vector3,
   Q4 = THREE.Quaternion,
@@ -416,7 +416,7 @@ export const eyes = {
     if (wallE > 0.003) {
       const dir = h.td || 1,
         w = smooth(wallE / 0.55),
-        f = Math.min(1, Math.abs(tip(wallE, dir, P.viewPitch)) / 1.2) * (1 - se * 0.8);
+        f = Math.min(1, Math.abs(tip(wallE, dir, P.viewPitch)) / TIP) * (1 - se * 0.8);
       a.z += (pr ? 0.05 : 0.035) * w + (dir > 0 ? 0.02 : 0) * f;
       a.y -= 0.01 * w + (dir > 0 ? (pr ? 0.01 : 0.028) : pr ? 0.03 : 0.085) * f;
       a.x += (dir > 0 ? -0.022 : 0.018) * f;

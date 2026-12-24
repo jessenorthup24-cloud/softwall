@@ -273,6 +273,7 @@ export const player = {
       fallV = Math.min(fallV, P.vel.y);
       const y0 = P.pos.y;
       if (G.match.phase === 'prep') leash(P, dt);
+      if (P.grounded && !dn) G.room?.step(P.op, P.vel);
       const res = G.world.moveCapsule(P.pos, RADIUS, height, P.vel, dt, { step: dn ? 0.26 : 0.38 });
       {
         const dy = P.pos.y - y0;

@@ -373,6 +373,7 @@ export const ops = {
     op.lean = damp(op.lean, op.wantLean, 9, dt);
     const fall = op.vel.y,
       was = op.grounded;
+    if (was && !low) G.room?.step(op, op.vel);
     const r = G.world.moveCapsule(op.pos, RADIUS, low ? LOW : lerp(STAND, CROUCH, op.crouch) - 0.06, op.vel, dt, low ? ML : MO) || MO;
     op.grounded = !!r.grounded;
     op.wall = r.wall || null;

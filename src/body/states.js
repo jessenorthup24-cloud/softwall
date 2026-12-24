@@ -106,8 +106,11 @@ export function follow(c, dt) {
     return;
   }
   if (!OWN[st] && !c.body.knee) return;
-  const x = c.root.x - pos.x,
-    z = c.root.z - pos.z,
+  // his hips have their own place, a little behind the point he looks from (stand() in index.js)
+  const sx = c.sx || 0,
+    sz = c.sz || 0,
+    x = c.root.x - sx - pos.x,
+    z = c.root.z - sz - pos.z,
     l = Math.hypot(x, z);
   if (l < 0.004 || !(dt > 0)) return;
   const k = Math.min(1, 7 / (l / dt));
@@ -115,11 +118,11 @@ export function follow(c, dt) {
   G.world.moveCapsule(pos, P ? 0.3 : 0.27, op.downed || OUT[st] ? 0.55 : 1.6, dv, dt, { step: 0.3 });
   if (P) op.pos.copy(P.pos);
   const d = c.drive;
-  d.px = d.x = pos.x;
-  d.pz = d.z = pos.z;
+  d.px = d.x = pos.x + sx;
+  d.pz = d.z = pos.z + sz;
   // the wall held him: so it holds the body
-  const ex = c.root.x - pos.x,
-    ez = c.root.z - pos.z,
+  const ex = c.root.x - sx - pos.x,
+    ez = c.root.z - sz - pos.z,
     e = Math.hypot(ex, ez);
   if (e > 0.6) {
     c.root.x -= (ex * (e - 0.6)) / e;
@@ -179,7 +182,7 @@ export function extra(c, dt) {
       c,
       () => {
         p.p[0] -= fx * 0.07 * low;
-        p.p[1] -= 0.25 * low;
+        p.p[1] -= (0.25 + (c.ed || 0)) * low; // c.ed: until his eyes are where he looks from
         p.p[2] -= fz * 0.07 * low;
         p.sub(0);
         bend(p, S.J.spine, lx, 0, lz, 0.1 * low);

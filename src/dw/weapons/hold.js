@@ -5,7 +5,7 @@ import { G, emit, rnd } from '../core/ctx.js';
 import { S, clamp, wrap, qmul, qnlerp } from '../core/pose.js';
 import { v3, q4, qm, qmc, qcm, qv, qvi, set3, cp, ax, nl, lp3, nq, n3, rvec, integ, look, basis } from './vq.js';
 import { HAND, setFingers, RELAX } from './hand.js';
-import { ARM, armIK, clavicle, fkr } from './arms.js';
+import { ARM, armIK, clavicle, fkr, reachable } from './arms.js';
 import { targets, reloadPose, cycle, magInHand, kindOf, EV, mk, place, CUP, pulse } from './anim.js';
 import { fire, muzzleOf } from './ballistics.js';
 import { drop as dropGun } from './drops.js';
@@ -664,6 +664,7 @@ export class Hold {
     qm(q0, gq2, R.q);
     clavicle(tg, 'R', t0, up * (this.long ? 0.1 : 0.03) * (1 - one), 0.4 * wr);
     this.poleR(up, down);
+    if (!down) reachable(tg, 'R', t0, q0, pole, (this.ea ||= { L: 0, R: 0 }));
     armIK(tg, 'R', t0, q0, pole, wr);
     if (lw > 0) {
       qv(t0, gq2, L.p);
@@ -673,6 +674,7 @@ export class Hold {
       qm(q0, gq2, L.q);
       clavicle(tg, 'L', t0, 0, 0.45 * lw);
       this.poleL(up, down);
+      if (!down) reachable(tg, 'L', t0, q0, pole, this.ea);
       armIK(tg, 'L', t0, q0, pole, lw);
     }
     this.fingers(tg.q, dt, lw, this.slung ? 0 : 1); // the gun stays in the right hand while the arm is busy with the floor: down, the fingers must not open
@@ -1183,6 +1185,7 @@ export class Hold {
       h = R.h * 3;
     for (let i = 0; i < 3; i++) pole[i] = w[f + i] - (w[a + i] + w[h + i]) / 2;
     if (Math.hypot(pole[0], pole[1], pole[2]) < 0.02) pole[1] -= 1;
+    if (!DOWN[this.c.state]) reachable(o, s, t0, q0, pole, (this.eb ||= { L: 0, R: 0 }), null, 0.35);
   }
   parts(M) {
     const m = this.m,

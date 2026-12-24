@@ -1,6 +1,6 @@
 // Arm solver for held things. Unlike core ik2 it also gets the roll right: the elbow always bends about its anatomical hinge, so sleeves do not wring and the physical elbow joint can follow.
 import { S, qmul, qrot, qnlerp } from '../core/pose.js';
-import { v3, q4, set3, basis, qcm, n3 } from './vq.js';
+import { v3, q4, set3, basis, qcm, n3, qv } from './vq.js';
 import { HAND } from './hand.js';
 const cr = (o, a, b) => set3(o, a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
 export const ARM = {};
@@ -136,6 +136,150 @@ export function armIK(p, s, t, hq, pole, w = 1) {
   if (hq) setW(p, R.h, hq, w);
   fkr(p, R.a, R.end);
   return Math.max(0, d - R.len);
+}
+// ── what an arm can do ──
+/** where chest, back and hips are, for an elbow that would go into them: joint, offset, radius */
+const BODY = [
+  ['chest', 0, -0.05, 0.06, 0.15],
+  ['chest', 0.09, -0.05, 0.05, 0.14],
+  ['chest', -0.09, -0.05, 0.05, 0.14],
+  ['spine1', 0, 0.05, 0.01, 0.16],
+  ['hips', 0, 0, 0.02, 0.17],
+];
+const LIM = { ext: [-72, 66], dev: [-22, 33], roll: 82 }, // degrees: wrist bent to the palm / back, to the thumb / to the little finger, forearm turned from thumb up
+  DG = 180 / Math.PI,
+  over = (x, a, b) => (x < a ? a - x : x > b ? x - b : 0) / 10,
+  hf = v3(),
+  hn = v3(),
+  hk = v3(),
+  E = v3(),
+  T0 = v3(),
+  X = v3(),
+  cs = v3(),
+  wb = BODY.map(() => v3()),
+  asin = x => Math.asin(x < -1 ? -1 : x > 1 ? 1 : x);
+/** how wrong the arm is with the elbow at E, the shoulder at A0 and the wrist at T0: 0 is easy, 1 about ten degrees too far */
+function strain(p, R, s, a, r1) {
+  let ux = E[0] - a[0],
+    uy = E[1] - a[1],
+    uz = E[2] - a[2],
+    fx = T0[0] - E[0],
+    fy = T0[1] - E[1],
+    fz = T0[2] - E[2];
+  const l1 = Math.hypot(ux, uy, uz) || 1,
+    l2 = Math.hypot(fx, fy, fz) || 1;
+  ux /= l1;
+  uy /= l1;
+  uz /= l1;
+  fx /= l2;
+  fy /= l2;
+  fz /= l2;
+  let c = over(asin(fx * hn[0] + fy * hn[1] + fz * hn[2]) * DG, LIM.ext[0], LIM.ext[1]);
+  const kf = fx * hk[0] + fy * hk[1] + fz * hk[2];
+  c += over(asin(kf) * DG, LIM.dev[0], LIM.dev[1]);
+  const d = ux * fx + uy * fy + uz * fz;
+  if (d < 0.97) {
+    // the way the elbow bends against the thumb side of the hand
+    const bx = fx * d - ux,
+      by = fy * d - uy,
+      bz = fz * d - uz,
+      kx = hk[0] - fx * kf,
+      ky = hk[1] - fy * kf,
+      kz = hk[2] - fz * kf,
+      co = bx * kx + by * ky + bz * kz,
+      si = (by * kz - bz * ky) * fx + (bz * kx - bx * kz) * fy + (bx * ky - by * kx) * fz;
+    c += over(Math.abs(Math.atan2(si, co)) * DG, 0, LIM.roll) * Math.min(1, (0.97 - d) * 5);
+  }
+  // the upper arm: not across the chest or straight back
+  c += Math.max(0, -0.55 - (ux * cs[0] + uy * cs[1] + uz * cs[2]) * R.sx) * 8;
+  for (let i = 0; i < wb.length; i++) {
+    const q = wb[i];
+    for (let k = 0; k < 2; k++) {
+      const t = k ? 0.35 : 0,
+        x = E[0] + (T0[0] - E[0]) * t - q[0],
+        y = E[1] + (T0[1] - E[1]) * t - q[1],
+        z = E[2] + (T0[2] - E[2]) * t - q[2],
+        e = BODY[i][4] + 0.02 - Math.sqrt(x * x + y * y + z * z);
+      if (e > 0) c += e * 22;
+    }
+  }
+  // elbows hang; one held up above hand and shoulder is only for want of anything better
+  c += Math.max(0, E[1] - Math.max(a[1], T0[1]) + 0.02) * 9;
+  void r1;
+  return c;
+}
+/** An elbow can only be on a circle round the line from shoulder to wrist. `pole` says where on it he would like it; this turns it to where
+ *  wrist, forearm and shoulder can follow and the arm is not in his own chest. extra(E, wrist): what else is wrong with it there (walls).
+ *  M: remembers per side how far it was turned, so it goes round and does not jump. Changes pole */
+export function reachable(p, s, t, hq, pole, M, extra = null, rate = 0.22) {
+  const R = ARM[s],
+    H = HAND[s],
+    W = p.wp,
+    j = R.a * 3;
+  set3(A, W[j], W[j + 1], W[j + 2]);
+  set3(T0, t[0], t[1], t[2]);
+  qv(hf, hq, H.F);
+  qv(hn, hq, H.N);
+  qv(hk, hq, H.K);
+  qrot(cs, 0, p.wq, S.J.chest * 4, 1, 0, 0);
+  for (let i = 0; i < BODY.length; i++) {
+    const b = BODY[i],
+      k = S.J[b[0]];
+    qrot(wb[i], 0, p.wq, k * 4, b[1], b[2], b[3]);
+    for (let q = 0; q < 3; q++) wb[i][q] += W[k * 3 + q];
+  }
+  let x = t[0] - A[0],
+    y = t[1] - A[1],
+    z = t[2] - A[2];
+  const d = Math.hypot(x, y, z) || 1e-4,
+    r = Math.max(Math.min(d, R.len * 0.995), Math.abs(R.l1 - R.l2) + 0.05);
+  x /= d;
+  y /= d;
+  z /= d;
+  const k = pole[0] * x + pole[1] * y + pole[2] * z;
+  set3(P, pole[0] - k * x, pole[1] - k * y, pole[2] - k * z);
+  n3(P);
+  set3(N, y * P[2] - z * P[1], z * P[0] - x * P[2], x * P[1] - y * P[0]);
+  const ca = Math.max(-1, Math.min(1, (R.l1 * R.l1 + r * r - R.l2 * R.l2) / (2 * R.l1 * r))),
+    sa = Math.sqrt(1 - ca * ca),
+    cost = g => {
+      const c = Math.cos(g),
+        q = Math.sin(g);
+      for (let i = 0; i < 3; i++) E[i] = A[i] + ((i ? (i > 1 ? z : y) : x) * ca + (P[i] * c + N[i] * q) * sa) * R.l1;
+      return strain(p, R, s, A, r) + (extra ? extra(E, T0) : 0) + g * g * 0.2;
+    };
+  const was = M[s] || 0;
+  let best = 0,
+    bc = cost(0);
+  if (bc > 0.02 || Math.abs(was) > 0.02) {
+    for (let i = 1; i <= 20; i++) {
+      const g = (i & 1 ? 1 : -1) * Math.ceil(i / 2) * 0.24,
+        c = cost(g) + Math.abs(g - was) * 0.03;
+      if (c < bc - 1e-3) {
+        bc = c;
+        best = g;
+      }
+    }
+    // the finer place beside it
+    for (const h of [0.12, 0.06])
+      for (const q of [-h, h]) {
+        const c = cost(best + q) + Math.abs(best + q - was) * 0.03;
+        if (c < bc - 1e-3) {
+          bc = c;
+          best += q;
+          break;
+        }
+      }
+  }
+  const g = (M[s] = was + Math.max(-rate, Math.min(rate, best - was)));
+  if (Math.abs(g) > 1e-3) {
+    const c = Math.cos(g),
+      q = Math.sin(g);
+    set3(pole, P[0] * c + N[0] * q, P[1] * c + N[1] * q, P[2] * c + N[2] * q);
+  }
+  void X;
+  void hf;
+  return bc;
 }
 /** let the shoulder girdle follow the hand: up to `max` rad toward the target when the arm would be nearly straight, plus a shrug */
 export function clavicle(p, s, t, shrug, max = 0.42) {

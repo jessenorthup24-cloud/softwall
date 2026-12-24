@@ -14,8 +14,38 @@ for (let i = 0; i < 8; i++) RING.push([Math.cos((i * Math.PI) / 4), Math.sin((i 
 const STEPS = [0.025, 0.05, 0.085, 0.13, 0.19];
 const c3 = [0, 0, 0],
   lat = [0, 0, 0]; // way out along the wall: u, v, length
+let hard = false; // asked for a hand or an arm: a hole too small for an arm at work is as good as none
 /** is there something at u,v of this layer? */
-function solid(s, u, v) {
+const solid = (s, u, v) => there(s, u, v) || (hard && inside(s, u, v) && !wide(s, u, v));
+/** in the wall, the boards or the pane itself, not in a doorway or beside the window */
+function inside(s, u, v) {
+  const p = s.p;
+  if (s.k !== WALL) return u > s.o.u0 && u < s.o.u1 && v > s.o.v0 && v < s.o.v1;
+  if (!p.wall || u < 0 || v < 0 || u > p.w || v > p.h) return false;
+  for (let i = 0; i < p.openings.length; i++) {
+    const o = p.openings[i];
+    if (u > o.u0 && u < o.u1 && v > o.v0 && v < o.v1) return false;
+  }
+  return true;
+}
+/** room for an arm: a round gap 2 × ARM_R across somewhere about here */
+const ARM_R = 0.3;
+function wide(s, u, v) {
+  const w = s.k !== WALL;
+  for (let k = -1; k < 8; k++) {
+    const x = k < 0 ? u : u + RING[k][0] * 0.15,
+      y = k < 0 ? v : v + RING[k][1] * 0.15;
+    let ok = true;
+    for (let i = 0; i < 8 && ok; i++) {
+      const a = x + RING[i][0] * ARM_R,
+        b = y + RING[i][1] * ARM_R;
+      ok = !there(s, a, b) && (!w || inside(s, a, b));
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+function there(s, u, v) {
   const p = s.p;
   if (s.k === WALL) {
     if (u < 0 || v < 0 || u > p.w || v > p.h) return false;
@@ -110,11 +140,13 @@ export class Near {
         w = x * N[0] + y * N[1] + z * N[2] - s.p.dO - s.wc;
       s.g = s.side;
       s.in = false;
+      hard = true;
       if (w * s.side < 0) {
         s.in = this.cross(s, this.x, this.y, this.z, x, y, z, 0.03); // it begins behind the wall: all of it has to come back
         if (!s.in) s.g = -s.side;
       }
     }
+    hard = false;
   }
   /** does the way from a to b go through something of this layer? */
   cross(s, ax, ay, az, bx, by, bz, r) {
@@ -178,9 +210,10 @@ export class Near {
     lat[2] = l;
   }
   /** a ball at x y z that hangs on fx fy fz. Returns how deep it is in the worst thing, o: the way out of it (length = depth).
-   *  gun: sides as from() found them. skip: 1 no furniture, 2 no floors, 4 no walls */
-  push(x, y, z, r, fx, fy, fz, o, gun = false, skip = 0) {
+   *  gun: sides as from() found them. skip: 1 no furniture, 2 no floors, 4 no walls. arm: a hand, an arm or what is behind the hand: not through a small hole */
+  push(x, y, z, r, fx, fy, fz, o, gun = false, skip = 0, arm = false) {
     let best = 0;
+    hard = arm;
     for (let i = 0; i < this.n; i++) {
       const s = this.L[i],
         p = s.p,
@@ -225,6 +258,7 @@ export class Near {
       best = d;
       this.kind = s.k;
     }
+    hard = false;
     for (let i = 0; i < this.A.length; i++) {
       if (skip & 4) break;
       const b = this.A[i];
