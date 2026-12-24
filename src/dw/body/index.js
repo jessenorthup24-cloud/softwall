@@ -101,7 +101,7 @@ function geometry(sets, plain) {
   if (g) return g;
   g = new THREE.BufferGeometry();
   for (const k in attrs) g.setAttribute(k, attrs[k]);
-  if (plain) for (const k of ['position', 'normal']) g.setAttribute(k, attrs[k].clone().setUsage(THREE.DynamicDrawUsage)); // the shirt moves with the arms
+  if (plain) for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, attrs[k].clone().setUsage(THREE.DynamicDrawUsage)); // the shirt moves with the arms
   const r = [],
     pick = l => parts.filter(p => p.lod === l && !sets.includes('-' + p.name) && (sets.includes(p.set) || sets.includes('+' + p.name))),
     a = pick(0),
@@ -128,7 +128,7 @@ const Q = new THREE.Quaternion(),
   ONE = new THREE.Vector3(1, 1, 1);
 const NARROW = 0.022,
   HANG = -0.97,
-  RAISED = 0.78; // elbow over shoulder in the two shapes of the shirt
+  RAISED = 0.57; // elbow over shoulder in the two shapes of the shirt
 /** the shirt has settled on the body twice, with the arms hanging and with the hands behind the head (tools/look/shirt.py): in between it is in between */
 function drape(geo, L, R) {
   const P = geo.attributes.position,
@@ -136,10 +136,12 @@ function drape(geo, L, R) {
     p = P.array,
     n = N.array,
     p0 = attrs.position.array,
-    n0 = attrs.normal.array;
+    n0 = attrs.normal.array,
+    U = geo.attributes.uv,
+    u0 = attrs.uv.array;
   let from = 1e9,
     to = 0;
-  for (const { first, pos, nor } of ups) {
+  for (const { first, pos, nor, lit } of ups) {
     const c = pos.length / 3;
     from = Math.min(from, first);
     to = Math.max(to, first + c);
@@ -147,6 +149,8 @@ function drape(geo, L, R) {
       const a = (first + i) * 3,
         s = Math.min(1, Math.max(0, 0.5 + p0[a] * 6)),
         k = L * s + R * (1 - s);
+      const t = (first + i) * 2;
+      U.array[t] = u0[t] + (lit[i] * 257 - u0[t]) * k;
       for (let j = 0; j < 3; j++) {
         p[a + j] = p0[a + j] + (pos[i * 3 + j] - p0[a + j]) * k;
         const b = (first + i) * 4 + j;
@@ -154,7 +158,7 @@ function drape(geo, L, R) {
       }
     }
   }
-  for (const A of [P, N]) {
+  for (const A of [P, N, U]) {
     A.clearUpdateRanges();
     A.addUpdateRange(from * A.itemSize, (to - from) * A.itemSize);
     A.needsUpdate = true;
