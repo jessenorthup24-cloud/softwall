@@ -66,8 +66,6 @@ export const DEFAULTS = {
   coach: true,
   keyHints: 'all', // key caps and the context strip on mouse and keyboard, or a pad: all, min, off
   blood: 'full',
-  helmetCams: true,
-  camSize: 1,
   killCam: true,
   chiefVoice: false,
   orderSlow: !!globalThis.matchMedia?.('(pointer:coarse)').matches, // time slows a little while the orders wheel is open

@@ -12,7 +12,7 @@ export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
   AT = { hips: 13, q: 16, gun: 82, gq: 85, part: 88 }, // where things are in it
   MAXOPS = 26, // MANY in ops.js
   CH = 256; // frames per block
-const step = () => (G.q?.tier === 'low' ? 1 / 22 : 1 / 30), // slow motion and helmet cams need every bit of it
+const step = () => (G.q?.tier === 'low' ? 1 / 22 : 1 / 30), // slow motion needs every bit of it
   tmp = new Int16Array(FS),
   c16 = x => (x > 32767 ? 32767 : x < -32768 ? -32768 : Math.round(x));
 export const FL = { alive: 1, downed: 2, tool: 4, mag1: 8, mag2: 16, rag: 32, shell: 64, job: 128 };

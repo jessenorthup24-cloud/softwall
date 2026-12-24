@@ -58,24 +58,6 @@ export function buildDownedHud(downed) {
   E.rt = el('span', '', E.r);
   built = true;
 }
-// the helmet cams stay clear of the dark: he needs them now to see who is coming
-function window4() {
-  let x0 = 1e9,
-    y0 = 1e9,
-    x1 = 0,
-    y1 = 0;
-  if (E.H.classList.contains('hcon'))
-    for (const e of E.H.querySelectorAll('.hc')) {
-      if (!e.offsetWidth) continue;
-      x0 = Math.min(x0, e.offsetLeft);
-      y0 = Math.min(y0, e.offsetTop);
-      x1 = Math.max(x1, e.offsetLeft + e.offsetWidth);
-      y1 = Math.max(y1, e.offsetTop + e.offsetHeight);
-    }
-  const c =
-    x1 > x0 ? `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${x0}px ${y0}px,${x1}px ${y0}px,${x1}px ${y1}px,${x0}px ${y1}px,${x0}px ${y0}px)` : '';
-  if (E.w._p !== c) E.w.style.clipPath = E.w._p = c;
-}
 // the man the player is picking up, or the man picking up the player
 function pair(op) {
   if (op.downed) return op.dn.by ? op : null;
@@ -119,7 +101,6 @@ export function hudUpdate(dt) {
   if (!panel) cls(E.c, 'on', false);
   if (!panel || (txT -= dt) > 0) return;
   txT = 0.2;
-  window4();
   const d = op.dn,
     who = d.claim && standing(d.claim) ? d.claim : null,
     wait = G.time - d.called < api.RULES.shoutEvery;

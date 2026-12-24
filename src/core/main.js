@@ -89,9 +89,6 @@ async function main() {
   await opt('../pwa/index.js', async m => {
     await m.init();
   });
-  await opt('../cams/index.js', async m => {
-    await m.init();
-  });
   await opt('../replay/index.js', async m => {
     await m.init();
   });
@@ -117,7 +114,6 @@ async function main() {
   S('plan', () => G.plan);
   S('wheel', () => G.wheel);
   S('brief', () => G.brief);
-  S('cams', () => G.cams);
   S('replay', () => G.replay); // recorder: runs last, so it sees the finished frame
   match.setPhase('menu');
   G.menu?.show?.('title');
