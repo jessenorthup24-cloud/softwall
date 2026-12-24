@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, smooth } from '../core/ctx.js';
 import { validate, defaultSpec, stats as statsOf } from '../arsenal/rules.js';
 import { defOf } from './guns.js';
-import { aim, muzzleOf, through } from './aim.js';
+import { aim, muzzleOf } from './aim.js';
 import { cam3 } from './camera.js';
 import { eyes } from './eyes.js';
 import { acts } from './acts.js';
@@ -40,7 +40,8 @@ let token = 0,
   wasRl = null,
   wantRl = 0,
   stop = false,
-  dropped = 0;
+  dropped = 0,
+  toldT = 0;
 const cur = () => slots[gun.slot],
   hold = () => {
     const h = G.player.op?.human?.hold;
@@ -293,6 +294,7 @@ function can(h, alt) {
     h.gun?.id === cur().def.id &&
     h.up > 0.55 &&
     h.cyc < 0 &&
+    !h.shut &&
     (!h.rl || (h.rl.kind === 'shell' && cur().ammo > 0)) &&
     !acts.busy(P.op) &&
     (alt || cool <= 0) &&
@@ -321,23 +323,16 @@ export function playerFire(h) {
   if (close) a.copy(aim.dir);
   a.normalize();
   b.copy(aim.point).sub(mz).normalize();
+  // on his feet the round goes where the sights are. Only a man who is thrown about or down shoots past them, with the real barrel
   const free = 0.09 + 0.03 * h.ads + 1.3 * a.angleTo(b) + h.tk * 1.2,
     off = Math.acos(clamp(b.x * bx + b.y * by + b.z * bz, -1, 1)),
-    k = off > free ? Math.min(0.8, (off - free) / off) : 0;
+    k = off > free && (!eyes.on || P.downed || h.c.state !== 'up') ? Math.min(0.8, (off - free) / off) * (eyes.on ? 0.5 : 1) : 0;
   if (k > 0) a.add(c.set(bx, by, bz).sub(b).multiplyScalar(k)).normalize();
-  // a barrel poked through a wall hits that wall
   org.copy(mz);
-  const w = through(P, mz, c);
-  if (w) {
-    org.copy(P.eye);
-    org.y -= 0.18;
-    a.copy(w).sub(org).normalize();
-  }
-  if (eyes.on) {
-    // through his own eyes the round goes where the sights are. Only a man who is thrown about or down shoots past them, with the real barrel
-    org.copy(G.camera.position);
+  // something so close that the barrel reaches past it, or nearly: along the sights, and at a man from where the shooter stands
+  if (aim.dist < c.copy(mz).sub(G.camera.position).dot(aim.dir) + 0.06 || a.angleTo(aim.dir) > 0.35) {
     a.copy(aim.dir);
-    if (k > 0 && (P.downed || h.c.state !== 'up')) a.addScaledVector(c.set(bx, by, bz).sub(b), k * 0.5).normalize();
+    if (aim.op) org.copy(P.eye);
   }
   rt.crossVectors(a, up.set(0, 1, 0)).normalize();
   if (rt.lengthSq() < 0.1) rt.set(1, 0, 0);
@@ -509,6 +504,11 @@ function step(me, dt) {
   }
   if (g.ammo <= 0 && g.reserve > 0 && !h.rl && !h.sw && h.cyc < 0 && G.time - lastShot > 0.28 && !P.busy && !working && !P.safe) me.reload();
   if (wantRl > 0 && (wantRl -= dt) > 0 && h.cyc < 0 && h.reload()) wantRl = 0;
+  // a wall in the way of the barrel: say so once, the gun itself shows it
+  if (tap && h.shut && !P.sprint && !P.safe && !working && G.time - (toldT || -99) > 6) {
+    toldT = G.time;
+    G.hud.toast?.(h.why === 2 ? 'Glass in front of the gun: break it or step back' : h.why === 1 ? 'Boards in front of the gun: open them up or step back' : 'No room for the gun here, step back', 'info');
+  }
   // ---- the trigger. Keeping it down repeats semis, bursts and hand-worked guns; the short wait means one tap is always one shot
   const again = fire && holdT > HOLD_REPEAT && (mode !== 'semi' || g.st.modes.length < 2 || G.time - lastShot > SEMI_GAP),
     want = mode === 'auto' ? fire || buf > 0 : mode === 'burst' ? burst > 0 || buf > 0 || again : buf > 0 || again;
@@ -532,7 +532,7 @@ function step(me, dt) {
   if (G.time - lastShot > 0.22) shotN = 0;
   bloom = Math.max(0, bloom - dt * (G.time - lastShot > 0.1 ? 4.2 : 1.2));
   // ---- sights
-  me.free = !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
+  me.free = !h.shut && !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
   const canAds = !!T.ads && me.free;
   adsT = clamp(adsT + (canAds ? dt / (g.st.adsTime / 1000) : -dt / ((g.st.adsTime / 1000) * 0.82)), 0, 1);
   const ae = smooth(adsT);

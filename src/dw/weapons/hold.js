@@ -112,7 +112,8 @@ export class Hold {
     this.over = null; // what the hands do instead of holding the gun (src/tps/acts.js)
     this.sl = 0;
     this.slung = false; // gun on the back
-    this.tk = 0; // 0..1 how far a wall in front makes him pull it in (src/tps/hands.js)
+    this.tk = 0; // 0..1 how far a wall in front makes him draw it in (src/body/room.js)
+    this.td = 1; // and then: 1 muzzle down, -1 up
   }
   // ── inventory ──
   equip(id, now = false, ammo = null) {
@@ -527,15 +528,6 @@ export class Hold {
       ax(q0, t1[0], t1[1], t1[2], (g.act === 'break' ? 0.28 : this.long ? -0.2 : -0.35) * k);
       qm(gq, q0, gq);
     }
-    if (this.tk > 0.01 && this.long) {
-      // no room for the barrel: pulled in under the shoulder first, then the muzzle goes down
-      const k = this.tk * (1 - stow);
-      qv(t0, gq, set3(t1, 0, 0, 1));
-      for (let i = 0; i < 3; i++) gp[i] -= t0[i] * 0.2 * k;
-      qv(t1, gq, set3(t1, 1, 0, 0));
-      ax(q0, t1[0], t1[1], t1[2], (this.td < 0 ? 0.85 : 1.25) * Math.sign(this.td || 1) * Math.max(0, (k - 0.35) / 0.65));
-      qm(gq, q0, gq);
-    }
     if (this.lw > 0.5 && !this.rl) {
       // never let the support arm be the short one: bring the gun closer instead
       const a = ARM.L.a * 3;
@@ -550,6 +542,7 @@ export class Hold {
         gp[2] -= t0[2] * k;
       }
     }
+    G.room?.goal(this, gp, gq, dt, stow); // no room for the barrel: drawn in, then lowered or raised
     // ── sway: heartbeat-slow drift, breathing, tired or hurt arms shake ──
     {
       const T = G.time,
@@ -1094,7 +1087,23 @@ export class Hold {
     qv(t0, rq, T.grip.p);
     for (let i = 0; i < 3; i++) rp[i] = o.wp[h * 3 + i] - t0[i];
     if (this.slung) this.back(o, rp, rq);
-    else this.steady(a, dt, o, rp, rq);
+    else {
+      this.steady(a, dt, o, rp, rq);
+      if (G.room) {
+        const x = rp[0],
+          y = rp[1],
+          z = rp[2],
+          w = rq[0] + rq[1] * 2 + rq[2] * 3;
+        G.room.gun(this, rp, rq, dt);
+        if (this.rw > 0.5 && (rp[0] !== x || rp[1] !== y || rp[2] !== z || rq[0] + rq[1] * 2 + rq[2] * 3 !== w)) {
+          qv(t0, rq, T.grip.p);
+          for (let i = 0; i < 3; i++) t0[i] += rp[i];
+          qm(q0, rq, T.grip.q);
+          this.bendOf(o, 'R');
+          armIK(o, 'R', t0, q0, pole, 1);
+        }
+      }
+    }
     if (this.lw > 0.01) {
       const L = this.L;
       qv(t0, rq, L.p);
@@ -1114,6 +1123,7 @@ export class Hold {
     }
     const M = A.model && this.model;
     if (!M) return;
+    this.drawn = this.slung ? null : g;
     M.object.position.fromArray(rp);
     M.object.quaternion.fromArray(rq);
     const vis = this.c.view?.object ? this.c.view.object.visible : true;

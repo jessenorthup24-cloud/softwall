@@ -669,6 +669,13 @@ function gather(x0, y0, z0, x1, y1, z1) {
         }
       }
 }
+const gn = [near, 0];
+/** indexes of what lies in a box: panels, then solids, then furniture that stops people. The list is reused */
+export function gatherNear(x0, y0, z0, x1, y1, z1) {
+  gather(x0, y0, z0, x1, y1, z1);
+  gn[1] = nn;
+  return gn;
+}
 const sup = { y: -Infinity, surface: null, item: -1 };
 function flatSolid(p, u, v) {
   if (u < 0 || v < 0 || u >= p.w || v >= p.h) return false;

@@ -19,6 +19,7 @@ import { litSkin } from './skin.js';
 import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
+import { room } from './room.js';
 import { goDown, getUp, follow, extra, hands, scared, kneel } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
@@ -71,6 +72,8 @@ export const humans = {
     await initSim();
     if (!headless) await loadBody();
     house.init();
+    room.init();
+    D.room = room;
     for (const n of ['shot', 'hit', 'impact', 'mech', 'reload', 'thud', 'foot', 'state', 'dead', 'drop', 'casing', 'eject', 'empty', 'pickup'])
       on(n, e => G.emit('dw:' + n, Object.assign({}, e, { op: (e?.char || e)?.op })));
     G.on('quality', () => {
@@ -149,6 +152,7 @@ export const humans = {
     c.prev.copy(c.target);
     c.hold.post(H);
     c.out.copy(c.pose);
+    c.tk = D.tick;
     op.rig.read(c.out);
     G.hands?.give(op, op.spec, true);
     return c;
@@ -179,13 +183,14 @@ export const humans = {
     for (const c of D.chars) {
       const op = c.op;
       if (op === opt.ignore || (!op.alive && !opt.dead)) continue;
-      const p = c.pose.wp,
+      const pose = G.frame - c.outT < 2 ? c.out : c.pose, // as he was last seen: arms and gun a wall keeps back are not on the other side of it
+        p = pose.wp,
         x = (p[0] + p[S.J.chest * 3]) / 2 - o.x,
         y = (p[1] + p[S.J.chest * 3 + 1]) / 2 - 0.15 - o.y,
         z = (p[2] + p[S.J.chest * 3 + 2]) / 2 - o.z,
         t = x * d.x + y * d.y + z * d.z;
       if (x * x + y * y + z * z - t * t > 1.56 || t < -1.25 || t - 1.25 > best) continue;
-      if (!castPose(c.pose, o.x, o.y, o.z, d.x, d.y, d.z, best, hitOut)) continue;
+      if (!castPose(pose, o.x, o.y, o.z, d.x, d.y, d.z, best, hitOut)) continue;
       best = hitOut.t;
       hit = op;
       const s = hitOut.s;
@@ -410,7 +415,13 @@ export const humans = {
           o.blend(a, c.lead);
         }
         o.fk();
+        if (!c.drive.over) room.trunk(c, o);
         c.hold.render(k, dt, o);
+        room.mind(c.hold);
+        HELD.R = !!c.hold.gun && c.hold.rw > 0.5 && !c.hold.slung;
+        HELD.L = HELD.R && c.hold.lw > 0.5;
+        room.limbs(c, o, HELD);
+        c.outT = G.frame;
         if (vis) c.view?.update(o, dt);
         op.rig.read(o);
         if (c.asleep) c.drawn = true;
@@ -479,7 +490,6 @@ function intent(op, c, dt, now, ticks = 1) {
   d.limpR = op.limp > G.time ? 0.5 : 0;
   if (G.tps) {
     G.tps.intent(op, c); // aim, ready, fire: src/tps/hands.js
-    if (!P && I.ready) tuck(op, c);
     return;
   }
   const yaw = P || !op.brain ? op.yaw : (op.aimY ?? op.yaw),
@@ -507,18 +517,6 @@ function intent(op, c, dt, now, ticks = 1) {
     } else I.look = null;
   }
   d.limpR = op.limp > G.time ? 0.5 : 0;
-}
-// close to a wall with nobody to shoot at: gun down, instead of its barrel through the plaster
-function tuck(op, c) {
-  if ((G.frame + op.id * 2) % 5 === 0) {
-    const p = c.pose.wp,
-      j = S.J.chest * 3,
-      L = c.tucked ? 1.05 : 0.85;
-    a.set(p[j], p[j + 1] + 0.12, p[j + 2]);
-    b.set(c.intent.aim[0] - a.x, c.intent.aim[1] - a.y, c.intent.aim[2] - a.z).normalize();
-    c.tucked = !!G.world.raycast(a, b, L, { bullet: true });
-  }
-  if (c.tucked && !op.brain?.target) c.intent.ready = c.intent.aiming = false;
 }
 // where the feet stand and what is around: the house has to exist before the body leans on it
 function around(c) {
@@ -609,9 +607,16 @@ function levels() {
       first(c);
       c.back = D.time + 0.8;
     } else if (!c.want && !c.body.light && c.state === 'up' && (c.drive.over || (D.time > (c.back || 0) && calm(c)))) c.body.setLight(true);
+    if (!c.body.light) {
+      const h = c.body.h.o,
+        off = c.state === 'up' && c.op.alive ? Math.hypot(h[0] - c.drive.x, h[2] - c.drive.z) : 0;
+      if (off > 0.8) c.body.fresh = true; // hopelessly behind: stand him where he is
+      c.body.slip(off > (c.body.past ? 0.16 : 0.32));
+    }
     c.skip = c.body.light ? (c.op.visible ? (c.dist > (T === 'high' ? 14 : T === 'mid' ? 7 : 3) ? 2 : 0) : 3) : 0;
   }
 }
+const HELD = { L: false, R: false };
 const calm = c => {
   const t = c.target.wp,
     o = c.body.h.o;
