@@ -121,7 +121,7 @@ const MASKF = `uniform highp sampler2D uMask; uniform vec2 uMaskInv; varying vec
 #ifdef FEEL
 flat varying vec4 vCore;
 #endif
-float dm(vec2 m){ vec2 r=texture(uMask,clamp(m,vRect.xy,vRect.zw)*uMaskInv).rg; return vAux.x<.5?r.r:r.g; }
+float dm(vec2 m){ vec2 r=texture(uMask,clamp(m,vRect.xy,vRect.zw)*uMaskInv).rg; return vAux.x<.5?r.r:vAux.x<1.5?r.g:min(r.r,r.g); }
 `;
 // the mask has one value every 3 cm; the break line between them is frayed by noise, a centimetre at most, so that no hole follows the grid
 const FRAY = /* glsl */ `
