@@ -395,9 +395,9 @@ export const room = {
     // only where he could not walk on anyway: at a window, boards, a sofa, the end of a wall. In a doorway or on the stairs the gun gives way, not he
     const X = op.pos.x + rz * 0.55,
       Z = op.pos.z - rx * 0.55,
-      up = G.world.floorAt(X, Z, op.pos.y + 0.5, 0.05) - op.pos.y,
+      up = k => G.world.floorAt(op.pos.x + rz * k, op.pos.z - rx * k, op.pos.y + 0.75) - op.pos.y,
       go = Math.hypot(op.vel.x, op.vel.z) > 0.6;
-    if ((up > 0.08 && up < 0.45) || !G.world.blocked(X, op.pos.y + 0.32, Z, 0.22, 0.9)) {
+    if ((up(0.55) < 0.6 && up(0.28) > 0.05 && up(0.55) > up(0.28) + 0.05) || !G.world.blocked(va.set(X, op.pos.y + 0.32, Z), 0.22, 0.9)) {
       h.give = h.stop = null;
       return;
     }
