@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G, clamp, damp, lerp, smooth } from '../core/ctx.js';
 import { G as D } from '../dw/core/ctx.js';
 import { S } from '../dw/core/pose.js';
+import { crouch } from './crouch.js';
 import { bend, armTo, legTo, handQ } from '../dw/physics/reflex.js';
 const V = THREE.Vector3,
   dv = new V(),
@@ -136,13 +137,13 @@ const J = {};
 export function extra(c, dt) {
   const op = c.op,
     p = c.target,
-    X = (c.x ||= { lean: 0, air: 0, work: 0, t: 0, fold: 0 }),
+    X = (c.x ||= { lean: 0, air: 0, work: 0, t: 0, fold: 0, down: op.crouch || 0 }),
     st = c.state;
   if (!J.L)
     for (const s of ['L', 'R'])
       J[s] = { hand: S.J['hand' + s] * 3, arm: S.J['arm' + s] * 3, foot: S.J['foot' + s] * 3, thigh: S.J['thigh' + s] * 3, fq: S.J['foot' + s] * 4 };
   if (st !== 'up' && st !== 'kneel') {
-    X.lean = X.work = 0;
+    X.lean = X.work = X.down = 0;
     return;
   }
   const yaw = c.root.yaw,
@@ -152,51 +153,53 @@ export function extra(c, dt) {
     lz = -fx;
   // round the corner: hips out a little, the trunk over them, feet where they were
   X.lean = damp(X.lean, clamp(op.lean || 0, -1, 1), 11, dt);
-  if (Math.abs(X.lean) > 0.02 && st === 'up') {
-    const w = op.yaw + PI,
-      rx = -Math.cos(w),
-      rz = Math.sin(w), // his right, seen from above
-      ax = Math.sin(w),
-      az = Math.cos(w),
-      k = X.lean;
-    keepFeet(
-      c,
-      () => {
-        p.p[0] += rx * k * 0.17;
-        p.p[1] -= Math.abs(k) * 0.035;
-        p.p[2] += rz * k * 0.17;
-        p.sub(0);
-        bend(p, S.J.spine, ax, 0, az, k * 0.1);
-        bend(p, S.J.spine1, ax, 0, az, k * 0.16);
-        bend(p, S.J.chest, ax, 0, az, k * 0.13);
-        bend(p, S.J.neck, ax, 0, az, -k * 0.16);
-      },
-      fx,
-      fz,
-      lx,
-      lz,
-    );
-  }
-  // properly down behind cover: the game counts on a head no higher than a sill
-  const low = smooth(clamp(op.crouch || 0, 0, 1)) * (1 - X.air);
-  if (low > 0.01 && st === 'up' && !c.body.knee) {
-    keepFeet(
-      c,
-      () => {
-        p.p[0] -= fx * 0.07 * low;
-        p.p[1] -= (0.25 + (c.ed || 0)) * low; // c.ed: until his eyes are where he looks from
-        p.p[2] -= fz * 0.07 * low;
-        p.sub(0);
-        bend(p, S.J.spine, lx, 0, lz, 0.1 * low);
-        bend(p, S.J.spine1, lx, 0, lz, 0.13 * low);
-        bend(p, S.J.chest, lx, 0, lz, 0.08 * low);
-        bend(p, S.J.neck, lx, 0, lz, -0.27 * low);
-      },
-      fx,
-      fz,
-      lx,
-      lz,
-    );
+  const over =
+    Math.abs(X.lean) > 0.02 && st === 'up'
+      ? () => {
+          const w = op.yaw + PI,
+            rx = -Math.cos(w),
+            rz = Math.sin(w), // his right, seen from above
+            ax = Math.sin(w),
+            az = Math.cos(w),
+            k = X.lean;
+          p.p[0] += rx * k * 0.17;
+          p.p[1] -= Math.abs(k) * 0.035;
+          p.p[2] += rz * k * 0.17;
+          p.sub(0);
+          bend(p, S.J.spine, ax, 0, az, k * 0.1);
+          bend(p, S.J.spine1, ax, 0, az, k * 0.16);
+          bend(p, S.J.chest, ax, 0, az, k * 0.13);
+          bend(p, S.J.neck, ax, 0, az, -k * 0.16);
+        }
+      : null;
+  // properly down behind cover: on one knee, or walking low (crouch.js)
+  X.down = damp(X.down || 0, clamp(op.crouch || 0, 0, 1), op.crouch < X.down ? 9 : 16, dt); // a body takes a moment longer than the eyes
+  const low = smooth(op.civ ? clamp(op.crouch || 0, 0, 1) : X.down) * (1 - X.air),
+    down = low > 0.01 && st === 'up' && !c.body.knee;
+  c.stance.low = down ? low : 0;
+  if (down && !op.civ) crouch(c, dt, low, over);
+  else {
+    c.stance.w = c.stance.t = c.stance.k = 0;
+    c.stance.on = false;
+    if (over) keepFeet(c, over, fx, fz, lx, lz);
+    if (down)
+      keepFeet(
+        c,
+        () => {
+          p.p[0] -= fx * 0.07 * low;
+          p.p[1] -= (0.25 + (c.ed || 0)) * low; // c.ed: until his eyes are where he looks from
+          p.p[2] -= fz * 0.07 * low;
+          p.sub(0);
+          bend(p, S.J.spine, lx, 0, lz, 0.1 * low);
+          bend(p, S.J.spine1, lx, 0, lz, 0.13 * low);
+          bend(p, S.J.chest, lx, 0, lz, 0.08 * low);
+          bend(p, S.J.neck, lx, 0, lz, -0.27 * low);
+        },
+        fx,
+        fz,
+        lx,
+        lz,
+      );
   }
   // off the ground: over a sill, down a hole, a jump. Knees up in front, then feeling for the floor
   const a = c.drive.air;
