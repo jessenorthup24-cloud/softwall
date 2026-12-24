@@ -94,7 +94,9 @@ export function litSkin(map, tex, bare) {
       #ifdef BARE
       if ((vMat < .5 || vMat > 8.5) && vBind.y > 1.03) { // one shirt, whatever pattern the jacket under it had
         float wr = hairN(vec2(vBind.x*38. + vBind.z*30., vBind.y*30.)), th = hairN(vec2(vBind.x*900. + vBind.z*700., vBind.y*900.));
-        alb.rgb = uWear[0]*(.62 + .10*wr + .05*th); orm = vec3(1., .86, 0.); }
+        float rib = .5 + .5*sin(abs(vBind.x) > .3 ? atan(vBind.y - 1.135, vBind.z - .19)*90. : atan(vBind.x, vBind.z - .03)*150.), seam = (vUv.y - .5)*7.;
+        alb.rgb = uWear[0]*(.62 + .10*wr + .06*th)*mix(.86, 1.05, smoothstep(.12, .72, vUv.x))*(1. - .20*rib*smoothstep(.52, .60, vUv.y))*(1. - .32*exp(-seam*seam));
+        orm = vec3(mix(.8, 1., smoothstep(.1, .5, vUv.x)), .9, 0.); }
       float shine, shut; if (vMat > 6.5 && vMat < 8.5) { alb.rgb = paint(uWear[2]*.8, shine, shut); orm = vec3(1.-.8*shut, 1.-shine, 0.); }
       #endif
       ao = mix(1., orm.r, .85);
