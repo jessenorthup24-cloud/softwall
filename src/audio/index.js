@@ -797,6 +797,13 @@ export const audio = {
     boomPend = null;
     return (tap = on ? { t: 0, voices: [], moves: [], inside: null } : null);
   },
+  /** what is heard right now as a track for a recorder: {track, end()}, or null */
+  live() {
+    if (!ready || !ctx.createMediaStreamDestination) return null;
+    const d = ctx.createMediaStreamDestination();
+    master.connect(d);
+    return { track: d.stream.getAudioTracks()[0], end: () => master.disconnect(d) };
+  },
   /** the wind outside and the hum of a room, for the same list */
   beds: () => [bank.get('s|windOut|0'), bank.get('s|roomTone|0')],
   // is anything to be heard, or does the browser still wait for a first click?
@@ -1043,7 +1050,9 @@ export const audio = {
       if (ph === 'prep' && s <= 3 && s > 0) audio.play('countdown', { rate: 1 + (3 - s) * 0.122 });
       else if (((ph === 'prep' && s <= 6) || (ph === 'action' && s <= 10 && !pl)) && s > 0) start(get('s|tick|0'), { vol: 0.4, bus: bus.ui, pr: 4 });
     }
-    setMusic(ph === 'menu' ? 'mTitle' : ph === 'prep' ? 'mPrep' : ph === 'action' && (m.time < 30 || pl || G.rescue?.stage === 'out') ? 'mTense' : '');
+    setMusic(
+      ph === 'menu' ? 'mTitle' : ph === 'prep' ? 'mPrep' : ph === 'action' && (m.time < 30 || pl || G.rescue?.stage === 'out') ? 'mTense' : '',
+    );
   },
 };
 const loops = new Set();

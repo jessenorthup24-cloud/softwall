@@ -208,7 +208,9 @@ export function init() {
   for (const t of ['pointerdown', 'mousedown', 'mouseup', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'click', 'contextmenu'])
     root.addEventListener(t, e => e.stopPropagation(), { passive: true });
   // Buttons answer when the finger lifts. Waiting for the browser's click would lose taps made right after a drag on the timeline
-  let tap = null;
+  let tap = null,
+    echo = 0, // until when a click is only the browser's echo of a tap that was answered already
+    own = false;
   root.addEventListener('pointerdown', e => {
     const b = e.pointerType !== 'mouse' && e.target.closest?.('button');
     tap = b ? { b, id: e.pointerId, x: e.clientX, y: e.clientY } : null;
@@ -217,9 +219,28 @@ export function init() {
     const t = tap;
     if (!t || t.id !== e.pointerId) return;
     tap = null;
-    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) < 24) t.b.click();
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) >= 24) return;
+    echo = e.timeStamp + 900;
+    own = true;
+    try {
+      t.b.click();
+    } finally {
+      own = false;
+    }
   });
-  root.addEventListener('touchend', e => e.cancelable && e.preventDefault(), { passive: false });
+  // The browser sends a click after the tap, to whatever is under the finger by then. When the tap put another page there, that was a second button:
+  // "Export" also pressed the "Stop" that took its place. The time is the tap's own, however long the work in between took
+  for (const t of ['mousedown', 'mouseup', 'click'])
+    addEventListener(
+      t,
+      e => {
+        if (own || e.timeStamp > echo || e.target.download) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      },
+      true,
+    );
+  root.addEventListener('touchend', e => e.cancelable && e.target.tagName !== 'VIDEO' && e.preventDefault(), { passive: false }); // a video has buttons of its own
   // the tap that closed a replay must not press whatever appears underneath
   addEventListener(
     'click',
