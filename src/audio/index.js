@@ -4,9 +4,12 @@ import { settings } from '../ui/settings.js';
 import { pack } from './pack.js';
 import { places, reach, refill } from './place.js';
 import { KINDS, baseKind, quiet } from './kinds.js';
+import { say } from './say.js';
+import { talk, initTalk, chiefSays } from './talk.js';
 /* Playback: a pool of voices (lowpass -> gain -> pan) into world / own / ui / music / ambience buses, then ducking, a deafness filter and a limiter.
    Every voice also sends to the room it is made in and the one we stand in (place.js).
-   Guns, hands, boots, impacts and blasts are files (pack.js, tools/sound). Menus, music, voices and wind are synthesised here in idle slices;
+   Guns, hands, boots, impacts and blasts are files (pack.js, tools/sound), so is everything that is said (say.js, talk.js, tools/voice). Menus,
+   music and wind are synthesised here in idle slices;
    the same synth stands in for a file that did not arrive. */
 let ctx = null,
   bus = {},
@@ -47,7 +50,6 @@ let inside = 0,
   rx = 1,
   rz = 0,
   steps = 0,
-  radioT = 0,
   ringSrc = null;
 const VAR = {
   step_above: 3,
@@ -75,7 +77,6 @@ const VAR = {
   bounce: 2,
   whizz: 3,
   debris: 2,
-  bark: 6,
   cloth: 3,
   hammer: 2,
   hit: 2,
@@ -207,7 +208,6 @@ const VOL = {
   step_metal: 0.55,
   whizz: 0.6,
   debris: 0.6,
-  bark: 0.42,
   squelch: 0.3,
   cloth: 0.2,
   ads: 0.22,
@@ -696,6 +696,68 @@ function duck(node, to, back, at = 0.004) {
   g.setTargetAtTime(node._v ?? 1, t + 0.05, back);
 }
 
+/** A spoken line. o: {v: whose recordings, text, radio: in the ear and not in the room, pos, vol, rate}. Returns {on, dur, stop()}, or null if there is
+   no recording of it. The very first time it takes a moment to decode, so it may start a few hundredths late */
+const LATER = {};
+function speak(o) {
+  if (!o.text || !(settings.voices > 0) || (!tap && ctx.state !== 'running')) return null;
+  const dur = say.length(o.v, o.text),
+    b = dur && say.line(ctx, o.v, o.text);
+  if (!b) return null;
+  let v = null,
+    id = 0,
+    off = false;
+  const how = {
+    pos: o.radio ? null : o.pos,
+    vol: (o.radio ? 0.5 : 0.95) * (o.vol ?? 1) * settings.voices,
+    rate: o.rate || 1,
+    bus: o.radio ? bus.own : bus.world,
+    wet: o.radio ? 0 : 0.45,
+    pr: o.radio ? 7 : 6,
+    ref: 3.6,
+  };
+  if (tap) {
+    // written down for a film: the sound itself may follow, mix.js waits for it
+    const n = tap.voices.length;
+    start({ buf: LATER, at: 0, dur }, how);
+    const q = tap.voices[n];
+    if (q) {
+      q.buf = null;
+      Promise.resolve(b).then(
+        x => (q.buf = x),
+        () => {},
+      );
+    }
+    return null;
+  }
+  const go = x => {
+      if (off) return;
+      v = start(x, how);
+      id = v?.id;
+    },
+    h = {
+      dur: dur / how.rate,
+      get on() {
+        return !off && (!v || (v.id === id && !!v.src));
+      },
+      stop(t = 0.05) {
+        if (off) return;
+        off = true;
+        if (!v || v.id !== id || !v.src) return;
+        v.g.gain.setTargetAtTime(0.0001, ctx.currentTime, t / 3);
+        try {
+          v.src.stop(ctx.currentTime + t * 2);
+        } catch {}
+      },
+    };
+  b.then
+    ? b.then(go, e => {
+        off = true;
+        console.warn('[audio] ' + e.message);
+      })
+    : go(b);
+  return h;
+}
 // the synth's shot, for the first seconds and for a missing file
 function oldShot(stats, pos, own, op, sm, pace = 1) {
   const cls = S.gunClass({ ...stats, suppressed: sm }, stats.cls || G.arsenal.families?.[op?.spec?.family]?.cls),
@@ -764,6 +826,7 @@ export const audio = {
   },
   play(name, o = {}) {
     if (!ready) return null;
+    if (name === 'say') return speak(o);
     let vol = 1,
       rt = 1;
     const al = ALIAS[name];
@@ -786,7 +849,7 @@ export const audio = {
       blast(o.pos, n === 'bigExplosion' ? 1.6 : 1);
     }
     if (n === 'flashbang') duckAll(0.35, 0.5);
-    const ui = !o.pos && !o.own && /^(click|back|equip|tick|squelch|bark|win|lose|start|countdown|ping|static|hit|hitarm|head|kill)$/.test(n);
+    const ui = !o.pos && !o.own && /^(click|back|equip|tick|squelch|win|lose|start|countdown|ping|static|hit|hitarm|head|kill)$/.test(n);
     return start(pick(n), {
       pos: o.own && !boom ? null : o.pos,
       vol:
@@ -886,6 +949,8 @@ export const audio = {
   },
   listener() {},
   music: setMusic,
+  say,
+  chiefSays,
   update(dt) {
     if (!ready) return;
     const c = G.camera,
@@ -918,6 +983,7 @@ export const audio = {
     }
     for (const h of loops) h.tick();
     if (ctx.state !== 'running') return;
+    talk.tick();
     // slow motion drags everything down with it, not quite as far as the picture
     const sl = Math.max(0.4, Math.pow((G.timeScale ?? 1) * (G.slow ?? 1), 0.7));
     if (Math.abs(sl - slow) > 0.015) {
@@ -1374,15 +1440,7 @@ export async function initAudio() {
     audio.play('cloth', { own: e.own, pos: e.pos, vol: 1.4 });
     audio.play('step_wood', { own: e.own, pos: e.pos, vol: 0.5, delay: 0.28 });
   });
-  G.on('bark', e => {
-    if (e.op && e.op.team !== G.match.side && !limited('eb', 700)) audio.play('bark', { pos: e.op.eye || e.op.pos, vol: 0.9, rate: 0.9 });
-  });
-  G.on('radio', () => {
-    const t = performance.now();
-    if (t - radioT < 900) return;
-    radioT = t;
-    audio.play('bark', { vol: 0.9 });
-  });
+  initTalk();
   G.on('spotted', () => {
     if (!limited('sp', 600)) audio.play('ping', { vol: 0.8 });
   });

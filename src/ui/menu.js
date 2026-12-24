@@ -859,8 +859,8 @@ S.settings = {
         slide('Master volume', 'volume', 0, 1, 0.05, pct, '', v);
         slide('Music', 'music', 0, 1, 0.05, pct, '', v);
         tog('Hit sounds', 'hitSound', 'Tick on hit, ding on headshot, crunch on kill');
-        if (G.brief?.voice?.available)
-          tog('Chief speaks', 'chiefVoice', 'Reads his report aloud with a voice from your device', on => (on ? G.brief.voice.say('Chief Strand. You read me fine.') : G.brief.voice.stop()));
+        slide('Voices', 'voices', 0, 1, 0.05, pct, 'Your team, the enemy, the hostage and the chief');
+        tog('Chief speaks', 'chiefTalk', 'Reads his report aloud over the radio', on => (on ? G.brief?.voice.say('Chief Strand. You read me fine.') : G.brief?.voice.stop()));
         const e = row('Test', 'Your gun, then a headshot');
         btn(
           e,

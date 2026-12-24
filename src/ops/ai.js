@@ -140,6 +140,13 @@ const say = {
   lost: p => `Lost him, last seen ${where(p)}`,
   suppress: () => 'Covering, move',
   go: () => pick(['Go, go', 'Moving in']),
+  startled: () => pick(['That was close', 'What blew up?']),
+  kill: () => pick(['Got one', 'Target down', 'That one is done']),
+  hurt: () => pick(['I am hit', 'Taking fire']),
+  stunned: () => pick(['Cannot see', 'I am blind']),
+  grenade: () => pick(['Grenade!', 'Grenade, get out']),
+  reload: () => pick(['Reloading', 'Changing mags']),
+  wallbang: () => 'Shooting through the wall',
 };
 // ---------------------------------------------------------------- shared helpers
 const eyeOf = (o, out) => out.copy(o.eye),

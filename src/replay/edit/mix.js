@@ -19,6 +19,7 @@ export function hush(tape, t) {
 export async function mix(tape, len) {
   const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!OC || !tape) return null;
+  await G.audio.say.settled(); // a spoken line may still be on its way
   const c = new OC(2, Math.max(1, Math.ceil(len * RATE)), RATE),
     N = chain(c, 0.9),
     P = G.audio.places,

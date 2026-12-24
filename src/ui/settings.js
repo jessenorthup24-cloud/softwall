@@ -69,7 +69,8 @@ export const DEFAULTS = {
   helmetCams: true,
   camSize: 1,
   killCam: true,
-  chiefVoice: false,
+  voices: 1, // how loud people speak, 0: not at all
+  chiefTalk: true,
   orderSlow: !!globalThis.matchMedia?.('(pointer:coarse)').matches, // time slows a little while the orders wheel is open
 };
 export const ENEMY = { red: '#ff5140', yellow: '#ffd83a', magenta: '#ff5ad6', cyan: '#3fe6e0' },

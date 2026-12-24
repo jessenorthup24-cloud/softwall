@@ -1540,59 +1540,6 @@ const S = {
     return norm(o, 0.32);
   },
   // pseudo speech: glottal pulses through moving formants, squeezed into a radio band. The words are on screen.
-  bark() {
-    const o = buf(0.95);
-    const f0 = 96 + R() * 48,
-      syl = 3 + ((R() * 3) | 0),
-      V = [
-        [730, 1090],
-        [530, 1840],
-        [270, 2290],
-        [570, 840],
-        [440, 1020],
-        [660, 1720],
-      ];
-    let t = 0.06,
-      y1 = 0,
-      z1 = 0,
-      y2 = 0,
-      z2 = 0,
-      ph = 0;
-    for (let s = 0; s < syl; s++) {
-      const d = 0.085 + R() * 0.07,
-        [a, b] = V[(R() * 6) | 0],
-        [c, e] = V[(R() * 6) | 0],
-        n0 = (t * SR) | 0,
-        n = (d * SR) | 0;
-      if (n0 + n > o.length) break;
-      for (let i = 0; i < n; i++) {
-        const u = i / n,
-          A = Math.sin(Math.PI * Math.pow(u, 0.6)),
-          F1 = a + (c - a) * u * 0.6,
-          F2 = b + (e - b) * u * 0.6;
-        ph += (f0 * (1.15 - (0.25 * (s + u)) / syl)) / SR;
-        if (ph > 1) ph -= 1;
-        const g = (ph < 0.12 ? 1 - ph * 8 : -0.02) + N() * 0.08,
-          k1 = (TAU * F1) / SR,
-          k2 = (TAU * F2) / SR;
-        z1 += k1 * (g - y1 - z1 * 0.12);
-        y1 += k1 * z1;
-        z2 += k2 * (g - y2 - z2 * 0.1);
-        y2 += k2 * z2;
-        o[n0 + i] += (y1 * 0.6 + y2 * 0.5) * A;
-      }
-      t += d + (R() > 0.6 ? 0.05 : 0.012);
-      noise(o, SR, t - 0.012, 0.35, 0.008, [['hp', 2600]]);
-    }
-    bq(o, SR, 'hp', 480);
-    bq(o, SR, 'lp', 2900);
-    drive(norm(o, 1), 2.6);
-    for (let i = 0; i < (t + 0.02) * SR && i < o.length; i++) o[i] += N() * 0.035;
-    const q = noise;
-    q(o, SR, 0, 0.5, 0.012, [['bp', 2100, 0.8]]);
-    q(o, SR, Math.min(t, 0.85), 0.55, 0.022, [['bp', 1900, 0.7]]);
-    return norm(o, 0.42);
-  },
   // loops (made seamless by crossfading the end into the start)
   *drone() {
     const n = 1.2,
