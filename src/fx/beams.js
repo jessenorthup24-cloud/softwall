@@ -60,7 +60,8 @@ export const beams = {
     this.solve(b);
     return b;
   },
-  addHole(c, au, av, r, gain = 1, rv = 0) {
+  // p, q: the wall and, for a hole in the boards of an opening, that opening. solve() asks there whether the hole still exists
+  addHole(c, au, av, r, gain = 1, rv = 0, p = null, q = null) {
     if (rv)
       this.drop(
         b =>
@@ -72,9 +73,10 @@ export const beams = {
     let dyn = 0,
       old = null;
     for (const b of list) {
-      if (b.stat) continue;
+      if (b.stat || b.gone) continue;
       dyn++;
       if (!old || b.born < old.born) old = b;
+      if (b.p !== p || b.q !== q) continue;
       const d = Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z);
       if (d < Math.max(b.r, r) * 0.9 + 0.03 && Math.abs(b.hu.dot(au)) > b.r * 0.9) {
         const R = Math.min(1.2, Math.max(b.r, r, Math.sqrt(b.r * b.r + r * r)));
@@ -98,7 +100,9 @@ export const beams = {
       list.push(b);
     }
     b.id = null;
-    b.stat = false;
+    b.stat = b.gone = false;
+    b.p = p;
+    b.q = q;
     b.x = c.x;
     b.y = c.y;
     b.z = c.z;
@@ -112,7 +116,9 @@ export const beams = {
     this.solve(b);
     return b;
   },
+  // trace() may move or resize a shaft with its hole, or set gone when nothing is left of the hole
   solve(b) {
+    if (b.gone) return;
     dirty = true;
     b.len = this.trace ? this.trace(b) : 0;
   }, // world supplies trace(): 0 = no sun here
@@ -154,6 +160,8 @@ export const beams = {
   },
   update() {
     if (!dirty) return;
+    dirty = false;
+    this.drop(b => b.gone);
     dirty = false;
     const s = U.uSunDir.value;
     let n = 0;
