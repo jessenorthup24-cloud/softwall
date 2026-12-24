@@ -15,7 +15,7 @@ export const MARKERS = [
 ];
 const a = new V(),
   me = () => G.player.op,
-  mates = () => G.ops.list.filter(o => o.team === G.match.side && !o.isPlayer),
+  mates = () => G.ops.list.filter(o => o.team === G.match.side && !o.isPlayer && !o.civ),
   up = o => standing(o) && !(o.riseT > G.time),
   has = (L, k) => L.some(o => o.gear?.[k] > 0),
   num = (L, k) => L.reduce((n, o) => n + (o.gear?.[k] || 0), 0);
@@ -112,12 +112,19 @@ const WHY = {
   plant() {
     const M = G.match;
     if (M.side !== 'attack') return 'Attackers only';
+    if (G.rescue?.on) return 'No charge on this job';
     return M.plant.state === 'none' ? (M.busyPlanting() ? 'Being planted now' : null) : 'Planted already';
   },
   disarm() {
     const M = G.match;
     return M.side !== 'defend' ? 'Defenders only' : M.plant.state === 'planted' ? null : 'Nothing to disarm';
   },
+  free() {
+    const Z = G.rescue;
+    return !Z?.on ? 'Nobody to free' : Z.stage !== 'in' ? 'Free already' : !Z.seen ? 'Find them first' : null;
+  },
+  stay: () => (G.rescue?.stage === 'out' ? null : 'Not with us yet'),
+  come: () => (G.rescue?.stage === 'out' ? null : 'Not with us yet'),
   revive(L) {
     const n = G.ops.list.filter(o => o.downed && o.team === G.match.side && !o.isPlayer);
     return !n.length ? 'Nobody is down' : null;
@@ -128,6 +135,7 @@ function check(id, L, c) {
   const [k, sub] = id.split(':'),
     w = WHY.phase(k);
   if (w) return w;
+  if (k === 'stay' || k === 'come') return WHY[k]();
   if (!L.length) return 'Nobody there can hear you';
   if (k === 'frag' || k === 'smoke' || k === 'flash') return WHY.nade(L, c, k);
   if (k === 'plan') return queue.aside(L).length ? null : 'No plan to go back to';
@@ -182,6 +190,11 @@ function options(ctx, group = squad.sel) {
   if (queue.aside(L).length) r[7].sub = [O('follow', 'Follow me', 'arrow'), O('plan', 'Back to the plan', 'pin')];
   // the ninth place belongs to the job of the moment, only while there is one
   if (!WHY.revive(L)) r.push(O('revive', 'Pick him up', 'plus'));
+  else if (G.rescue?.on) {
+    const Z = G.rescue;
+    if (Z.stage === 'out') r.push(Z.host.brain.wait ? O('come', 'Hostage, come', 'follow') : O('stay', 'Hostage, wait', 'hold'));
+    else if (Z.seen) r.push(O('free', 'Free the hostage', 'follow'));
+  }
   else if (d ? G.match.plant.state === 'planted' : G.match.plant.state === 'none' && (c.kind === 'plant' || G.match.site?.rooms.includes(c.room?.id)))
     r.push(d ? O('disarm', 'Disarm it', 'defuse') : O('plant', 'Plant it', 'bomb'));
   memo = { c, key, t: G.time, r };
@@ -205,6 +218,7 @@ const ACK = {
   cover: c => (it(c) ? `Covering ${it(c)}` : 'Got you covered'),
   move: c => `Moving, ${it(c) || 'over there'}`,
   plant: () => 'Going to plant',
+  free: () => 'Going for the hostage',
   disarm: () => 'Going for the charge',
   revive: (c, s, T) => `Going for ${T?.who?.name || 'him'}`,
   fortify: c => (c.opening ? `Boards, ${it(c)}` : `Steel, ${it(c)}`),
@@ -227,6 +241,12 @@ function issue(id, { ctx, group, go = 'now' } = {}) {
   if (k === 'plan') {
     queue.back(L);
     orders.say(who, 'Back to the plan', 'check');
+    memo = null;
+    G.emit('squadOrder', { id, group: g, ctx: c, ok: true });
+    return { ok: true };
+  }
+  if (k === 'stay' || k === 'come') {
+    G.rescue.tell(k === 'stay');
     memo = null;
     G.emit('squadOrder', { id, group: g, ctx: c, ok: true });
     return { ok: true };
@@ -389,6 +409,7 @@ export const squad = {
     return W.length;
   },
   plan: queue.load,
+  brood: () => (G.rescue?.stage === 'out' && standing(G.rescue.host) && !G.rescue.host.brain.wait ? G.rescue.host : null),
   colorOf: o => (o ? MARKERS[mates().indexOf(o)]?.lit : null) || null,
   statusOf: o =>
     !o || !standing(o) || !o.orders || o.orders.done || (G.match.phase !== 'action' && G.match.side === 'attack')

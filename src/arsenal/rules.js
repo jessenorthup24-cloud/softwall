@@ -382,6 +382,19 @@ export function apply(spec, slot, id) {
       })),
   };
 }
+// the same gun with a suppressor on it, or as it is when none goes on
+const cans = {};
+export function silenced(spec) {
+  if (!spec?.family || !families[spec.family] || stats(spec).suppressed) return spec;
+  const F = families[spec.family],
+    k = spec.family,
+    L = (cans[k] ||= ['muzzle', 'barrel'].flatMap(s => (F.slots[s]?.options || []).filter(o => /Suppress|Can(_|$|\d)|Silenc/.test(o.id)).map(o => [s, o.id])));
+  for (const [s, id] of L) {
+    const r = apply(spec, s, id).spec;
+    if (r?.parts?.[s] === id && stats(r).suppressed) return r;
+  }
+  return spec;
+}
 // can this slot take anything on the current build (directly, or by swapping parts around it)
 export function canFit(spec, slot) {
   const F = families[spec?.family];

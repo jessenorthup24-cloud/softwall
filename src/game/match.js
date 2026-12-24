@@ -4,6 +4,7 @@ import { player as P } from './player.js';
 import { gadgets } from './gadgets.js';
 import { MODELS } from './boxkit.js';
 import { pickups } from './pickups.js';
+import { siteMarks } from '../house/overlay.js';
 const V = THREE.Vector3,
   NAMES = { attack: ['Ridge', 'Mercer', 'Kova', 'Juno', 'Halden', 'Pike'], defend: ['Brick', 'Tully', 'Sable', 'Otto', 'Wren', 'Dutch'] };
 export const T = { prep: 20, action: 165, fuse: 40, plant: 5, defuse: 6, end: 9 };
@@ -16,6 +17,7 @@ let endT = 0,
 const other = s => (s === 'attack' ? 'defend' : 'attack');
 export const match = {
   phase: 'menu',
+  mode: 'siege', // or 'rescue': one mission, see src/rescue
   side: 'attack',
   round: 0,
   score: [0, 0],
@@ -56,6 +58,8 @@ export const match = {
       look: s?.look,
     });
     return {
+      mode: 'siege',
+      quiet: true, // rescue: everybody of ours with a suppressor on
       difficulty: 'veteran',
       startSide: 'attack',
       site: null,
@@ -72,7 +76,10 @@ export const match = {
     this.round = 0;
     this.score = [0, 0];
     this.stats = { kills: 0, deaths: 0, headshots: 0, damage: 0, score: 0, plants: 0, defuses: 0, breaches: 0, downs: 0, revives: 0 };
-    this.side = this.cfg.startSide;
+    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : 'siege';
+    this.side = this.mode === 'rescue' ? 'attack' : this.cfg.startSide;
+    this.maxRounds = this.mode === 'rescue' ? 1 : 5;
+    this.winsNeeded = this.mode === 'rescue' ? 1 : 3;
     this.result = null;
     first = true;
     const need = new Set([this.cfg.attack, this.cfg.defend].flatMap(l => [l.primary?.family, l.secondary?.family]).filter(Boolean));
@@ -86,6 +93,10 @@ export const match = {
     this.loading = false;
     if (tk !== token) return;
     await this.startRound();
+  },
+  // what goes along on a quiet job
+  hush(spec) {
+    return this.mode === 'rescue' && this.cfg.quiet ? G.arsenal.silenced?.(spec) || spec : spec;
   },
   async startRound() {
     const tk = token;
@@ -102,6 +113,7 @@ export const match = {
     this.reinforceLeft.defend = 10;
     endT = 1e9;
     gadgets.reset();
+    G.rescue?.reset();
     G.ops.clear();
     G.world.reset();
     G.fx.reset?.();
@@ -112,12 +124,18 @@ export const match = {
     const L = G.world.layout,
       sites = L.sites;
     this.site = (this.cfg.site && sites.find(s => s.id === this.cfg.site)) || sites[Math.floor(Math.random() * sites.length)];
+    const Z = this.mode === 'rescue' ? G.rescue : null;
+    Z?.prepare(this.cfg, this.site);
+    siteMarks.value = Z ? 0 : 1;
     const n = this.cfg.teamSize,
+      nf = Z ? Z.crew(n) : n,
       me = this.side,
       foe = other(me),
-      load = this.cfg[me],
+      hush = s => this.hush(s),
+      load = { ...this.cfg[me], primary: hush(this.cfg[me].primary), secondary: hush(this.cfg[me].secondary) },
       skill = this.cfg.difficulty;
     const spots = team => {
+      if (Z && team === foe) return Z.places(nf);
       if (team === 'defend') return this.site.defend.map(p => ({ pos: p, yaw: Math.random() * 6.28 }));
       const S = L.spawns.attack,
         i0 = (team === me ? this.cfg.spawn || 0 : Math.floor(Math.random() * S.length)) % S.length,
@@ -174,7 +192,7 @@ export const match = {
         pos: new V(...s.pos),
         yaw: s.yaw,
         name: NAMES[team][i % 6],
-        spec: G.arsenal.randomSpec?.(team, i) || load.primary,
+        spec: (team === me ? hush(G.arsenal.randomSpec?.(team, i)) : G.arsenal.randomSpec?.(team, i)) || load.primary,
         isPlayer: false,
         skill: team === me ? 'veteran' : skill,
         index: i,
@@ -183,7 +201,11 @@ export const match = {
       return o;
     };
     for (let i = 1; i < n; i++) mk(me, i, mine[i % mine.length]);
-    for (let i = 0; i < n; i++) mk(foe, i, theirs[i % theirs.length]);
+    for (let i = 0; i < nf; i++) mk(foe, i, theirs[i % theirs.length]);
+    // a man who comes later in the round
+    let more = nf;
+    this.recruitGuard = (p, yaw) => mk(foe, more++, { pos: [p.x, p.y, p.z], yaw });
+    Z?.begin();
     this.time = T.prep;
     endT = 0;
     pickups.scatter();
@@ -192,9 +214,9 @@ export const match = {
   },
   beginAction() {
     P.control = true;
-    this.time = T.action;
+    this.time = this.mode === 'rescue' ? G.rescue.TIME.in : T.action;
     P.edge = 0;
-    this.aiMines();
+    if (this.mode !== 'rescue') this.aiMines();
     this.setPhase('action');
   },
   // defending bots that carry trip mines rig the site's open doorways
@@ -309,6 +331,7 @@ export const match = {
     token++;
     G.timeScale = 1;
     gadgets.reset();
+    G.rescue?.reset();
     pickups.clear();
     P.safe = false;
     G.ops.clear();
@@ -330,7 +353,8 @@ export const match = {
     const o = G.ops,
       d = o.damage.bind(o);
     o.damage = (op, h) => {
-      if (!op || !this.canFight(op) || (this.phase === 'end' && op.isPlayer)) return { killed: false };
+      if (!op || !this.canFight(op) || (this.phase === 'end' && (op.isPlayer || op.civ))) return { killed: false };
+      if (op.civ) h = G.rescue.hurt(op, h);
       if (op.isPlayer && P.plate > 0 && h.zone !== 'head' && h.shooter) {
         const take = Math.min(P.plate, h.amount * 0.7);
         P.plate -= take;
@@ -361,6 +385,7 @@ export const match = {
       if (this.time <= 0) this.beginAction();
       return;
     }
+    if (this.phase === 'action' && this.mode === 'rescue') return G.rescue.tick(dt);
     if (this.phase === 'action') {
       const pl = this.plant,
         A = up('attack'),

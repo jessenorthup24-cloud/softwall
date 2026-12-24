@@ -259,6 +259,31 @@ export function hands(c) {
   armTo(p, 'L', x, y, z, lx - fx * 0.3, -0.4, lz - fz * 0.3, 0.95, hq, w);
   p.fk();
 }
+/** the hostage: hands behind the head while held, over the head while it is loud, else they swing as they will */
+export function scared(c) {
+  if (c.state !== 'up') return;
+  const op = c.op,
+    B = op.brain,
+    want = op.held ? 1 : B?.fearT > G.time ? 0.85 : 0;
+  c.fear = damp(c.fear || 0, want, want ? 7 : 4, 1 / 60);
+  if (c.fear < 0.03) return;
+  const p = c.target,
+    w = smooth(c.fear),
+    yaw = c.root.yaw,
+    fx = Math.sin(yaw),
+    fz = Math.cos(yaw),
+    lx = fz,
+    lz = -fx,
+    h = S.J.head * 3,
+    low = op.held ? 0.03 : 0.12;
+  bend(p, S.J.neck, lx, 0, lz, 0.22 * w);
+  for (const s of ['L', 'R']) {
+    const g = s === 'L' ? 1 : -1;
+    handQ(hq, s, -lx * g * 0.75 - fx * 0.2, 0.35, -lz * g * 0.75 - fz * 0.2, fx * 0.7, -0.5, fz * 0.7);
+    armTo(p, s, p.wp[h] + lx * g * 0.12 - fx * 0.07, p.wp[h + 1] + low, p.wp[h + 2] + lz * g * 0.12 - fz * 0.07, lx * g + fx * 0.35, 0.25, lz * g + fz * 0.35, 0.95, hq, w);
+  }
+  p.fk();
+}
 const KF = new Float32Array(14);
 function keepFeet(c, f, fx, fz, lx, lz) {
   const p = c.target;

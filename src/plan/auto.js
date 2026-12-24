@@ -60,7 +60,7 @@ function attack(mates, site) {
     .map(o => (S.has(o.rooms[0]) ? { in: o.sides[0], out: o.sides[1] } : { in: o.sides[1], out: o.sides[0] }))
     .filter(d => nav.cell(d.in, 2, true) >= 0 && nav.cell(d.out, 2, true) >= 0);
   const used = [],
-    plant = mates.length > 1 ? 1 : 0;
+    plant = G.rescue?.on ? -1 : mates.length > 1 ? 1 : 0;
   mates.forEach((m, i) => {
     const g = m.op.gear || {},
       can = q => !q.wall || (g.breach > 0 && used.filter(u => u.wall).length < 2),

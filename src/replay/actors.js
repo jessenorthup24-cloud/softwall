@@ -282,14 +282,14 @@ export class Cast {
         }
       });
       if (!near || !x) return;
-      if (bn < 12 && i !== first) {
+      if (bn < MAXOPS && i !== first) {
         const rag = a.fl & FL.rag,
           c = rag ? a.P[0] : a.pos,
           y = rag ? G.world.floorAt(c.x, c.z, c.y + 0.1) : c.y;
         if (isFinite(y)) x.blob.setMatrixAt(bn++, M.compose(p.set(c.x, y + 0.012, c.z), QI, v.set(rag ? 1.35 : 1, 1, rag ? 1.35 : 1)));
       }
-      if (a.fl & FL.tool && tn < 10) x.tool.setMatrixAt(tn++, M.compose(a.P[7], a.Q[7], ONE));
-      if (t >= a.flash && t < a.flash + 0.05 && fn < 10) {
+      if (a.fl & FL.tool && tn < MAXOPS) x.tool.setMatrixAt(tn++, M.compose(a.P[7], a.Q[7], ONE));
+      if (t >= a.flash && t < a.flash + 0.05 && fn < MAXOPS) {
         const z = a.guns[a.gi]?.def.m.muzzle || [0, 0.05, 0.5];
         p.set(z[0], z[1], z[2]).applyQuaternion(a.gunQ).add(a.gunP);
         const s = a.big ? 1.5 : 1;

@@ -510,6 +510,7 @@ function syncButtons() {
   }
 }
 const KIND = {
+  free: 'follow',
   defuse: 'defuse',
   plant: 'bomb',
   reinforce: 'reinforce',

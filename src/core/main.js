@@ -71,6 +71,9 @@ async function main() {
   await opt('../game/downed.js', async m => {
     await m.init();
   });
+  await opt('../rescue/index.js', async m => {
+    await m.init();
+  });
   await opt('../squad/index.js', async m => {
     await m.init();
   });
@@ -109,6 +112,7 @@ async function main() {
   S('audio', () => G.audio);
   S('hud', () => G.hud);
   S('downed', () => (G.match.phase === 'menu' ? null : G.downed));
+  S('rescue', () => (G.match.phase === 'menu' ? null : G.rescue));
   S('squad', () => (G.match.phase === 'menu' ? null : G.squad));
   S('plan', () => G.plan);
   S('wheel', () => G.wheel);

@@ -19,6 +19,7 @@ const V = THREE.Vector3,
   QI = new THREE.Quaternion(),
   sph = new THREE.Sphere(),
   fr = new THREE.Frustum();
+export const MANY = 26; // bodies in one round at most: a rescue brings in more of them as it goes
 export const RADIUS = 0.27,
   STAND = 1.74,
   CROUCH = 1.12,
@@ -106,12 +107,12 @@ export const ops = {
         vertexShader: 'varying vec2 u; void main(){ u=uv*2.-1.; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }',
         fragmentShader: 'varying vec2 u; void main(){ float k=1.-dot(u,u); gl_FragColor=vec4(.03,.02,.05,smoothstep(0.,.9,k)*.5); }',
       }),
-      12,
+      MANY,
     );
     blob.frustumCulled = false;
     blob.renderOrder = 1;
     G.scene.add(blob);
-    tool = new THREE.InstancedMesh(toolGeo(), litMaterial({ vertexColors: true, gloss: 0.5 }), 10);
+    tool = new THREE.InstancedMesh(toolGeo(), litMaterial({ vertexColors: true, gloss: 0.5 }), MANY);
     tool.frustumCulled = false;
     G.scene.add(tool);
     tool.visible = false;
@@ -121,7 +122,7 @@ export const ops = {
         fragAlbedo:
           'vec2 q=floor((vUv*2.-1.)*8.)/8.; float r=length(q), k=max(0.,1.-r)*max(0.,1.-min(abs(q.x),abs(q.y))*3.2)+max(0.,.42-r)*2.; if(k<.12) discard; alb.rgb=mix(vec3(3.4,1.1,.25),vec3(6.,5.,3.2),clamp(k*1.3,0.,1.)); alb.a=clamp(k*1.6,0.,1.);',
       }),
-      10,
+      MANY,
     );
     flashM.frustumCulled = false;
     flashM.visible = false;
@@ -132,13 +133,13 @@ export const ops = {
   fitGun(op, spec) {
     G.humans.equip(op, spec);
   },
-  spawn({ team, pos, yaw = 0, name, spec, isPlayer = false, skill = 'veteran', index, look }) {
-    const set = LOOKS[team],
-      n = this.list.filter(o => o.team === team).length,
+  spawn({ team, pos, yaw = 0, name, spec, isPlayer = false, skill = 'veteran', index, look, civ = false, brain }) {
+    const set = civ ? LOOKS.civ : LOOKS[team],
+      n = this.list.filter(o => o.team === team && !o.civ).length,
       lk = look ? set.find(l => l.id === look) || set[0] : set[(n + this.seed[team]) % set.length];
     let stats = null;
     try {
-      stats = G.arsenal.stats?.(spec);
+      stats = civ ? null : G.arsenal.stats?.(spec);
     } catch (x) {
       console.warn('ops stats', x);
     }
@@ -146,6 +147,7 @@ export const ops = {
     const op = {
       id: ++uid,
       team,
+      civ, // no soldier: the hostage of src/rescue. Counts for nothing that has to do with fighting
       name: name || lk.name,
       callsign: lk.name,
       look: lk.id,
@@ -204,7 +206,7 @@ export const ops = {
     op.animPos.copy(op.pos);
     op.root = new THREE.Group();
     op.root.matrixAutoUpdate = false;
-    if (!isPlayer) op.brain = new Brain(op);
+    if (!isPlayer) op.brain = brain ? brain(op) : new Brain(op);
     G.scene?.add(op.root);
     this.list.push(op);
     G.humans.spawn(op); // the body, the gun in his hands: src/body
@@ -236,7 +238,8 @@ export const ops = {
     if (h.zone === 'head' && !h.blast && h.amount > 40 && h.shooter?.team !== op.team) amt = Math.max(amt, 101);
     const sh = h.shooter;
     if (sh && !sh.isPlayer && !h.blast) {
-      if (!op.isPlayer) amt = Math.min(amt * TRADE[sh.team], 48);
+      if (op.civ) amt = Math.min(amt, 48);
+      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 1.6, 101) : Math.min(amt * TRADE[sh.team], 48); // caught unawares: no trade at all
       else if (h.zone === 'head' && G.match.cfg?.difficulty !== 'elite') amt = Math.min(amt, G.match.cfg?.difficulty === 'recruit' ? 38 : 62);
     } // bots trade slowly with each other so the player decides fights; no cheap one-taps on the player below elite
 
@@ -252,7 +255,7 @@ export const ops = {
       G.humans.hit(op, h, amt);
       return { killed: false };
     }
-    if (!op.downed && G.downed?.take?.(op, h, amt)) return { killed: false, downed: true };
+    if (!op.downed && !op.civ && G.downed?.take?.(op, h, amt)) return { killed: false, downed: true };
     this.kill(op, h);
     return { killed: true };
   },
@@ -473,7 +476,7 @@ export const ops = {
         }
       }
       op.visible = vis;
-      if (blob && vis && bn < 12) {
+      if (blob && vis && bn < MANY) {
         const p = op.ragdoll ? op.rig.P[0] : op.pos;
         let fy = p.y;
         if (op.ragdoll) {
@@ -487,7 +490,7 @@ export const ops = {
           blob.setMatrixAt(bn++, M.compose(b, QI, a));
         }
       }
-      if (flashM && vis && op.alive && op.flash > G.time && fn < 10) {
+      if (flashM && vis && op.alive && op.flash > G.time && fn < MANY) {
         const k = op.stats.pellets > 1 ? 1.5 : 1;
         flashM.setMatrixAt(fn++, M.compose(op.gunW, fq.copy(op.rig.gunQ).multiply(gq.setFromAxisAngle(FZ, op.flashR)), a.set(k, k, k)));
       }

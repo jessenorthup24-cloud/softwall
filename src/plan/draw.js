@@ -61,7 +61,8 @@ export const hatches = l => {
 };
 const cache = new Map();
 export function layers(level, site) {
-  const key = level + '|' + site?.id;
+  const Z = G.rescue?.on ? G.rescue : null,
+    key = level + '|' + site?.id + (Z ? '|out' + Z.exit.i : '');
   if (cache.has(key)) return cache.get(key);
   seed(91 + level * 7);
   const S = L(),
@@ -88,7 +89,7 @@ export function layers(level, site) {
       }
     }
     const x = add(ORANGE, 2.6);
-    for (const q of site.plant)
+    for (const q of Z ? [] : site.plant)
       if (levelAt(q[1]) === level) {
         ring(x, q[0], q[2], 0.42);
         stroke(x, q[0] - 0.2, q[2] - 0.2, q[0] + 0.2, q[2] + 0.2, 0.02, 0.03);
@@ -252,15 +253,22 @@ export function layers(level, site) {
     ln.forEach((t, i) => text(P, t, x, z + (i - (ln.length - 1) / 2) * s * 1.5, s));
   }
   if (level === 0) {
-    const e = S.spawns.attack;
+    const e = S.spawns.attack,
+      Z0 = G.rescue?.on ? G.rescue : null,
+      way = Z0 && add('#1f7d3a', 2.2);
     for (const s of e) {
       const x = s.pos[0],
         z = s.pos[2],
         h = Math.abs(x) > Math.abs(z);
       const X = h ? (x > 0 ? 10.4 : -10.3) : z > 0 ? -9.3 : 6.6,
         Z = h ? (x > 0 ? 6.6 : -7.4) : z > 0 ? 7.6 : -8.15;
-      if (h) s.name.split(' ').forEach((t, i) => text(yard, t, X, Z + i * 0.8, 0.5));
-      else text(yard, s.name, X, Z, 0.55);
+      const out2 = Z0 && e.indexOf(s) === Z0.exit.i,
+        P = out2 ? way : yard;
+      if (h) s.name.split(' ').forEach((t, i) => text(P, t, X, Z + i * 0.8, 0.5));
+      else text(P, s.name, X, Z, 0.55);
+      if (out2) {
+        text(way, 'Way out', X, Z + (h ? (x > 0 ? -1 : 2.2) : z > 0 ? 0.85 : -0.9), 0.46);
+      }
     }
   }
   // north

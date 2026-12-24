@@ -93,7 +93,7 @@ export const plantSpot = s => {
   let best = null,
     bd = 1e9;
   const site = G.match.site;
-  if (!site || !site.rooms.includes(roomAt(s.x, s.z, s.l)?.id)) return null;
+  if (!site || G.rescue?.on || !site.rooms.includes(roomAt(s.x, s.z, s.l)?.id)) return null;
   for (const q of site.plant) {
     const d = Math.hypot(q[0] - s.x, q[2] - s.z);
     if (levelAt(q[1]) === s.l && d < bd) {

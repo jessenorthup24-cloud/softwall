@@ -22,7 +22,7 @@ let root,
   roundT = 0,
   held = 0, // finger down on Watch replay since
   rePick = null;
-const cfg = { startSide: 'attack', difficulty: 'veteran', site: null, spawn: 0, ...store.get('setup', {}) };
+const cfg = { mode: 'siege', quiet: true, startSide: 'attack', difficulty: 'veteran', site: null, spawn: 0, ...store.get('setup', {}) };
 const click = n => G.audio.play?.(n || 'click'),
   $ = (t, c, p, h) => el(t, c, p, h);
 export function btn(p, label, fn, c = '', ic) {
@@ -169,6 +169,7 @@ const stay = () => (input.device === 'mouse' ? 4800 : 2600);
 const nextSide = () => {
   const m = G.match,
     s = m.score || [0, 0];
+  if (m.mode === 'rescue') return null;
   if (Math.max(...s) >= (m.winsNeeded || 3) || m.round >= (m.maxRounds || 5)) return null;
   return m.side === 'attack' ? 'defend' : 'attack';
 };
@@ -224,7 +225,7 @@ S.title = {
     btn(f, 'How to play', () => menu.show('how'), 'sm', 'hand');
     const w = $('div', 'ts', p);
     $('b', '', w).textContent = L().name || 'Marlowe Lane';
-    $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege, best of five`;
+    $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege or hostage rescue`;
   },
 };
 // ------------------------------------------------------------------ setup
@@ -239,23 +240,42 @@ S.setup = {
     const g = $('div', 'cols', p),
       a = $('div', 'col', g),
       b = $('div', 'col', g);
-    $('h3', '', a).textContent = 'Start as';
-    const sc = $('div', 'sides', a);
-    for (const [s, t, ic] of [
-      ['attack', 'Breach the house, plant the charge or clear every defender.', 'breach'],
-      ['defend', 'Fortify two rooms and keep them out until time runs dry.', 'reinforce'],
+    $('h3', '', a).textContent = 'Play';
+    const sc = $('div', 'sides three', a),
+      now = () => (cfg.mode === 'rescue' ? 'rescue' : cfg.startSide),
+      under = $('div', 'under', a);
+    const rules = () => {
+      under.innerHTML = '';
+      if (now() !== 'rescue') return void ($('p', 'note', under).textContent = 'You swap sides every round. First to three wins. Each round starts with 20 seconds to get ready.');
+      $('p', 'note', under).textContent = 'One mission. In unseen, out with the hostage, while more men come.';
+      seg(
+        under,
+        [
+          [true, 'Suppressors on'],
+          [false, 'Off'],
+        ],
+        cfg.quiet !== false,
+        v => (cfg.quiet = v),
+      );
+    };
+    for (const [s, n, t, ic] of [
+      ['attack', 'Attack', 'Plant the charge or clear the house.', 'breach'],
+      ['defend', 'Defend', 'Fortify two rooms and keep them out.', 'reinforce'],
+      ['rescue', 'Rescue', 'Slip in and bring the hostage out alive.', 'follow'],
     ]) {
-      const c = $('button', 'side ' + s + (cfg.startSide === s ? ' on' : ''), sc);
+      const c = $('button', 'side ' + s + (now() === s ? ' on' : ''), sc);
       c.append(icon(ic, 40));
-      $('b', '', c).textContent = sideName(s);
+      $('b', '', c).textContent = n;
       $('span', '', c).textContent = t;
       c.onclick = () => {
         click();
-        cfg.startSide = s;
+        cfg.mode = s === 'rescue' ? s : 'siege';
+        if (s !== 'rescue') cfg.startSide = s;
         for (const q of sc.children) q.classList.toggle('on', q === c);
+        rules();
       };
     }
-    $('p', 'note', a).textContent = 'You swap sides every round. First to three wins. Each round starts with 20 seconds to get ready.';
+    rules();
     $('h3', '', b).textContent = 'Opposition';
     const dl = $('div', 'list', b);
     for (const [id, n, t] of DIFF) {
@@ -410,9 +430,10 @@ function deployBody(p, side, compact) {
 }
 S.deploy = {
   build(p) {
-    const side = cfg.startSide;
+    const res = cfg.mode === 'rescue',
+      side = res ? 'attack' : cfg.startSide;
     lo.field.attack = lo.field.defend = null; // a new match starts from the saved ones
-    head(p, side === 'attack' ? 'Attack' : 'Defend', null, 'Round 1');
+    head(p, res ? 'Hostage rescue' : side === 'attack' ? 'Attack' : 'Defend', null, res ? 'One mission' : 'Round 1');
     deployBody(p, side);
     const f = $('footer', 'mf', p);
     btn(f, 'Edit loadout', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet');
@@ -430,6 +451,8 @@ S.deploy = {
         if (o === 'attack') cfg.spawn ||= 0;
         try {
           await G.match.start({
+            mode: res ? 'rescue' : 'siege',
+            quiet: cfg.quiet !== false,
             difficulty: cfg.difficulty,
             startSide: side,
             site: side === 'defend' ? cfg.site : null,
@@ -515,19 +538,24 @@ const WHY = {
   time: 'Time ran out',
   detonated: 'The charge went off',
   defused: 'The charge was defused',
+  rescued: 'The hostage is safe',
+  hostage: 'The hostage was killed',
 };
 S.roundend = {
   build(p, { e } = {}) {
     const us = e?.winner === 'us',
       b = $('div', 're ' + (us ? 'win' : 'lose'), p);
-    $('em', '', b).textContent = 'Round ' + G.match.round;
-    $('h1', '', b).textContent = us ? 'Round won' : 'Round lost';
+    const res = G.match.mode === 'rescue';
+    $('em', '', b).textContent = res ? 'Hostage rescue' : 'Round ' + G.match.round;
+    $('h1', '', b).textContent = res ? (us ? 'Hostage rescued' : 'Mission failed') : us ? 'Round won' : 'Round lost';
     const y = WHY[e?.reason] || '';
     $('p', '', b).textContent = Array.isArray(y) ? (us ? 'You wiped them out' : 'Your squad was wiped out') : y;
-    const s = $('div', 'rs', b);
-    $('b', 'us', s).textContent = G.match.score[0];
-    $('i', '', s);
-    $('b', 'th', s).textContent = G.match.score[1];
+    if (!res) {
+      const s = $('div', 'rs', b);
+      $('b', 'us', s).textContent = G.match.score[0];
+      $('i', '', s);
+      $('b', 'th', s).textContent = G.match.score[1];
+    }
     watchBtn(p, b, 'hot');
   },
 };
@@ -540,11 +568,17 @@ S.matchend = {
       sc = e?.score || m.score || [0, 0];
     p.classList.add(e?.won ? 'win' : 'lose');
     const a = $('div', 'ml', p);
-    $('h1', '', a).textContent = e?.won ? 'House secured' : 'House lost';
-    const q = $('div', 'rs', a);
-    $('b', 'us', q).textContent = sc[0];
-    $('i', '', q);
-    $('b', 'th', q).textContent = sc[1];
+    const res = m.mode === 'rescue';
+    $('h1', '', a).textContent = res ? (e?.won ? 'Hostage rescued' : 'Mission failed') : e?.won ? 'House secured' : 'House lost';
+    if (res) {
+      const y = WHY[m.result?.reason];
+      $('p', 'why', a).textContent = Array.isArray(y) ? 'Your squad was wiped out' : y || '';
+    } else {
+      const q = $('div', 'rs', a);
+      $('b', 'us', q).textContent = sc[0];
+      $('i', '', q);
+      $('b', 'th', q).textContent = sc[1];
+    }
     const pt = $('div', 'pts', a);
     $('b', '', pt).textContent = (s.score || 0).toLocaleString('en-US');
     $('span', '', pt).textContent = 'points';
@@ -575,7 +609,7 @@ S.matchend = {
       const w = $('div', 'wrs', r);
       $('b', '', w).textContent = 'Watch replay';
       for (const q of rs) {
-        const b = btn(w, 'Round ' + q.round, () => G.replay.watch(q), 'sm ' + (q.result?.winner === 'us' ? 'won' : 'lost'));
+        const b = btn(w, res ? 'The mission' : 'Round ' + q.round, () => G.replay.watch(q), 'sm ' + (q.result?.winner === 'us' ? 'won' : 'lost'));
         b.setAttribute('aria-label', 'Watch replay of round ' + q.round);
       }
       if (G.replay.dropped) $('span', '', w).textContent = 'Earlier rounds were cleared to save memory';
@@ -606,7 +640,7 @@ S.matchend = {
       f,
       'Play again',
       () => {
-        cfg.startSide = other(cfg.startSide);
+        if (!res) cfg.startSide = other(cfg.startSide);
         G.match.quit();
         stack = ['title', 'setup'];
         menu.show('deploy', { back: true });
@@ -621,7 +655,7 @@ S.pause = {
   build(p) {
     const l = $('div', 'pl', p);
     $('h1', '', l).textContent = 'Paused';
-    $('p', '', l).textContent = `Round ${G.match.round}, ${G.match.score?.[0] || 0} to ${G.match.score?.[1] || 0}`;
+    $('p', '', l).textContent = G.match.mode === 'rescue' ? 'Hostage rescue' : `Round ${G.match.round}, ${G.match.score?.[0] || 0} to ${G.match.score?.[1] || 0}`;
     btn(l, 'Resume', () => menu.resume(), 'hot big', 'play');
     if (G.brief?.log) btn(l, "Chief's report", () => menu.show('report'), '', 'shield');
     btn(l, 'Settings', () => menu.show('settings'), '', 'gear');
@@ -651,7 +685,7 @@ S.pause = {
 // ------------------------------------------------------------------ the chief's report, to read again
 S.report = {
   build(p) {
-    head(p, "Chief's report", null, 'Round ' + G.match.round);
+    head(p, "Chief's report", null, G.match.mode === 'rescue' ? 'Hostage rescue' : 'Round ' + G.match.round);
     G.brief?.page($('div', 'chf-wrap', p));
   },
 };
@@ -1071,6 +1105,7 @@ const CARDS = [
   ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
   ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Your squad starts closing the rooms by itself.'],
   ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],
+  ['squad', 'Rescue a hostage', 'Pick Rescue in the setup. Crouch so the guards hear nothing, stop whoever sees you before he gets on the radio, and hold the action button to cut the hostage loose. They follow you to the flare while more men come.'],
 ];
 S.how = {
   build(p) {

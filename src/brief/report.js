@@ -41,7 +41,7 @@ export const memory = {
   watch() {
     if (seen.entry) return;
     for (const o of G.ops.list) {
-      if (o.team !== 'attack' || !o.alive) continue;
+      if (o.team !== 'attack' || !o.alive || o.civ) continue;
       const r = G.nav.room?.(o.pos),
         inn = !!r && !r.outdoor,
         w = seen.was.get(o.id);
@@ -75,7 +75,7 @@ export function facts() {
   const M = G.match,
     L = G.ops.list,
     me = M.side,
-    us = L.filter(o => o.team === me).length,
+    us = L.filter(o => o.team === me && !o.civ).length,
     them = L.filter(o => o.team !== me).length,
     mates = (G.squad?.mates?.() || L.filter(o => o.team === me && !o.isPlayer)).filter(o => o.alive),
     has = k => mates.filter(o => o.gear?.[k] > 0).map(o => o.name),
@@ -83,6 +83,7 @@ export function facts() {
     w = M.winsNeeded - 1;
   return {
     side: me,
+    rescue: G.rescue?.on ? { exit: G.rescue.exit.name, ride: G.rescue.tune.ride, quiet: !!M.cfg.quiet } : null,
     site: M.site?.id,
     siteName: M.site?.name || '',
     us,
@@ -402,6 +403,35 @@ function pick(pool, f, tag) {
   used.add(q.id);
   return typeof q.x === 'function' ? q.x(f) : q.x;
 }
+// the rescue: where they are held, what the guards know, the way out
+const RESCUE = {
+  goal: [
+    f => `One hostage, yellow shirt. We think they are in the ${f.siteName}.`,
+    f => `They took somebody. Yellow shirt, held in the ${f.siteName}, as far as we know.`,
+    f => `The hostage is in the ${f.siteName}, say the neighbours. You will know them by the yellow shirt.`,
+  ],
+  quiet: [
+    f => `${Num(f.them)} guards, and none of them knows you are here. Go low and slow, and keep it that way.`,
+    f => `${Num(f.them)} men inside, bored ones. Crouch and they will not hear you. Your team fires when you do.`,
+    f => `Count on ${num(f.them)} of them. One who sees you gets on the radio, so be quicker than he is.`,
+  ],
+  loud: [
+    f => `${Num(f.them)} guards, and your guns have no suppressors. The first shot wakes the house.`,
+    f => `Count on ${num(f.them)} of them. Without suppressors you get one quiet minute at best.`,
+  ],
+  out: [
+    f => `Then out by ${f.exit}, where the flare is. We need ${f.ride} seconds to clear the way behind it, and more of these people are close by.`,
+    f => `Way out is ${f.exit}, by the flare. It opens ${f.ride} seconds after you have them. Expect visitors until then.`,
+    f => `We get you out at the flare, ${f.exit}, ${f.ride} seconds after you cut them loose. The others will come looking.`,
+  ],
+};
+Object.assign(CALLS, {
+  z_alarm: ['They know. No use whispering now.', 'That woke the house. Go and get them.', 'So much for quiet. Move.'],
+  z_freed: ['Good. We are clearing the way out. Keep them behind you.', 'You have them. Company is coming, so stay close.', 'Well done. Now bring them home. More are on the way.'],
+  z_ride: ['The way is clear. Bring them out.', 'Flare is green. Come on.', 'We hold the way out. Run for it.'],
+  z_hurt: ['The hostage is hit. Get them behind something.', 'They are bleeding. Put a wall in between.'],
+  z_minute: ['One minute. We cannot hold it open for ever.', 'Sixty seconds, then the way out is gone.'],
+});
 const ORDER = ['goal', 'last', 'score', 'count', 'ways', 'light', 'advice'];
 let stood = -1; // where he heard the ground described last
 export function report(f = facts()) {
@@ -417,6 +447,14 @@ export function report(f = facts()) {
     else B.push({ kind, text: x.join(' ') });
     len += x.join(' ').length;
   };
+  if (f.rescue) {
+    const g = { ...f, ...f.rescue };
+    add('goal', 999, () => pick(FROM[f.from], f, 'from' + f.from));
+    add('goal', 999, () => pick(RESCUE.goal, g, 'zgoal'));
+    add('count', 999, () => pick(f.rescue.quiet ? RESCUE.quiet : RESCUE.loud, g, 'zquiet'));
+    add('advice', 999, () => pick(RESCUE.out, g, 'zout'));
+    return B;
+  }
   if (f.round <= 1) stood = -1;
   const news = s === 'attack' && f.from !== stood;
   if (s === 'attack') stood = f.from;
@@ -438,4 +476,4 @@ export function report(f = facts()) {
 }
 export const call = k => pick(CALLS[k], null, 'call' + k);
 // for tests: how much there is to say, and every sentence with the facts given
-export const pools = { FROM, GOAL, COUNT, WAYS, LIGHT, LAST, SCORE, ADVICE, CALLS };
+export const pools = { RESCUE, FROM, GOAL, COUNT, WAYS, LIGHT, LAST, SCORE, ADVICE, CALLS };

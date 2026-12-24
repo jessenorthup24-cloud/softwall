@@ -358,7 +358,7 @@ export const player = {
       I.look.x = I.look.y = 0;
       return;
     }
-    const mates = G.ops.list.filter(o => o.team === this.op?.team && standing(o) && !o.isPlayer);
+    const mates = G.ops.list.filter(o => o.team === this.op?.team && standing(o) && !o.isPlayer && !o.civ);
     if (!mates.length) {
       this.spectating = null;
       return;

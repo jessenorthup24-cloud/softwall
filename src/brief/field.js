@@ -129,10 +129,11 @@ async function use(d) {
   await G.arsenal.load?.([d.primary.family, d.secondary.family]).catch(() => {});
   const live = () => tk === token && m.round === round && m.cfg === cfg && P.op && P.alive && (m.phase === 'prep' || m.phase === 'action');
   if (!live()) return;
-  await G.gun.setLoadout(d.primary, d.secondary); // emits 'equip': the model others see and the recorder follow from there
+  const gun1 = m.hush(d.primary);
+  await G.gun.setLoadout(gun1, m.hush(d.secondary)); // emits 'equip': the model others see and the recorder follow from there
   if (!live()) return;
-  P.op.spec = d.primary;
-  P.op.stats = gstats(d.primary);
+  P.op.spec = gun1;
+  P.op.stats = gstats(gun1);
 }
 // ------------------------------------------------------------------ screen
 function draw() {

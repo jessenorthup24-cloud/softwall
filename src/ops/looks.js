@@ -283,4 +283,6 @@ export const LOOKS = {
     },
   ],
 };
+// not a soldier
+LOOKS.civ = [{ id: 'civ', name: 'Hostage', torso: '' }];
 export const LAYERS_N = LOOKS.attack.length + LOOKS.defend.length;

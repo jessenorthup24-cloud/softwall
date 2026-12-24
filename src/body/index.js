@@ -19,7 +19,7 @@ import { litSkin } from './skin.js';
 import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
-import { goDown, getUp, follow, extra, hands, kneel } from './states.js';
+import { goDown, getUp, follow, extra, hands, scared, kneel } from './states.js';
 const V = THREE.Vector3,
   PI = Math.PI,
   H = 1 / 60,
@@ -128,10 +128,10 @@ export const humans = {
     };
     c.hot = 0;
     c.extra = h => extra(c, h);
-    c.hands = () => hands(c);
+    c.hands = () => (op.civ ? scared(c) : hands(c));
     attachAnim(c);
     attachBody(c);
-    attachHold(c, gunFor(op, op.spec));
+    attachHold(c, op.civ ? null : gunFor(op, op.spec));
     c.body.immortal = true;
     c.body.setLight(true);
     D.chars.push(c);

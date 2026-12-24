@@ -1085,7 +1085,7 @@ function watchPoint(T, ctx) {
     p = G.player.pos;
   return { w: new V(p.x - Math.sin(y) * 9, p.y + 1.4, p.z - Math.cos(y) * 9), base: null };
 }
-const movable = () => G.ops.list.filter(o => o.brain && o.team === me()?.team && standing(o) && o.orders && !o.orders.done),
+const movable = () => G.ops.list.filter(o => o.brain && !o.civ && o.team === me()?.team && standing(o) && o.orders && !o.orders.done),
   tooClose = o => (o.isPlayer ? 'You are too close to that' : `Too close to ${o.name}`);
 // would a grenade meant for this context land on somebody who cannot get out of the way?
 export function unsafe(id, ctx, men, entry) {
@@ -1201,6 +1201,46 @@ const JOB = kind => ({
     go(B, T.at, inside(o) ? 3.1 : 4.8, { danger: 0.3 });
   },
 });
+// one man goes and cuts the hostage loose, the others keep the doors
+const FREE = {
+  begin(T) {
+    const H = G.rescue.host;
+    T.q = H.pos.clone();
+    T.at = snap(T.q, 5) || T.q;
+    const L = near(T.men, T.q);
+    T.man = L[0];
+    const rest = L.slice(1);
+    if (rest.length) posts(T, around(T.at, rest, { min: 1.7, gap: 1.4, same: true }), null, 'Covering');
+  },
+  tick(T, dt, up) {
+    if (!up.includes(T.man)) {
+      T.man = near(up, T.q)[0];
+      T.d(T.man).p = null;
+    }
+    if (G.rescue.stage !== 'in') return T.end(true, '', 'Hostage is loose. Coming to you');
+    if (T.t > 60) T.end(false, 'Could not get there', 'Cannot get to them');
+  },
+  run(T, B, o, dt) {
+    const d = T.d(o);
+    if (o !== T.man && d.p) return HOLDING.run(T, B, o, dt);
+    o.orders.u = 1;
+    if (hyp(o.pos, T.q) < 1.4 && Math.abs(o.pos.y - T.q.y) < 1.1) {
+      B.stop();
+      B.watch = (d.w ||= T.q.clone().setY(T.q.y + 0.8));
+      B.wantC = 1;
+      if (!T.go) {
+        T.set = true;
+        return set(o, 'wait');
+      }
+      set(o, 'plant', 'Freeing the hostage');
+      if ((d.j = (d.j || 0) + dt) > 3) G.rescue.free(o);
+      return;
+    }
+    d.j = 0;
+    set(o, 'move', 'Moving');
+    go(B, T.at, inside(o) ? 3.1 : 4.8, { danger: 0.3 });
+  },
+};
 export function plantSpot(ctx, men) {
   const s = M().site,
     from = ctx.kind === 'plant' || ctx.kind === 'floor' ? ctx.point : men[0].pos;
@@ -1496,6 +1536,7 @@ export const DEF = {
   flash: THROW,
   plant: JOB('plant'),
   disarm: JOB('defuse'),
+  free: FREE,
   revive: {
     small: true,
     begin(T) {

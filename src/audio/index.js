@@ -973,7 +973,7 @@ export const audio = {
       if (ph === 'prep' && s <= 3 && s > 0) audio.play('countdown', { rate: 1 + (3 - s) * 0.122 });
       else if (((ph === 'prep' && s <= 6) || (ph === 'action' && s <= 10 && !pl)) && s > 0) start(get('s|tick|0'), { vol: 0.4, bus: bus.ui, pr: 4 });
     }
-    setMusic(ph === 'menu' ? 'mTitle' : ph === 'prep' ? 'mPrep' : ph === 'action' && (m.time < 30 || pl) ? 'mTense' : '');
+    setMusic(ph === 'menu' ? 'mTitle' : ph === 'prep' ? 'mPrep' : ph === 'action' && (m.time < 30 || pl || G.rescue?.stage === 'out') ? 'mTense' : '');
   },
 };
 const loops = new Set();

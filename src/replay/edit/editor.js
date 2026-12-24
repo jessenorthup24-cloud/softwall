@@ -351,10 +351,10 @@ export class Editor {
         (c.rate !== 1 ? `, ${c.rate}x` : '') +
         (c.mute ? ', no sound' : '');
       for (const q of R.ev) {
-        if (q.t < c.a || q.t > c.b || (q.k !== 'kill' && q.k !== 'plant' && q.k !== 'defuse' && q.k !== 'boom')) continue;
+        if (q.t < c.a || q.t > c.b || (q.k !== 'kill' && q.k !== 'plant' && q.k !== 'defuse' && q.k !== 'boom' && q.k !== 'freed')) continue;
         const k = el('i', 'edx ' + q.k + ' ' + (R.ops[q.i]?.team === R.side ? 'own' : 'foe'), d);
         k.style.left = (((q.t - c.a) / c.rate) * z).toFixed(1) + 'px';
-        if (q.k !== 'boom') k.append(icon(q.k === 'kill' ? 'skull' : q.k === 'plant' ? 'bomb' : 'defuse', 13));
+        if (q.k !== 'boom') k.append(icon(q.k === 'kill' ? 'skull' : q.k === 'plant' ? 'bomb' : q.k === 'freed' ? 'follow' : 'defuse', 13));
       }
       if (c.cam.mode === 'free')
         for (const k of c.cam.keys) if (k.t >= c.a && k.t <= c.b) el('i', 'edq', d).style.left = (((k.t - c.a) / c.rate) * z).toFixed(1) + 'px';

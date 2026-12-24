@@ -27,12 +27,16 @@ const TINT = {
     [1.02, 0.86, 0.74],
   ],
 };
+// a hostage carries none of it: shirt, jeans, bare head and hands (the colours go over the cloth in skin.js)
+const BARE =
+  '-cummerL -cummerR -strapL -strapR -mag0 -mag1 -mag2 -pouch0 -pouch1 -pouch2 -admin -radiop -radio -ifak -buckle -pmag0 -pmag1 -util -dump -holster -grip -knuckleL -knuckleR -cap -brim -scarf -shades -shadef -cupL -cupR -cupLplayer -cupRplayer -band -boomplayer -micplayer -pack_l -pack_l2 -antenna -strobe'.split(' ');
 const index = (team, look) =>
   Math.max(
     0,
     LOOKS[team].findIndex(l => l.id === look),
   );
 export function dress(op) {
+  if (op.civ) return { dark: false, sets: ['core', 'player', ...BARE, ...KNEES], camo: [1, 1, 1], rim: [0.5, 0.42, 0.06], plain: { top: [0.93, 0.62, 0.1], leg: [0.16, 0.25, 0.42], skin: [0.62, 0.4, 0.29], shoe: [0.1, 0.09, 0.08] } };
   const at = op.team === 'attack',
     n = index(op.team, op.look) % 6,
     k = KIT[op.team][n],

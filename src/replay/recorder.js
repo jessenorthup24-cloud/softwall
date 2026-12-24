@@ -10,7 +10,7 @@ import { blood } from '../fx/blood.js';
 const V = THREE.Vector3;
 export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
   AT = { hips: 13, q: 16, gun: 82, gq: 85, part: 88 }, // where things are in it
-  MAXOPS = 12,
+  MAXOPS = 26, // MANY in ops.js
   CH = 256; // frames per block
 const step = () => (G.q?.tier === 'low' ? 1 / 22 : 1 / 30), // slow motion and helmet cams need every bit of it
   tmp = new Int16Array(FS),
@@ -162,6 +162,9 @@ export function install() {
     device = G.scene.children[G.scene.children.length - 1];
   });
   on('defused', e => put({ k: 'defuse', i: who(e.op) }));
+  on('freed', e => put({ k: 'freed', i: who(e.op), by: who(e.by) }));
+  on('alarm', e => put({ k: 'alarm', i: who(e.op) }));
+  on('rideHere', () => put({ k: 'ride' }));
   on('explosion', e => put({ k: 'boom', pos: e.pos.clone(), big: (e.power || 1) > 2, breach: !!e.breach }));
   on('roundEnd', e => {
     cur.result = { ...e };
@@ -191,6 +194,7 @@ function who(op) {
     cur.ops.push({
       name: op.isPlayer ? 'You' : op.name,
       team: op.team,
+      civ: !!op.civ,
       dress: op.human?.dress,
       seed: op.human?.seed,
       armor: op.armor,
@@ -210,6 +214,7 @@ function begin() {
   cur = {
     round: G.match.round,
     side: G.match.side,
+    mode: G.match.mode,
     site: G.match.site,
     at: Date.now(), // the clock on the wall, for a body camera's stamp
     g0: G.time,

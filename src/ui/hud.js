@@ -97,7 +97,11 @@ const team = () => G.match.side,
     let n = 0;
     for (const o of G.ops.list) if (!isUs(o)) n++;
     return n;
-  };
+  },
+  res = () => (G.rescue?.on ? G.rescue : null); // the hostage job, while it is on
+const CIV = '#ffd23c',
+  GO = '#58e08a',
+  STAY = '#ffb347';
 const gunCls = o => G.arsenal.families?.[o?.spec?.family]?.cls || 'rifle',
   isSafe = () => !!G.player.safe && G.player.view !== 'drone';
 
@@ -167,6 +171,7 @@ export function buildHud(root) {
     E.aus.push(us.appendChild(icon('op', 17, US, { accent: '#1b3447' })));
     E.ath.push(them.appendChild(icon('op', 17, THEM, { accent: '#40100b' })));
   }
+  E.more = el('em', 'more', them);
   for (const p of [E.pu, E.pt]) for (let i = 0; i < 3; i++) el('i', '', p);
   top.addEventListener('pointerdown', () => hud.scoreboard(!sb));
   const cp = (E.comp = el('div', 'comp', H));
@@ -301,7 +306,7 @@ function hook() {
         killPoints(e),
         nm(e.op),
         tags,
-        foes() > 1 && roundKills >= foes()
+        !res() && foes() > 1 && roundKills >= foes()
           ? 'Whole team'
           : [, , 'Double kill', 'Triple kill', 'Quad kill', 'Five in a row'][Math.min(5, kills.length)],
       );
@@ -385,6 +390,18 @@ function hook() {
     banner('Charge planted', team() === 'attack' ? 'Hold until it blows' : 'Get in there and disarm it', team() === 'attack' ? 'good' : 'bad');
     objT = 9;
   });
+  G.on('alarm', () => {
+    if (res()?.stage !== 'in') return;
+    banner('They know', 'Get to the hostage', 'bad');
+    objT = 9;
+  });
+  G.on('freed', () => {
+    banner('Hostage is with you', `The way out opens in ${Math.round(res()?.ride || 0)} seconds. More are coming`, 'good');
+    objT = 9;
+  });
+  G.on('wave', e => e.n > 1 && hud.callout('Strand', 'More of them, from ' + e.name, 'op'));
+  G.on('rideHere', e => banner('Way out is open', 'Bring the hostage to ' + e.name, 'good'));
+  G.on('hostageTold', e => hud.callout('You', e.wait ? 'Stay down, wait here' : 'Come with me', 'orders'));
   G.on('roundEnd', () => {
     E.ban.style.visibility = 'hidden';
   });
@@ -430,6 +447,9 @@ function onPhase(e) {
     pings.length = 0;
     lastHp = hpShown = hpLag = 100;
     E.pop.textContent = E.feed.textContent = E.radio.textContent = '';
+  } else if (e.phase === 'action' && res()) {
+    banner('Go quietly', 'Nobody knows you are here', 'hot');
+    op(E.cd, 0);
   } else if (e.phase === 'action') {
     banner(at ? 'Breach' : 'Hold', at ? 'Plant in ' + site + ' or clear the house' : 'Keep them out of ' + site, at ? 'hot' : 'info');
     op(E.cd, 0);
@@ -735,10 +755,14 @@ export const hud = {
     if ((G.frame & 7) === 0) {
       let a = 0,
         b = 0;
-      const L = G.ops.list;
+      const L = G.ops.list,
+        Z = res();
+      cls(E.top, 'solo', !!Z);
       for (let i = 0; i < L.length; i++) {
         const o = L[i],
-          us = isUs(o),
+          us = isUs(o);
+        if (o.civ || (Z && !us && !o.alive)) continue; // in a rescue only those still about are counted
+        const
           k = us ? a++ : b++,
           ic = (us ? E.aus : E.ath)[us ? 4 - k : k];
         if (!ic) continue;
@@ -748,11 +772,12 @@ export const hud = {
         cls(ic, 'seen', !us && o.alive && o.spotted > G.time);
       }
       for (; a < 5; a++) cls(E.aus[4 - a], 'gone', true);
+      txt(E.more, b > 5 ? '+' + (b - 5) : '');
       for (; b < 5; b++) cls(E.ath[b], 'gone', true);
       objective(m, planted);
     }
     objT -= dt;
-    op(E.obj, end || (E.ban.style.visibility === 'visible' && objT > 7.7) ? 0 : dr || planted || m.phase === 'prep' ? 0.95 : clamp(objT, 0, 1) * 0.9);
+    op(E.obj, end || (E.ban.style.visibility === 'visible' && objT > 7.7) ? 0 : dr || planted || m.phase === 'prep' || res() ? 0.95 : clamp(objT, 0, 1) * 0.9);
     // last three seconds before the breach
     const n = m.phase === 'prep' ? Math.ceil(m.time) : 0;
     if (n !== cdN) {
@@ -779,7 +804,8 @@ export const hud = {
       deg = (((-cy * 57.29578) % 360) + 360) % 360,
       pd = 2.2 * M.s;
     tf(E.strip, `translate3d(${(-(deg + 180) * pd + 100 * M.s).toFixed(1)}px,0,0)`);
-    const tgt = planted ? m.plant.pos : m.site && (m.phase !== 'prep' || team() === 'defend') ? sitePos(m.site) : null;
+    const Z = res(),
+      tgt = Z ? (Z.stage === 'out' ? Z.exit.pos : Z.seen ? Z.host.pos : sitePos(m.site)) : planted ? m.plant.pos : m.site && (m.phase !== 'prep' || team() === 'defend') ? sitePos(m.site) : null;
     if (tgt) {
       const c = G.camera.position,
         b = wrapAngle(Math.atan2(-(tgt.x - c.x), -(tgt.z - c.z)) - cy) * -57.29578;
@@ -896,7 +922,7 @@ export const hud = {
     txt(E.cue, cue);
     cls(E.cue, 'on', !!cue);
     cls(E.cue, 'bad', !!cue && A.mag === 0);
-    if (safe) txt(E.sft, 'Breach in ' + fmt(m.time)); // attackers in prep
+    if (safe) txt(E.sft, (Z ? 'Go in ' : 'Breach in ') + fmt(m.time)); // attackers in prep
     const D = G.gadgets.drone;
     // gadgets on desktop
     const gs = G.gadgets.slots || [],
@@ -1013,10 +1039,23 @@ function sitePos(s) {
 }
 function objective(m, planted) {
   const at = team() === 'attack',
-    site = m.site?.name || 'the site';
+    site = m.site?.name || 'the site',
+    Z = res();
   txt(
     E.obj,
-    planted
+    Z
+      ? m.phase === 'prep'
+        ? 'Hostage: ' + site
+        : Z.stage === 'in'
+          ? Z.seen
+            ? 'Free the hostage'
+            : 'Find the hostage: ' + site
+          : Z.here
+            ? Z.home
+              ? 'Go'
+              : 'Bring them to the flare'
+            : (Z.home ? 'Hold out at the flare, ' : 'Keep them alive, way out in ') + fmt(Z.ride)
+    : planted
       ? at
         ? 'Guard the charge'
         : 'Disarm the charge'
@@ -1097,14 +1136,28 @@ function markers(m, P, dr, planted) {
     return;
   }
   if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
-  if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
+  const Z = res();
+  if (Z) {
+    const H = Z.host,
+      on = m.phase === 'action' && !P.downed;
+    if (on && Z.stage === 'in' && !Z.seen) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
+    if (on && H?.alive && (Z.seen || Z.stage === 'out')) {
+      const D = H.pos.distanceTo(P.pos),
+        hp = Math.ceil(H.hp);
+      mark(H.pos, 2 - (H.crouch || 0) * 0.45, hp < 45 ? 'host bad' : 'host', 'heart', CIV, hp < 100 ? String(hp) : Z.stage === 'out' && D < 6 ? '' : H.brain.wait ? 'Waiting' : 'Hostage', D > 6, true);
+    }
+    if (Z.exit && (Z.stage === 'out' || m.phase === 'prep'))
+      mark(Z.exit.pos, 1.2, 'way', 'go', Z.here ? GO : STAY, Z.stage !== 'out' ? 'Way out' : Z.here ? 'Way out' : fmt(Z.ride), true, Z.stage === 'out');
+    if (on && !dr)
+      for (const o of Z.warn) if (o.alive && !o.downed) mark(o.pos, 2.05 - (o.crouch || 0) * 0.5, o.brain.calm ? 'warn' : 'warn bad', 'orders', o.brain.calm ? STAY : THEM, o.brain.calm ? '?' : '!', false, false);
+  } else if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
   const L = G.ops.list;
   fwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
   for (let i = 0; i < L.length; i++) {
     const o = L[i];
-    if (!o.alive || o.isPlayer || o === P.spectating) continue;
+    if (!o.alive || o.isPlayer || o === P.spectating || o.civ) continue;
     if (isUs(o)) {
       if (dr) continue;
       w.copy(o.pos).sub(G.camera.position);
@@ -1173,12 +1226,12 @@ function drawStrip() {
 export function drawBoard(root) {
   const rows = t =>
     G.ops.list
-      .filter(o => (o.team === team()) === t)
+      .filter(o => (o.team === team()) === t && !o.civ)
       .sort((a, b) => (b.kills || 0) - (a.kills || 0))
       .map(
         o =>
           `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${(o.main?.stats || o.stats)?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
       )
       .join('');
-  root.innerHTML = `<div class="sbh"><b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b></div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table><table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table></div>`;
+  root.innerHTML = `<div class="sbh">${res() ? '<span>Hostage rescue</span>' : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table><table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table></div>`;
 }

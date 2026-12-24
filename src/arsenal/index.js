@@ -20,6 +20,7 @@ export async function initArsenal() {
     randomize: R.randomize,
     validate: R.validate,
     apply: R.apply,
+    silenced: R.silenced,
     canFit: R.canFit,
     preview,
     stats: R.stats,

@@ -15,6 +15,8 @@ export function litSkin(map, tex) {
     uTeam: { value: new THREE.Color(0, 0, 0) },
     uCamo: { value: new THREE.Color(1, 1, 1) },
     uDress: { value: new THREE.Vector4(1, 1, 1, 0) },
+    uPlain: { value: 0 }, // 1 = no uniform: shirt, trousers, skin and shoes in the colours of uWear
+    uWear: { value: Array.from({ length: 4 }, () => new THREE.Color(1, 1, 1)) },
     uGone: { value: 0 }, // 1 = dissolved, for a camera that is too close (src/tps/camera.js)
   };
   const det = !!tex.detail,
@@ -25,10 +27,11 @@ export function litSkin(map, tex) {
     side: THREE.DoubleSide,
     uniforms: u,
     defines: nm ? { NMAP: '' } : {},
-    vertHead: 'attribute float aMat; varying vec3 vBind; varying float vMat;',
-    vertBody: 'vBind = position; vMat = aMat;',
+    vertHead: 'attribute float aMat; varying vec3 vBind; varying float vMat; uniform float uPlain;',
+    // without armour the plates only close the shirt where the vest used to sit
+    vertBody: 'vBind = position; vMat = aMat; if (uPlain > .5 && aMat > .5 && aMat < 1.5 && position.y > 1.1) transformed.z = position.z > 0. ? .128 + (position.z - .13)*.2 : -.092 + (position.z + .09)*.3;',
     fragHead: `${FRAG}
-      uniform sampler2D tOrm, tNorm; uniform vec3 uTeam, uCamo; uniform vec4 uDress; uniform float uGone;
+      uniform sampler2D tOrm, tNorm; uniform vec3 uTeam, uCamo; uniform vec4 uDress; uniform float uGone, uPlain; uniform vec3 uWear[4];
       float bay4(vec2 p){ p=mod(floor(p),4.); vec2 q=mod(p,2.), r=floor(p*.5); return (mod(q.x+q.y,2.)*2.+q.y+.25*(mod(r.x+r.y,2.)*2.+r.y)+.125)/4.; }
       vec3 bump(vec3 n, vec3 q0, vec3 q1, vec2 s0, vec2 s1, vec3 mp){
         vec3 a=cross(q1,n), b=cross(n,q0), T=a*s0.x+b*s1.x, B=a*s0.y+b*s1.y; float d=max(dot(T,T),dot(B,B)), k=d==0.?0.:inversesqrt(d);
@@ -39,6 +42,9 @@ export function litSkin(map, tex) {
       gBlood = blood();
       ${det ? 'gDet = texture2D(tDetail, vUv * (vMat < .5 ? 420. : 260.)).xyz; float dk = vMat < 3.5 ? 1. : 0.; alb.rgb *= mix(1., vMat < .5 ? .84 + .27*gDet.z : .74 + .44*gDet.z, dk);' : ''}
       if (vMat < .5) alb.rgb *= uDress.xyz;
+      if (uPlain > .5 && vMat < 3.5) { float lm = clamp(.62 + dot(alb.rgb, vec3(.6)), .6, 1.25);
+        vec3 w = vMat > 2.5 ? uWear[2] : vMat > .5 && vBind.y < 1.1 ? vec3(.12, .07, .04) : vBind.y < 1.03 && abs(vBind.x) < .4 ? uWear[1] : uWear[0]; alb.rgb = w*lm*.8; }
+      else if (uPlain > .5 && vMat < 5.5) alb.rgb = uWear[3]*(.5 + dot(alb.rgb, vec3(.8)));
       vec3 orm = texture2D(tOrm, vUv).rgb; ao = mix(1., orm.r, .85);
       float rough = orm.g, met = orm.b;
       { vec3 dry = alb.rgb*vec3(.34,.045,.035) + vec3(.050,.0022,.0018), wet = vec3(.128,.0040,.0032) + alb.rgb*vec3(.14,.0,.0); alb.rgb = mix(alb.rgb, mix(dry, wet, gBlood.z), min(1., gBlood.x)*.95);

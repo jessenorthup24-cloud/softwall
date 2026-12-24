@@ -7,6 +7,7 @@ import { raw, tick, recorder, FS } from './recorder.js';
 import { Cast } from './actors.js';
 import { atlas } from '../destruct/mask.js';
 import { blood } from '../fx/blood.js';
+import { show as wayOut } from '../rescue/exit.js';
 const V = THREE.Vector3,
   dir = new V(),
   p = new V(),
@@ -285,6 +286,8 @@ export class Stage {
       a.was.copy(a.pos);
     }
     this.view.draw(this.t, k);
+    const when = e => this.r.ev.find(q => q.k === e)?.t ?? 1e9;
+    if (this.r.mode === 'rescue') wayOut(this.t, when('freed'), when('ride'));
     G.fx.update(this.fxD || 0);
     G.lights.update(this.fxD || 0);
     this.fxD = 0;

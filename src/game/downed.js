@@ -180,7 +180,8 @@ export const downed = {
     if (h.zone === 'head' && !h.blast && (dealt >= RULES.headKill || (!op.isPlayer && -op.hp >= RULES.headOver))) return false;
     if (h.blast && -op.hp >= RULES.blastOver) return false;
     if ((op.downs || 0) >= RULES.maxDowns) return false;
-    if (!list().some(o => o !== op && o.team === op.team && standing(o))) {
+    if (op.brain && G.rescue?.quiet && op.team === 'defend') return false; // one quiet shot is enough for a man who knows of nothing
+    if (!list().some(o => o !== op && o.team === op.team && !o.civ && standing(o))) {
       // the last one standing: nobody is left to pick anyone up, so the others go first and he is the final kill
       for (const o of list()) if (o !== op && o.team === op.team && o.downed) bleedOut(o);
       return false;
@@ -224,7 +225,7 @@ export const downed = {
     d.called = G.time;
     d.hotT = 0;
     for (const o of list())
-      if (o.brain && o.team === op.team && standing(o)) {
+      if (o.brain && !o.civ && o.team === op.team && standing(o)) {
         o.brain.rethink = Math.min(o.brain.rethink, R(0.05, 0.35));
         o.brain.supp *= 0.5;
       }

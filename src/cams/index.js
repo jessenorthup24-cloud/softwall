@@ -59,7 +59,7 @@ export const cams = {
     const m = G.match,
       show = wanted();
     mates.length = 0;
-    if (show) for (const o of G.ops.list) if (o.team === m.side && !o.isPlayer && mates.length < N) mates.push(o);
+    if (show) for (const o of G.ops.list) if (o.team === m.side && !o.isPlayer && !o.civ && mates.length < N) mates.push(o);
     const v = show && mates.length > 0;
     if (v !== on) {
       on = this.on = v;

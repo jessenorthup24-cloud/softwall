@@ -170,7 +170,7 @@ function hear(pos, rad, srcTeam, src, kind) {
   if (!nav.version) return;
   for (const o of live()) {
     const B = o.brain;
-    if (!(B instanceof Brain) || !o.alive || o.team === srcTeam || o === src) continue;
+    if (!(B instanceof Brain) || !o.alive || o.team === srcTeam || o === src || o.civ) continue;
     const D = o.eye.distanceTo(pos),
       r = rad * B.sk.hear;
     if (D > r) continue;
@@ -179,7 +179,7 @@ function hear(pos, rad, srcTeam, src, kind) {
     if (D > r * (0.42 + 0.58 * op)) continue;
     const flash = kind === 'shot' && G.world.los(o.eye, pos) ? 0.3 : 1, // saw the muzzle
       er = flash * (0.3 + D * 0.12) * (1.75 - op) * (kind === 'shot' ? 0.75 : 1) * (Math.abs(pos.y - o.pos.y) > 1.8 ? 1.5 : 1);
-    if (B.ears.length < 8) B.ears.push({ at: G.time + B.sk.react * R(0.45, 0.95), p: new V(pos.x + R(-er, er), pos.y, pos.z + R(-er, er)), src, kind, er });
+    if (B.ears.length < 8) B.ears.push({ at: G.time + B.sk.react * R(0.45, 0.95), p: new V(pos.x + R(-er, er), pos.y, pos.z + R(-er, er)), src, kind, er, big: kind === 'shot' && rad > 20 });
   }
 }
 G.on('shot', x => {
@@ -189,7 +189,7 @@ G.on('shot', x => {
   }
 });
 G.on('footstep', x => {
-  if (x.op) hear(x.pos, 12.5 * (x.loud ?? 0.5), x.op.team, x.op, 'step');
+  if (x.op && !(G.rescue?.quiet && !x.op.isPlayer && x.op.team === 'attack' && G.match.side === 'attack' && !x.op.sprint)) hear(x.pos, 12.5 * (x.loud ?? 0.5), x.op.team, x.op, 'step');
 });
 G.on('noise', x => hear(x.pos, 15 * (x.loud ?? 1), x.team, null, 'noise'));
 G.on('reload', x => {
@@ -208,6 +208,7 @@ G.on('explosion', x => {
       rad = (x.radius || 2) * 3 + 3;
     if (D > rad) continue;
     B.alert = 1;
+    if (B.calm) G.rescue.wake(B, 'blast', x.pos);
     const k = 1 - D / rad;
     B.startle = G.time + R(0.25, 0.7) * (k + 0.4);
     B.kick(k * 0.28);
@@ -234,6 +235,12 @@ G.on('bulletPath', x => {
     B.supp = Math.min(1.6, B.supp + (1.6 - m) * 0.24 * B.sk.sup);
     if (B.supp > 0.85) B.shaken(0.1);
     B.alert = 1;
+    if (B.calm && s.stats?.suppressed && m > 0.55) {
+      // a soft crack somewhere behind him: odd, no more than that
+      G.rescue.heard(B, { p: x.to.clone(), kind: 'crack' });
+      continue;
+    }
+    if (B.calm) G.rescue.wake(B, 'shot', s.pos);
     const D = o.pos.distanceTo(s.pos),
       er = 0.5 + D * 0.1;
     a.set(s.pos.x + R(-er, er), s.pos.y, s.pos.z + R(-er, er));
@@ -252,10 +259,18 @@ const fell = x => {
   let told = false;
   for (const m of live()) {
     const q = m.brain;
-    if (!(q instanceof Brain) || m === o || !standing(m) || m.team !== o.team) continue;
+    if (!(q instanceof Brain) || m === o || !standing(m) || m.team !== o.team || m.civ) continue;
     const D = m.pos.distanceTo(o.pos),
-      saw = D < 14 && sees(m.eye, a.set(o.pos.x, o.pos.y + 0.8, o.pos.z));
+      saw = D < 14 && (!q.calm || D < 2.5 || Math.abs(wrapAngle(Math.atan2(-(o.pos.x - m.pos.x), -(o.pos.z - m.pos.z)) - m.aimY)) < 1.15) && sees(m.eye, a.set(o.pos.x, o.pos.y + 0.8, o.pos.z));
     if (!saw && D > 6) continue; // nobody saw it: he is missed when somebody finds him
+    if (q.calm) {
+      // at ease, and it was not in front of him: he heard somebody drop
+      if (!saw) {
+        if (sees(m.eye, a) || D < 3.5) G.rescue.heard(q, { p: o.pos.clone(), kind: 'fall' });
+        continue;
+      }
+      G.rescue.wake(q, 'body', o.pos);
+    }
     q.bodies.add(o);
     q.alert = 1;
     q.rethink = Math.min(q.rethink, R(0.05, 0.25));
@@ -301,7 +316,7 @@ function leashOf(o) {
   return { p: o.orders.T?.d?.(o)?.p || o.pos, r: o.orders.id === 'post' ? LEASH.post : LEASH.task };
 }
 function planAttack(P) {
-  const bots = live().filter(o => o.team === 'attack' && o.brain instanceof Brain && !bound(o)),
+  const bots = live().filter(o => o.team === 'attack' && !o.civ && o.brain instanceof Brain && !bound(o)),
     lead = live().find(o => o.team === 'attack' && o.isPlayer),
     s = G.match.site,
     goal = new V(...pick(s.plant));
@@ -392,8 +407,9 @@ function planDefend(P) {
       tasks.push({ kind: 'reinforce', p, pos: wallSpot(p, S), at: p.center, pr: 5 + p.w - hole * 6 - rnd() * 3, dur: R(2.6, 3.2) });
   }
   tasks.sort((x, y) => y.pr - x.pr);
-  tasks.length = Math.min(tasks.length, Math.max(3, Math.min(9, Math.round(tasks.length * 0.7))));
+  tasks.length = G.rescue?.on ? 0 : Math.min(tasks.length, Math.max(3, Math.min(9, Math.round(tasks.length * 0.7)))); // men who expect nobody board nothing up
   for (const o of nav.openings) {
+    if (G.rescue?.on) break;
     if (o.panel.kind !== 'wall' || o.kind === 'arch') continue;
     const s = o.rooms.map(r => S.has(r)),
       n = s.filter(Boolean).length;
@@ -802,6 +818,10 @@ export class Brain {
       const e = this.ears[i];
       if (e.at > now) continue;
       this.ears.splice(i, 1);
+      if (this.calm) {
+        if (e.src?.team !== o.team) G.rescue.heard(this, e);
+        continue;
+      }
       const loud = e.kind === 'shot' ? 0.5 : 0.25;
       this.alert = Math.min(1, this.alert + loud);
       if (e.src?.team && e.src.team !== o.team) learn(this, e.src, e.p, { err: e.er, conf: e.kind === 'shot' ? 0.8 : 0.6, src: 'hear' });
@@ -838,8 +858,10 @@ export class Brain {
       if (n.alive || n.team !== t || this.bodies.has(n) || n === o || !n.ragdoll) continue;
       const p = n.rig.P[0];
       if (p.distanceTo(o.eye) > 9 || !sees(o.eye, a.copy(p).setY(p.y + 0.25))) continue;
+      if (this.calm && Math.abs(wrapAngle(Math.atan2(-(p.x - o.pos.x), -(p.z - o.pos.z)) - o.aimY)) > 1.1) continue; // behind his back
       this.bodies.add(n);
       this.alert = 1;
+      if (this.calm) G.rescue.wake(this, 'body', p);
       this.sus = { pos: p.clone(), t: G.time, kind: 'body' };
       if (!P.found.has(n)) {
         P.found.add(n);
@@ -892,6 +914,7 @@ export class Brain {
   }
   onHurt(h, amt) {
     this.alert = 1;
+    if (this.calm) G.rescue.wake(this, 'hurt', h.shooter?.pos);
     this.supp = Math.min(1.6, this.supp + amt / 60);
     this.kick(clamp(amt / 130, 0.06, 0.4));
     this.hurtT = G.time;
@@ -933,6 +956,7 @@ export class Brain {
     } else this.breakCD = now + 0.7;
   }
   onStun() {
+    if (this.calm) G.rescue.wake(this, 'blast');
     this.target = null;
     this.seen.clear();
     this.kick(0.5);
@@ -958,7 +982,7 @@ export class Brain {
       t0 = G.time - (team(o.team).actT || G.time);
     for (const n of live()) {
       if (prep) break;
-      if (n.team === o.team || !n.alive) {
+      if (n.team === o.team || !n.alive || n.civ) {
         if (!n.alive) this.seen.delete(n);
         continue;
       }
@@ -973,7 +997,7 @@ export class Brain {
         const dt2 = b2.dot(fwd),
           ang = Math.acos(clamp(dt2, -1, 1)),
           F = this.sk.fov;
-        let fk = ang < 0.55 * F ? 1 : ang < 1.05 * F ? 0.62 : ang < 1.65 * F ? 0.26 : 0;
+        let fk = ang < 0.55 * F ? 1 : ang < 1.05 * F ? 0.62 : ang < 1.65 * F ? (this.calm ? 0.1 : 0.26) : 0;
         if (D < 1.6 && fk < 0.3) fk = 0.3;
         else if (D < 4 && fk < 0.16 && Math.hypot(n.vel.x, n.vel.z) > 1) fk = 0.16;
         if (fk > 0) {
@@ -1006,6 +1030,7 @@ export class Brain {
               L *
               (nm > 1 ? 1.2 : 0.85) *
               (n.crouch > 0.5 ? 0.85 : 1) *
+              (this.calm ? G.rescue.eyes(this, n) : 1) *
               (1 + this.alert * 0.6) *
               mate *
               (G.time < this.startle ? 0.35 : 1) *
@@ -1027,8 +1052,10 @@ export class Brain {
           s.spotted = true;
           nav.addSight(o.team, n.pos, n.yaw);
         }
+        if (this.calm) G.rescue.wake(this, 'saw', n.pos);
         learn(this, n, n.pos, { seen: true });
         s.t = G.time;
+        if (n.brain?.calm && G.rescue.hush(o, n)) continue; // not before the player does
         const dq = n.downed ? G.downed.threat(this, n, D) : 0; // people on the floor come last, if at all
         if (dq === null) continue;
         const sc =
@@ -1075,7 +1102,7 @@ export class Brain {
         this.part = rnd() < this.sk.head ? 'head' : 'chest';
         this.burst = 0;
         const fresh = G.time - (this.seenAny || -9) > 1.2;
-        this.fireAt = G.time + (fresh ? this.sk.tell * R(0.85, 1.2) * (this.arrived && sw < 0.3 ? 0.8 : 1) : 0.08);
+        this.fireAt = G.time + (fresh ? this.sk.tell * R(0.85, 1.2) * (this.arrived && sw < 0.3 ? 0.8 : 1) : 0.08) + (G.time - (this.wokeT ?? -9) < 0.3 ? R(0.35, 0.7) : 0); // he was thinking of something else
         if (fresh) {
           this.first = G.time + this.sk.tell + 0.5;
           this.err *= 1.35;
@@ -1111,6 +1138,7 @@ export class Brain {
       this.set({ k: 'idle', key: 'idle', data: null });
       return;
     }
+    if (this.calm) return G.rescue.think(this);
     if (M.phase === 'prep' && o.team === 'attack') {
       if (!G.squad?.goal?.(this, add)) add('gather', 0.5);
       opt.sort((x, y) => y.u - x.u);
@@ -1154,6 +1182,12 @@ export class Brain {
     }
     // one of ours is in a fight and I know where: get a line on that man too. Two rifles on one win, two duels are a coin toss each
     const hot = !this.target && this.fightNear(P);
+    if (G.rescue?.quiet && o.team === 'attack' && !this.target && !(now - (this.hurtT || -9) < 4) && G.rescue.hush(o) && G.squad?.goal?.(this, add)) {
+      // creeping up on them: nobody goes off on his own because he has heard a cough next door
+      opt.sort((x, y) => y.u - x.u);
+      this.set(opt.find(q => /^(order|revive|flee)$/.test(q.k)) || opt[0]);
+      return;
+    }
     if (hot) add('assist', 0.96 - hurt * 0.25 - hot.pos.distanceTo(o.pos) * 0.012 + (this.reloadT > 0 ? -0.4 : 0), hot, 'as' + hot.op.id);
     if (this.target && this.role !== 'anchor' && o.team === 'defend' && cd > 4.5 && M.plant.state !== 'planted' && this.near(7) === 0 && live().filter(m => m.team === 'defend' && standing(m)).length > 1 && this.contactFor > 1.4) add('pull', 1.3);
     if (con && !this.target) {
@@ -1347,6 +1381,7 @@ export class Brain {
   attackGoals(add, P, M) {
     const S = this.squad,
       now = G.time;
+    if (G.rescue?.on) return G.rescue.lead2(this, add);
     if (!S) return add('idle', 0.1);
     const pl = M.plant;
     if (standing(S.escort) && pl.state !== 'planted') {
@@ -1434,6 +1469,7 @@ export class Brain {
       if (who === o && (P.retake?.go || tl < need + 3)) add('defuse', 0.7 + (tl < need + 7 ? 0.35 : 0) + (tl < need + 3 ? 0.4 : 0) - count(this, pl.pos, 8, 4) * 0.12);
       return add('retake', 0.62 + (D > 6 ? 0.1 : 0));
     }
+    if (G.rescue?.on && G.rescue.goals(this, add)) return;
     let hot = 0;
     for (const k of this.mem.values()) if (standing(k.op) && now - k.t < 6 && inSite(k.pos)) hot++;
     if (now - (this.objT || -9) < 7) add('deny', 0.98); // I heard them planting
@@ -1513,6 +1549,7 @@ export class Brain {
     this.relax = false;
     if (k === 'revive') return G.downed.run(this, g, dt);
     if (k === 'order') return G.squad.run(this, dt);
+    if (k === 'calm' || k === 'chase' || k === 'cut' || k === 'free' || k === 'lead') return G.rescue.run(this, k, dt);
     if (k === 'gather') {
       // outside, weapons cold: get low behind something, check kit, watch the windows, fly the drone
       if (!s.p) {
@@ -2481,7 +2518,7 @@ export class Brain {
     if (G.time < (team(o.team).nadeT || 0)) return; // one at a time
     const k = y.frag > 0 ? 'frag' : y.flash > 0 ? 'flash' : y.c4 > 0 ? 'c4' : y.impact > 0 && rnd() < 0.5 ? 'impact' : null;
     if (!k) return;
-    for (const q of live()) if (q.alive && q.team === o.team && q.pos.distanceTo(n.pos) < 4.5) return;
+    for (const q of live()) if (q.alive && ((q.team === o.team && q.pos.distanceTo(n.pos) < 4.5) || (q.civ && q.pos.distanceTo(n.pos) < 5.5))) return;
     a.copy(n.pos).sub(o.eye);
     a.y += 0.8;
     const L = a.length();
@@ -2584,7 +2621,7 @@ export class Brain {
       this.noteT = 0.55;
       if (M.phase === 'action') this.notice();
     }
-    if (M.phase === 'action') talk(this, team(o.team).contacts, live());
+    if (M.phase === 'action' && !this.calm) talk(this, team(o.team).contacts, live());
     if ((this.tick -= dt) <= 0) {
       const st = 0.1 + this.tick * -1;
       this.tick = 0.1;
@@ -3138,7 +3175,7 @@ export class Brain {
     if (!want) return;
     d.set(-Math.sin(o.aimY) * Math.cos(o.aimP), Math.sin(o.aimP), -Math.cos(o.aimY) * Math.cos(o.aimP));
     const f = G.ops.raycast(o.eye, d, D + 1, o);
-    if ((f && f.op.team === o.team) || G.squad?.holdFire?.(o, d, D) || !this.clear(d, n ? D - 2.2 : D, 0.5)) {
+    if ((f && (f.op.team === o.team || f.op.civ)) || (G.rescue?.quiet && G.rescue.hush(o, n)) || G.squad?.holdFire?.(o, d, D) || !this.clear(d, n ? D - 2.2 : D, 0.5)) {
       this.pause = G.time + 0.15;
       this.strafeT = 0;
       return;
@@ -3166,7 +3203,7 @@ export class Brain {
 const DEG = Math.PI / 180;
 const busy = n => n.job === 'defuse'; // not for the man planting: the attack needs that chance, above all in the cellar
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
-const QUEUE = new Set(['hunt', 'clear', 'assist', 'flank', 'retake', 'post', 'stage', 'plant', 'hold', 'roam', 'escort']); // goals that wait their turn at a doorway
+const QUEUE = new Set(['hunt', 'clear', 'assist', 'flank', 'retake', 'post', 'stage', 'plant', 'hold', 'roam', 'escort', 'chase', 'cut', 'free']); // goals that wait their turn at a doorway
 const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
 let gt = 0;
@@ -3183,7 +3220,7 @@ export function aiTick(dt) {
     }
     if (G.match.phase === 'action' && !D.boards) D.boards = new Map(nav.openings.filter(o => o.barricaded).map(o => [o, true]));
   }
-  if (G.match.phase === 'action' && (gt -= dt) <= 0) {
+  if (G.match.phase === 'action' && !G.rescue?.on && (gt -= dt) <= 0) {
     gt = 0.15;
     const Q = team('attack').squads?.[0];
     // his squad without him: if they are not at the site yet, they make a plan of their own instead of walking in one by one

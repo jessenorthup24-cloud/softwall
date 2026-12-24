@@ -23,6 +23,9 @@ const DID = {
     regroup: 'regroup',
     plant: 'plant',
     disarm: 'disarm',
+    free: 'free the hostage',
+    stay: 'hostage, wait',
+    come: 'hostage, come',
     revive: 'pick him up',
     fortify: 'fortify',
     trap: 'set a trap',
@@ -87,8 +90,8 @@ export class Viewer {
     ex.setAttribute('aria-label', 'Exit replay');
     const h = el('div', 'rpname', top),
       w = R.result?.winner;
-    el('b', '', h).textContent = 'Round ' + R.round;
-    el('span', '', h).textContent = (R.side === 'attack' ? 'Attack' : 'Defend') + (w ? (w === 'us' ? ', won' : ', lost') : '');
+    el('b', '', h).textContent = R.mode === 'rescue' ? 'Rescue' : 'Round ' + R.round;
+    el('span', '', h).textContent = R.mode === 'rescue' ? (w ? (w === 'us' ? 'Hostage rescued' : 'Mission failed') : '') : (R.side === 'attack' ? 'Attack' : 'Defend') + (w ? (w === 'us' ? ', won' : ', lost') : '');
     el('span', 'grow', top);
     this.cams = seg(
       top,
@@ -181,6 +184,10 @@ export class Viewer {
         el('i', 'rpboom', tr).style.left = at(e.t);
       } else if (e.k === 'order') {
         el('i', 'rpord', tr).style.left = at(e.t);
+      } else if (e.k === 'freed' || e.k === 'alarm') {
+        const m = el('i', 'rpm plant ' + (e.k === 'freed' ? 'own' : 'foe'), tr);
+        m.style.left = at(e.t);
+        m.append(icon(e.k === 'freed' ? 'follow' : 'orders', 14));
       } else if (e.k === 'kill' || e.k === 'down' || e.k === 'plant' || e.k === 'defuse') {
         const m = el('i', 'rpm ' + e.k, tr),
           who = R.ops[e.k === 'plant' || e.k === 'defuse' ? e.i : e.i];
@@ -521,7 +528,7 @@ export class Viewer {
     let e = null;
     for (const q of R.ev) {
       if (q.t > s.t) break;
-      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'order' || q.k === 'end')
+      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'freed' || q.k === 'alarm' || q.k === 'ride' || q.k === 'order' || q.k === 'end')
         if (s.t - q.t < 2.8) e = q;
     }
     if (this.said !== e) {
@@ -537,7 +544,10 @@ export class Viewer {
         b.textContent = R.ops[i]?.name || '';
       },
       tx = t => (el('span', '', this.say).textContent = t);
-    if (e.k === 'end') return void tx(R.result?.winner === 'us' ? 'Round won' : 'Round lost');
+    if (e.k === 'end') return void tx(R.mode === 'rescue' ? (R.result?.winner === 'us' ? 'Hostage rescued' : 'Mission failed') : R.result?.winner === 'us' ? 'Round won' : 'Round lost');
+    if (e.k === 'alarm') return void (e.i >= 0 && nm(e.i), tx(e.i >= 0 ? 'raised the alarm' : 'The alarm is up'));
+    if (e.k === 'ride') return void tx('The way out opened');
+    if (e.k === 'freed') return void (nm(e.by), tx('freed the hostage'));
     if (e.k === 'order') return void tx(ORDER(e));
     if (e.k === 'plant') return void (nm(e.i), tx('planted the charge'));
     if (e.k === 'defuse') return void (nm(e.i), tx('defused the charge'));

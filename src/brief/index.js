@@ -183,10 +183,14 @@ function onAir(kind, prio = 0) {
 }
 function radioTimes(M) {
   if (ticks % 12) return;
+  if (M.mode === 'rescue') {
+    if (M.time < 60 && M.time > 50) onAir('z_minute', 1);
+    return;
+  }
   if (M.time < 60 && M.time > 50 && M.plant.state !== 'planted') onAir('minute_' + M.side);
   let us = 0,
     them = 0;
-  for (const o of G.ops.list) if (o.alive && !o.downed) o.team === M.side ? us++ : them++;
+  for (const o of G.ops.list) if (o.alive && !o.downed && !o.civ) o.team === M.side ? us++ : them++;
   if (us === 1 && G.player.alive && !G.player.downed && G.ops.list.length > 4) onAir('alone');
   else if (them === 1 && us > 1) onAir('one');
 }
@@ -270,5 +274,9 @@ export function init() {
   G.on('roundEnd', e => memory.end(e));
   G.on('menu', n => n && n !== 'roundend' && voice.stop());
   G.on('planted', () => onAir('planted_' + G.match.side, 1));
+  G.on('alarm', () => G.rescue.stage === 'in' && onAir('z_alarm', 1));
+  G.on('freed', () => onAir('z_freed', 1));
+  G.on('rideHere', () => onAir('z_ride', 1));
+  G.on('hostageHurt', e => e.op.hp < 60 && onAir('z_hurt', 1));
   addEventListener('resize', () => setTimeout(() => brief.log && G.match.phase === 'prep' && plan(E.cv, brief.log), 300));
 }

@@ -22,7 +22,22 @@ let root,
   side0 = 1,
   given = {}; // orders given since the tips started
 const got = new Set(store.get('coach', []));
+const job = () => (live() && G.rescue?.on && G.match.phase === 'action' ? G.rescue : null);
 const STEPS = [
+  {
+    id: 'z_quiet',
+    ic: 'stand',
+    when: () => job()?.quiet,
+    text: () => (T() ? 'Crouch and they will not hear you. Your team fires when you do.' : `Crouch with ${k('crouch')} and they will not hear you. Your team fires when you do.`),
+    done: () => t > 9 || !job()?.quiet,
+  },
+  {
+    id: 'z_out',
+    ic: 'follow',
+    when: () => job()?.stage === 'out',
+    text: () => (T() ? 'The hostage follows you. Look at them and hold the orange button to make them wait.' : `The hostage follows you. Look at them and hold ${k('action')} to make them wait.`),
+    done: () => t > 10 || G.rescue?.host?.brain?.wait,
+  },
   {
     id: 'drone',
     ic: 'drone',
@@ -100,7 +115,7 @@ const STEPS = [
   {
     id: 'breach',
     ic: 'breach',
-    when: () => live() && G.match.side === 'attack' && G.match.phase === 'action' && G.gadgets.slots?.some(s => s.id === 'breach' || s.id === 'hard'),
+    when: () => live() && !G.rescue?.on && G.match.side === 'attack' && G.match.phase === 'action' && G.gadgets.slots?.some(s => s.id === 'breach' || s.id === 'hard'),
     text: () =>
       T()
         ? 'Tap the gadget to stick a charge on a wall, step back, tap again.'

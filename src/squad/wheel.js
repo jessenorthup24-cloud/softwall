@@ -126,9 +126,11 @@ const WANT = {
   plant: ['plant', 'disarm'],
   none: ['follow'],
 };
+// the hostage right in front of him: that is who he means
+const kid = c => c.op?.civ;
 function obvious(c, L) {
   const j = L[8];
-  if (j && j.ok !== false && (j.id === 'disarm' || /^(plant|floor|mate|none)$/.test(c.kind))) return j;
+  if (j && j.ok !== false && (j.id === 'disarm' || kid(c) || /^(plant|floor|mate|none)$/.test(c.kind))) return j;
   for (const id of [...(WANT[c.kind] || []), 'follow']) {
     const o = L.find(q => q?.id === id) || L.flatMap(q => q?.sub || []).find(q => q.id === id);
     if (o && o.ok !== false) return o;
