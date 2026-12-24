@@ -30,7 +30,7 @@ function now() {
     L = [],
     second = n => (input.device === 'pad' ? 'HOLD ' : '') + k(n), // on a pad these sit behind another job
     add = (key, text, min) => key && L.push([key, text, !!min]);
-  if (G.replay?.active || G.plan?.open || !(M.phase === 'prep' || M.phase === 'action')) return L;
+  if (G.replay?.active || !(M.phase === 'prep' || M.phase === 'action')) return L;
   if (G.wheel?.open) {
     if (input.device === 'mouse') add('1 to 8', 'Pick an order');
     if (input.device === 'pad') add('RIGHT STICK', 'Pick, let go to give it');

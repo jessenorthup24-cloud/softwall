@@ -72,7 +72,6 @@ function can() {
   return (
     (p === 'prep' || p === 'action') &&
     usable() &&
-    !G.plan?.open &&
     !G.paused &&
     !G.menu?.blocking &&
     !G.replay?.active &&
@@ -922,7 +921,7 @@ export function init() {
     else close(true);
   });
   G.on('squadGo', () => {
-    // the plan is running: the next order is meant at once again
+    // they are on their way: the next order is meant at once again
     wheel.wait = false;
     paintChip();
   });

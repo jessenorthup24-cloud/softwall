@@ -30,7 +30,6 @@ export const DEFAULTS = {
   sens: 1,
   adsSens: 0.8,
   accel: 0.35,
-  whiteboard: true, // the plan before every round
   mouseSens: 1,
   aimAssist: true,
   invert: false,

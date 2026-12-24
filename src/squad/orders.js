@@ -173,12 +173,7 @@ export function assign(o, od) {
 }
 // the order a man goes back to when a small job is done
 const lasting = od => (od ? (od.T && !od.T.over && DEF[od.id]?.stay ? od : od.T ? od.prev || null : od) : null);
-// src/squad/queue.js hangs a drawn plan in here: true when it has the next order ready
-export const hooks = { next: null };
-export const isSmall = id => !!DEF[id]?.small;
-export const define = (id, def) => (DEF[id] = Object.assign(def, { go, lock }));
 function resume(o, T) {
-  if (hooks.next?.(o, T)) return;
   const p = o.orders?.prev;
   if (p?.T && !p.T.over) {
     p.T.men.push(o);
@@ -420,7 +415,7 @@ function aimPoint(ctx, id) {
 }
 const eyeAt = p => new V(p.x, p.y + 1.6, p.z);
 // a place from which o can throw at q
-function throwSpot(o, q, P, k, from) {
+function throwSpot(o, q, P, k) {
   const min = k === 'frag' ? 3.6 : k === 'impact' ? 3 : 1.6,
     ok = p => {
       const D = hyp(p, q) + Math.abs(p.y - q.y);
@@ -441,7 +436,7 @@ function throwSpot(o, q, P, k, from) {
       L.push(a.copy(P.a).addScaledVector(P.r, r).addScaledVector(P.n, n).clone());
   if (P?.stair) for (const k of [0.2, 0.35, 0.5, 0.62]) L.push(P.foot.clone().lerp(P.c, k));
   // the player sees the place, so a step beside him will do
-  const p = from || G.player.pos;
+  const p = G.player.pos;
   for (const R of [0.9, 1.4, 0.5, 2.1]) for (let i = 0; i < 8; i++) L.push(new V(p.x + Math.cos(i * 0.785) * R, p.y, p.z + Math.sin(i * 0.785) * R));
   let best = null,
     bs = 1e9;
@@ -743,9 +738,7 @@ function lineUp(T, up) {
 const ENTRY = {
   begin(T, x) {
     const men = T.men;
-    T.quick = x.quick; // from a drawn plan: only through
-    T.only = x.only; // or only open it
-    let P = T.P || (T.quick || T.only ? portalOf(T.ctx, x.from) : portal(T.ctx));
+    let P = T.P || portal(T.ctx);
     // they already stand at it
     const S = men.map(o => o.orders?.T).find(q => q && q.id === 'stack' && P && q.P.c.distanceTo(P.c) < 0.8);
     if (S && S.P.n.dot(P?.n || UP) > 0.5) P = S.P;
@@ -810,7 +803,6 @@ const ENTRY = {
     }
     if (T.ph === 1) {
       const ok = T.how === 'charge' ? T.placed && !T.placed.charge && passable(P) : T.opened;
-      if (ok && T.only) return T.end(true);
       if (ok) return T.nade ? T.next(2) : lineUp(T, up);
       if (T.how === 'charge' && T.placed && !T.placed.charge) {
         // it went off and nothing gave: steel buckles first, the second one opens it
@@ -837,7 +829,6 @@ const ENTRY = {
     if (T.ph === 3) {
       if (all(d => d.in) || T.t > 13 + up.length) {
         if (!up.some(o => T.d(o).in)) return T.end(false, 'Could not get in', 'We cannot get through');
-        if (T.quick) return T.end(true);
         if (outside(P.rb)) return report(T, P.rb);
         sweepPlan(T, up, P.rb);
         T.next(4);
@@ -1048,7 +1039,7 @@ const THROW = {
     let best = null,
       bs = 1e9;
     for (const o of has(T.men, k)) {
-      const s = throwSpot(o, A.q, A.P, k, x.from);
+      const s = throwSpot(o, A.q, A.P, k);
       if (!s) continue;
       const d = hyp(s, o.pos) < 0.3 ? 0 : walk(o.pos, s);
       if (d < bs) {

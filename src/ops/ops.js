@@ -425,7 +425,7 @@ export const ops = {
     }
     const now = () => performance.now(),
       t0 = now();
-    if (!this.frozen) aiTick(dt);
+    aiTick(dt);
     const t1 = now();
     let mt = 0;
     const cam = G.camera,
@@ -449,11 +449,9 @@ export const ops = {
       }
       if (op.alive) {
         op.stunT = Math.max(0, op.stunT - dt);
-        if (!this.frozen) {
-          const m0 = now();
-          this.move(op, dt);
-          mt += now() - m0;
-        }
+        const m0 = now();
+        this.move(op, dt);
+        mt += now() - m0;
       }
       const dd = headless ? 99 : cam.position.distanceTo(op.pos);
       let vis = false;

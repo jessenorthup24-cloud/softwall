@@ -23,7 +23,7 @@ G.aim = aim;
 G.hands = hands;
 G.acts = acts;
 D.armory = armory; // before the simulation is built: loadArsenal() asks for it
-/** everything a round will need for the first time in the middle of a fight, made while the board is up or the first 20 seconds run */
+/** everything a round will need for the first time in the middle of a fight, made while the first 20 seconds run */
 let warming = false;
 async function warm() {
   if (warming || !G.renderer) return;

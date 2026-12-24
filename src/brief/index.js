@@ -136,7 +136,7 @@ function next() {
   n = 0;
   const left = beats.slice(i).reduce((s, b) => s + b.text.length / CPS, 0),
     k = beats.length - i;
-  hold = G.plan?.open ? 1.5 : Math.max(0.7, Math.min(2.6, (G.match.time - 0.8 - left) / k)); // the whole report fits in what is left of the clock
+  hold = Math.max(0.7, Math.min(2.6, (G.match.time - 0.8 - left) / k)); // the whole report fits in what is left of the clock
   [...E.dots.children].forEach((d, q) => (d.className = q < i ? 'was' : q === i ? 'on' : ''));
   G.audio.play?.('squelch', { vol: 0.7 });
   const s = voice.say(beats[i].text)?.dur;

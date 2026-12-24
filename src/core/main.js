@@ -83,9 +83,6 @@ async function main() {
   await opt('../squad/wheel.js', async m => {
     await m.init();
   });
-  await opt('../plan/index.js', async m => {
-    await m.init();
-  });
   await opt('../brief/index.js', async m => {
     await m.init();
   });
@@ -115,7 +112,6 @@ async function main() {
   S('downed', () => (G.match.phase === 'menu' ? null : G.downed));
   S('rescue', () => (G.match.phase === 'menu' ? null : G.rescue));
   S('squad', () => (G.match.phase === 'menu' ? null : G.squad));
-  S('plan', () => G.plan);
   S('wheel', () => G.wheel);
   S('brief', () => G.brief);
   S('replay', () => G.replay); // recorder: runs last, so it sees the finished frame

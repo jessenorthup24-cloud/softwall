@@ -378,11 +378,6 @@ export const match = {
       return n;
     };
     if (this.phase === 'prep') {
-      if (G.plan?.open) {
-        // the board is up: defenders have their 20 seconds after it, attackers plan while the other side works
-        if (this.side === 'attack') this.time = Math.max(0.05, this.time - dt);
-        return;
-      }
       this.time -= dt;
       if (this.time <= 0) this.beginAction();
       return;

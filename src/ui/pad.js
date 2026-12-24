@@ -1,5 +1,5 @@
 // The controller itself: finds it, reads it once a frame, names its buttons the way they are printed on it, shakes it.
-// Nothing here knows what a button does; that is padui.js (menus, whiteboard, replays) and input.js (the round).
+// Nothing here knows what a button does; that is padui.js (menus, replays) and input.js (the round).
 import { G, clamp } from '../core/ctx.js';
 import { settings } from './settings.js';
 // the browser's standard order, the same for Xbox and PlayStation pads
