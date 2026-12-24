@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G, bytes } from '../core/ctx.js';
 import { S } from '../core/pose.js';
 import { skinMaterial, MAXW } from './material.js';
+import { addBare } from '../../body/bare.js';
 let attrs = null,
   parts = null,
   tex = null,
@@ -37,24 +38,26 @@ export async function loadBody() {
   const q = at('position', Uint16Array);
   rawPos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) rawPos[i * 3 + k] = h.min[k] + (q[i * 4 + k] / 65535) * h.size[k];
-  const nr = at('normal', Int8Array),
+  const nor = at('normal', Int8Array),
     mt = new Uint8Array(N);
-  for (let i = 0; i < N; i++) mt[i] = nr[i * 4 + 3];
-  rawJ = at('skinIndex', Uint8Array);
-  rawW = at('skinWeight', Uint8Array);
+  for (let i = 0; i < N; i++) mt[i] = nor[i * 4 + 3];
+  for (const p of h.parts) p.idx = at('index', Uint16Array).subarray(p.start, p.start + p.count);
+  const d = addBare({ pos: rawPos, nor, mat: mt, uv: at('uv', Uint16Array), j: at('skinIndex', Uint8Array), w: at('skinWeight', Uint8Array), parts: h.parts });
+  rawPos = d.pos;
+  rawJ = d.j;
+  rawW = d.w;
+  parts = d.parts;
   const B = THREE.BufferAttribute;
   attrs = {
     position: new B(rawPos, 3),
-    normal: new B(nr, 4, true),
-    aMat: new B(mt, 1),
-    uv: new B(at('uv', Uint16Array), 2, true),
+    normal: new B(d.nor, 4, true),
+    aMat: new B(d.mat, 1),
+    uv: new B(d.uv, 2, true),
     skinIndex: new B(rawJ, 4),
     skinWeight: new B(rawW, 4, true),
   };
-  parts = h.parts;
-  for (const p of parts) p.idx = at('index', Uint16Array).subarray(p.start, p.start + p.count);
   const s = new Set();
-  for (const p of parts) if (p.lod === 1) for (const i of p.idx) s.add(i);
+  for (const p of parts) if (p.lod === 1 && p.set !== 'bare') for (const i of p.idx) s.add(i);
   lod1 = Uint16Array.from(s);
   tex = { soldier: a, player: b, normal: n, orm, detail: G.q.normalMaps ? weave() : null };
   G.makeView = makeView;
@@ -173,7 +176,7 @@ export function makeView(c) {
   }
   const geo = geometry(sets),
     dark = c.dress ? c.dress.dark : !enemy,
-    mat = (G.skin || skinMaterial)(dark ? tex.player : tex.soldier, tex);
+    mat = (G.skin || skinMaterial)(dark ? tex.player : tex.soldier, tex, !!c.dress?.plain);
   if (enemy || c.dress) {
     const l = 0.9 + 0.16 * R(),
       w = (R() - 0.5) * 0.07;

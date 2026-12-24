@@ -36,7 +36,7 @@ const index = (team, look) =>
     LOOKS[team].findIndex(l => l.id === look),
   );
 export function dress(op) {
-  if (op.civ) return { dark: false, sets: ['core', 'player', ...BARE, ...KNEES], camo: [1, 1, 1], rim: [0.5, 0.42, 0.06], plain: { top: [0.93, 0.62, 0.1], leg: [0.16, 0.25, 0.42], skin: [0.62, 0.4, 0.29], shoe: [0.1, 0.09, 0.08] } };
+  if (op.civ) return { dark: false, sets: ['core', 'player', 'bare', '-face', ...BARE, ...KNEES], camo: [1, 1, 1], rim: [0.5, 0.42, 0.06], plain: { top: [0.93, 0.62, 0.1], leg: [0.16, 0.25, 0.42], skin: [0.62, 0.4, 0.29], shoe: [0.1, 0.09, 0.08] } };
   const at = op.team === 'attack',
     n = index(op.team, op.look) % 6,
     k = KIT[op.team][n],
