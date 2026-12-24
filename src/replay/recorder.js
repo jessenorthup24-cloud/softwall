@@ -37,7 +37,8 @@ export const recorder = {
     return cur;
   },
 };
-const cp = v => (v && v.isVector3 ? v.clone() : Array.isArray(v) ? v.slice() : v);
+// `real`: something drawn at the gun as the player sees it (src/tps/eyes.js) is stored where his gun is for everybody else
+const cp = v => (v && v.isVector3 ? (v.real || v).clone() : Array.isArray(v) ? v.slice() : v);
 const opt = o => {
   if (!o || typeof o !== 'object') return o;
   const r = {};
@@ -51,6 +52,22 @@ const put = e => {
   cur.ev.push(e);
   return e;
 };
+let ghost = false;
+/** an effect that is one thing in the recording and another on the screen: a flash at the real muzzle, and at the one he sees */
+export function split(stored, shown) {
+  ghost = true;
+  try {
+    stored();
+  } finally {
+    ghost = false;
+  }
+  depth++;
+  try {
+    shown();
+  } finally {
+    depth--;
+  }
+}
 export const raw = {}; // the unwrapped functions, for playback
 export function install() {
   const fx = G.fx;
@@ -61,6 +78,7 @@ export function install() {
     const f = (raw.fx[m] = d.value);
     fx[m] = function (...a) {
       if (listening()) put({ k: 'fx', m, a: a.map(x => (x && typeof x === 'object' && !x.isVector3 && !Array.isArray(x) ? opt(x) : cp(x))) });
+      if (ghost && m === 'add') return;
       depth++;
       try {
         return f.apply(this, a);
@@ -81,7 +99,7 @@ export function install() {
   const fl = (raw.flash = G.lights.flash);
   G.lights.flash = function (pos, color, radius, ttl, prio) {
     if (ttl !== Infinity && listening()) put({ k: 'light', a: [{ x: pos.x, y: pos.y, z: pos.z }, color, radius, ttl, prio] });
-    return fl.call(this, pos, color, radius, ttl, prio);
+    if (!ghost) return fl.call(this, pos, color, radius, ttl, prio);
   };
   const A = G.audio;
   if (A.play) {

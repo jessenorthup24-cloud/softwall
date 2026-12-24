@@ -25,7 +25,8 @@ export const aim = {
     const C = G.camera,
       P = G.player;
     this.dir.set(0, 0, -1).applyQuaternion(C.quaternion);
-    const skip = Math.max(0, a.copy(P.eye).sub(C.position).dot(this.dir)) + (P.downed ? 0.5 : 0.3);
+    const own = P.view === 'player' && P.alive, // through his own eyes: the line starts there
+      skip = own ? 0.04 : Math.max(0, a.copy(P.eye).sub(C.position).dot(this.dir)) + (P.downed ? 0.5 : 0.3);
     this.from.copy(C.position).addScaledVector(this.dir, skip);
     const w = G.world.raycast(this.from, this.dir, max, { bullet: true }),
       h = G.ops.raycast(this.from, this.dir, w ? w.dist : max, P.op);
@@ -46,7 +47,7 @@ export const aim = {
     this.point.copy(G.camera.position).addScaledVector(this.dir, 1 / inv + skip);
     // ---- the muzzle's own line
     const H = P.op?.human?.hold,
-      up = H?.gun && H.up > 0.5 && !P.busy && G.gun.ready;
+      up = !G.eyes?.on && H?.gun && H.up > 0.5 && !P.busy && G.gun.ready; // in first person bullets leave from the eyes
     let blk = false;
     if (up) {
       muzzleOf(P.op, this.muzzle);

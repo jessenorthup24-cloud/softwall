@@ -6,6 +6,7 @@ import { validate, defaultSpec, stats as statsOf } from '../arsenal/rules.js';
 import { defOf } from './guns.js';
 import { aim, muzzleOf, through } from './aim.js';
 import { cam3 } from './camera.js';
+import { eyes } from './eyes.js';
 import { acts } from './acts.js';
 const V = THREE.Vector3,
   D = Math.PI / 180,
@@ -194,10 +195,9 @@ export const gun = {
     g.alt--;
     altCool = 0.9;
     readyT = 1.7;
-    muzzleOf(P.op, mz);
-    a.copy(aim.exact).sub(mz).normalize();
-    const o = mz.clone().addScaledVector(a, 0.05);
-    o.y -= 0.05;
+    a.copy(aim.dir);
+    const o = G.camera.position.clone().addScaledVector(a, 0.45);
+    o.y -= 0.06;
     const v = a.clone().multiplyScalar(34);
     v.y += 1.6;
     v.addScaledVector(P.vel, 0.5);
@@ -333,13 +333,21 @@ export function playerFire(h) {
     org.y -= 0.18;
     a.copy(w).sub(org).normalize();
   }
+  if (eyes.on) {
+    // through his own eyes the round goes where the sights are. Only a man who is thrown about or down shoots past them, with the real barrel
+    org.copy(G.camera.position);
+    a.copy(aim.dir);
+    if (k > 0 && (P.downed || h.c.state !== 'up')) a.addScaledVector(c.set(bx, by, bz).sub(b), k * 0.5).normalize();
+  }
   rt.crossVectors(a, up.set(0, 1, 0)).normalize();
   if (rt.lengthSq() < 0.1) rt.set(1, 0, 0);
   up.crossVectors(rt, a);
   const n = st.pellets,
     sp = gun.spread,
     r0 = Math.random() * 6.28,
-    from = mz.clone();
+    seen = eyes.muzzle(new V()),
+    from = seen || mz.clone();
+  if (seen) seen.real = mz.clone(); // the recording keeps the real one
   for (let i = 0; i < n; i++) {
     let r, t;
     if (n > 1) {
@@ -360,7 +368,8 @@ export function playerFire(h) {
   G.emit('shot', {
     op: P.op,
     own: true,
-    pos: from,
+    pos: mz.clone(),
+    seen,
     dir: a.clone(),
     stats: st,
     suppressed: st.suppressed,
@@ -538,7 +547,7 @@ function step(me, dt) {
     !P.safe &&
     !P.busy &&
     vaultT <= 0 &&
-    (canAds || ae > 0.3 || readyT > 0 || (h.rl && h.rl.t < 0.9) || P.downed || Math.abs(P.lean) > 0.2 || (P.op.danger ?? 0) > 0);
+    (eyes.on || canAds || ae > 0.3 || readyT > 0 || (h.rl && h.rl.t < 0.9) || P.downed || Math.abs(P.lean) > 0.2 || (P.op.danger ?? 0) > 0);
   if (canAds) readyT = Math.max(readyT, 0.5);
   me.zoom = g.st.zoom;
   // ---- what his body is told

@@ -99,6 +99,7 @@ export const player = {
   bob: 0,
   bobY: 0,
   view: 'player',
+  roll: 0, // how far the head tips with a sidestep, a vault, a crawl
   low: 0, // 1 = eye on the floor
   get downed() {
     return !!this.op?.downed;
@@ -205,7 +206,7 @@ export const player = {
       kick.p -= Math.min(kick.p, eat);
       ly += eat;
     }
-    P.pitch = clamp(P.pitch + ly, -1.32, 1.15);
+    P.pitch = clamp(P.pitch + ly, -1.4, 1.4);
     const idle = G.time - kick.last;
     if (idle > 0.09) {
       const k = Math.exp(-dt * 7.5);
@@ -215,7 +216,7 @@ export const player = {
     kick.p = damp(kick.p, kick.tp, 38, dt);
     kick.y = damp(kick.y, kick.ty, 38, dt);
     P.viewYaw = P.yaw + kick.y + (P.swayX || 0);
-    P.viewPitch = clamp(P.pitch + kick.p + (P.swayY || 0), -1.35, 1.2);
+    P.viewPitch = clamp(P.pitch + kick.p + (P.swayY || 0), -1.45, 1.45);
     if (dn) {
       // one shaking hand
       P.viewYaw += (Math.sin(G.time * 1.3) + Math.sin(G.time * 3.1 + 1) * 0.35) * 0.011 * P.low;
@@ -336,6 +337,7 @@ export const player = {
     P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L, lw) + land.x * (1 - lw * 0.7) + P.stepOff + Math.abs(Math.sin(bobT)) * lerp(-0.028 * P.bob, 0.05, crawl);
     P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.012 * P.bob);
     P.eye.y -= Math.abs(P.lean) * 0.07;
+    P.roll = roll.x + lw * 0.085 + Math.sin(bobT) * 0.035 * crawl + Math.sin(P.low * Math.PI) * 0.09;
     if (P.op) copyOp(P);
   },
   /** a camera of its own (drone). Everything with a body in it is src/tps/camera.js */

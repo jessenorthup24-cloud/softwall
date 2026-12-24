@@ -1,4 +1,4 @@
-/* third person: reticle, blocked muzzle, scope, body figure, key hints */
+/* reticle, blocked muzzle, scope, body figure, key hints */
 .xh b{width:4px!important;height:4px!important;margin:-2px 0 0 -2px!important;border-radius:50%;opacity:1!important;display:block!important;background:var(--xh,var(--paper));box-shadow:0 0 0 1px rgba(16,12,8,.7)}
 .xh i:nth-child(1),.xh i:nth-child(2){height:.55rem!important;margin-top:-.55rem!important}
 .xh i:nth-child(2){margin-top:0!important}

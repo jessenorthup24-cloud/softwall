@@ -899,17 +899,6 @@ S.settings = {
           'Off shows dust and sparks where shots land',
         );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
-        slide('Camera distance', 'camDist', 0.8, 1.25, 0.05, pct, 'How far it stays behind you');
-        choice(
-          'Shoulder',
-          'shoulder',
-          [
-            [-1, 'Left'],
-            [1, 'Right'],
-          ],
-          'It changes over by itself when a wall is in the way',
-          v => G.cam3 && (G.cam3.side = v),
-        );
         choice(
           'Key hints',
           'keyHints',
@@ -1138,7 +1127,6 @@ const KEYS = [
   ['F', 'Interact'],
   ['G', 'Gadget'],
   ['Z', 'Other gadget'],
-  ['X', 'Other shoulder'],
   ['I', 'Launcher'],
   ['L', 'Light'],
   ['M', 'Map'],
@@ -1168,7 +1156,6 @@ const PADKEYS = [
   ['RB', 'Other gadget'],
   ['Hold RB', 'Orders, right stick'],
   ['LEFT RIGHT', 'Lean'],
-  ['L3', 'Aiming: shoulder'],
   ['R3', 'Melee'],
   ['UP', 'Drone'],
   ['Hold UP', 'Light'],

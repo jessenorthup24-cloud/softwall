@@ -326,7 +326,7 @@ function hit(e) {
   back.copy(e.dir).multiplyScalar(-0.75).addScaledVector(n, 0.55).normalize();
   out.copy(e.dir).normalize();
   F.setFloor(op.pos.y);
-  const me = op.isPlayer && G.view !== 'third'; // seen through his own eyes: nothing in front of them, only what lands behind
+  const me = op.isPlayer && !play && G.view !== 'third'; // seen through his own eyes: nothing in front of them, only what lands behind
   if (!me) {
     // the strike itself reads at any blood setting: cloth dust, or metal where there is some
     if (arm > 0) {

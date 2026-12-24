@@ -1,8 +1,10 @@
-// Third person: camera, aim, guns in hand, everything hands do. Installs G.tps, G.gun, G.cam3, G.aim, G.hands, G.acts.
+// How the player sees and handles his soldier: camera, his eyes, aim, guns in hand, everything hands do. Installs G.tps, G.gun, G.cam3, G.eyes,
+// G.aim, G.hands, G.acts. He plays in first person; over the shoulder is left for watching a teammate and for his own body once he is dead.
 import { G } from '../core/ctx.js';
 import { G as D } from '../dw/core/ctx.js';
 import { S } from '../dw/core/pose.js';
 import { cam3 } from './camera.js';
+import { eyes } from './eyes.js';
 import { aim } from './aim.js';
 import { gun } from './gun.js';
 import { acts } from './acts.js';
@@ -13,9 +15,10 @@ import { keys } from './keys.js';
 import { arc } from './arc.js';
 import { defOf, store } from './guns.js';
 import * as THREE from 'three';
-G.view = 'third';
+G.view = 'first';
 G.gun = gun;
 G.cam3 = cam3;
+G.eyes = eyes;
 G.aim = aim;
 G.hands = hands;
 G.acts = acts;
@@ -53,6 +56,7 @@ async function warm() {
 }
 export const tps = {
   cam3,
+  eyes,
   aim,
   gun,
   acts,
@@ -61,15 +65,16 @@ export const tps = {
   hud: hud3,
   intent: (op, c) => hands.intent(op, c),
   update(dt) {
-    gunFx.update(dt);
     cam3.update(dt);
+    eyes.update(dt);
+    gunFx.update(dt);
     hud3.update(dt);
     keys.update(dt);
   },
 };
 export function initTps() {
   cam3.J = S.J;
-  cam3.init();
+  eyes.init();
   gunFx.init();
   G.keys = keys;
   G.arc = arc;

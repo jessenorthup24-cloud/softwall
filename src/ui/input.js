@@ -19,7 +19,6 @@ export const BUTTONS = {
   swap: { a: 'r', x: 184, y: 162, r: 22, ic: 'swap', name: 'Swap weapon', gun: 1 },
   leanL: { a: 'l', x: 116, y: 180, r: 20, ic: 'leanl', name: 'Lean left' }, // side by side over the stick
   leanR: { a: 'l', x: 164, y: 180, r: 20, ic: 'leanl', flip: 1, name: 'Lean right' },
-  shoulder: { a: 'r', x: 34, y: 212, r: 18, ic: 'shoulder', name: 'Other shoulder', small: 1, gun: 1 },
   action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
   orders: { a: 'l', x: 58, y: 188, r: 31, ic: 'orders', name: 'Squad orders' },
   go: { a: 'l', x: 224, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
@@ -33,7 +32,6 @@ export const PRESETS = {
   claw: {
     fireL: { a: 'l', x: 58, y: 248 },
     drone: { a: 'l', x: 132, y: 236 },
-    shoulder: { a: 'r', x: 38, y: 164 },
     jump: { a: 'r', x: 38, y: 110 },
     fire: { a: 'r', x: 114, y: 118 },
   },
@@ -661,9 +659,6 @@ function btnDown(id) {
       T.crouch = !T.crouch;
       buzz(6);
       break;
-    case 'shoulder':
-      shoulder();
-      break;
     case 'leanL':
       input.leanDir = input.leanDir < 0 ? 0 : -1;
       buzz(5);
@@ -994,8 +989,7 @@ function desktop() {
       e.preventDefault();
     } else if (e.button === 3 || e.button === 4) {
       e.preventDefault();
-      if (e.button === 3) shoulder();
-      else G.hud.ping?.(M.w / 2, M.h / 2);
+      G.hud.ping?.(M.w / 2, M.h / 2);
     }
   });
   addEventListener('mouseup', e => {
@@ -1075,9 +1069,6 @@ function desktop() {
         break;
       case 'KeyI':
         input.press('alt');
-        break;
-      case 'KeyX':
-        shoulder();
         break;
       case 'KeyH':
       case 'F1':
@@ -1233,12 +1224,9 @@ function padPlay() {
     S.lb = false;
   }
   if (hit(B.R3)) input.press('melee');
-  if (hit(B.L3)) {
-    if (P.ads > 0.4 || pad.L.m < 0.3) shoulder();
-    else {
-      S.sprint = true;
-      T.crouch = false;
-    }
+  if (hit(B.L3) && P.ads <= 0.4) {
+    S.sprint = true;
+    T.crouch = false;
   }
   if (settings.autoSprint && -pad.L.y > 0.96 && !T.ads && !T.crouch && !down(B.RT)) S.sprint = true;
   if (-pad.L.y < 0.5) S.sprint = false;
@@ -1308,12 +1296,6 @@ G.on('explosion', e => {
   const d = G.camera?.position.distanceTo(e.pos) ?? 99;
   if (d < 14) buzz(d < 6 ? 110 : 50);
 });
-/** the camera goes over the other shoulder */
-export function shoulder() {
-  if (!G.cam3 || !G.player.alive || inDrone()) return;
-  G.cam3.swap();
-  buzz(8);
-}
 // what does what on the controller, by the names in pad.js
 const PAD_KEYS = {
   action: 'X',
@@ -1335,7 +1317,6 @@ const PAD_KEYS = {
   ads: 'LT',
   fire: 'RT',
   lean: 'LEFT RIGHT',
-  shoulder: 'L3',
   sprint: 'L3',
   scores: 'VIEW',
   light: 'UP',
@@ -1366,7 +1347,6 @@ export const keyHint = n =>
         lean: 'Q/E',
         ping: 'J',
         alt: 'I',
-        shoulder: 'X',
         fire: 'LMB',
         sprint: 'SHIFT',
         mode: 'B',

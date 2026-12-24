@@ -1,4 +1,4 @@
-// What third person needs on the screen: a dot that says where the bullets go, a cross where the muzzle is stopped, the picture through a scope, and
+// What the player needs on the screen: a dot that says where the bullets go, a cross where the muzzle is stopped, the picture through a scope, and
 // a small figure of his body when a part of it is hurt. The rest of the HUD is src/ui/hud.js.
 import * as THREE from 'three';
 import { G, clamp } from '../core/ctx.js';

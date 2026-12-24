@@ -825,7 +825,7 @@ export const hud = {
       c.style.transform = `translate(${-xr}px,0)`;
       d.style.transform = `translate(${xr}px,0)`;
     }
-    op(E.x, live && !end && !safe && !(G.cam3?.scope > 0.3) ? (P.sprint || P.busy ? 0.12 : gun.ready ? 1 : 0.5) : 0);
+    op(E.x, live && !end && !safe && !(G.cam3?.scope > 0.3) ? (P.sprint || P.busy ? 0.12 : gun.ready ? 1 - clamp((ads - 0.35) / 0.4, 0, 1) : 0.5) : 0); // the sights take over
     cls(E.x, 'sg', (gun.stats?.pellets || 1) > 1);
     cls(E.x, 'foe', !!P.aimFoe);
     for (const a of arcs) {

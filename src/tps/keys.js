@@ -66,10 +66,6 @@ function now() {
   if (!P.safe) {
     if (s?.armed) add(k('gadget'), 'Set it off', 1);
     if (A.reserve > 0 && !g.busy && A.mag <= (st.mag || 30) * 0.4) add(k('reload'), 'Reload', 1);
-    if (G.aim?.blocked) {
-      add(k('shoulder'), 'Other shoulder', 1);
-      add(k('lean'), 'Lean out', 1);
-    }
   }
   if (G.wheel?.waiters?.length) add(k('go'), 'Go', 1);
   if (G.wheel?.can?.()) {
@@ -83,10 +79,7 @@ function now() {
   if (s && s.count > 0 && !s.armed)
     add(k('gadget'), G.input.held.gadget && THROW[s.id] ? 'Let go to throw' : THROW[s.id] || PLACE[s.id] || 'Use ' + s.name);
   if ((G.gadgets.slots || []).filter(q => q.count > 0).length > 1 && !aimd) add(k('gadgetNext'), 'Other gadget');
-  if (!G.aim?.blocked && (aimd || P.nearEdge)) {
-    add(k('lean'), P.lean ? 'Stop leaning' : 'Lean');
-    add(k('shoulder'), 'Other shoulder');
-  }
+  if (aimd || P.nearEdge) add(k('lean'), P.lean ? 'Stop leaning' : 'Lean');
   if (M.phase === 'prep' && input.device === 'pad') add(k('loadout'), 'Loadout');
   if (P.crouch > 0.5) add(k('crouch'), 'Stand up');
   if (modeT > 0 && (st.modes?.length || 0) > 1) add(second('mode'), 'Fire mode');
@@ -104,7 +97,6 @@ const SHEET = [
       ['C', 'Crouch'],
       ['SPACE', 'Jump, vault'],
       ['Q E', 'Lean left, right'],
-      ['X', 'Other shoulder'],
     ],
   ],
   [

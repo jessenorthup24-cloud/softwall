@@ -21,11 +21,11 @@ const put = (p, v, life, s0, s1, spr, c, al, o) =>
   G.fx.add(p.x, p.y, p.z, v.x, v.y, v.z, life, s0, s1, spr, c[0], c[1], c[2], al, Object.assign({ ...o_ }, o));
 const ZERO = new V();
 /** one shot seen from outside. p: muzzle, d: where the barrel points */
-export function shot(p, d, st = {}, def = null, own = false) {
+export function shot(p, d, st = {}, def = null, own = false, size = 1) {
   if (!G.fx?.add || !near(p, 55)) return;
   const sup = st.suppressed,
     many = (st.pellets || 1) > 1,
-    big = clamp(def ? def.rec / 5 : (st.kick || 1) * 0.62, 0.35, 2.2) * (sup ? 0.3 : st.flashHider ? 0.62 : 1),
+    big = clamp(def ? def.rec / 5 : (st.kick || 1) * 0.62, 0.35, 2.2) * (sup ? 0.3 : st.flashHider ? 0.62 : 1) * size,
     K = 0.4 + 0.6 * clamp((G.q.particles || 400) / 480, 0, 1.2);
   a.copy(p).addScaledVector(d, 0.05);
   const warm = [7.5, 4.4, 1.7];
@@ -173,6 +173,8 @@ class Casings {
   }
 }
 let cs = null;
+/** p, in the frame of the gun: where the player sees that place on his own gun, if it is his */
+const seen = (c, p) => (c?.op?.isPlayer && G.eyes?.on ? G.eyes.point([p.x, p.y, p.z], p) : null);
 function eject(e) {
   const g = e.gun,
     m = g.m,
@@ -182,10 +184,12 @@ function eject(e) {
   q.set(e.q[0], e.q[1], e.q[2], e.q[3]);
   if (rev) a.set(R(-0.015, 0.02), -0.01, g.act === 'break' ? 0.02 : (m.parts.cyl?.[2] ?? 0));
   else a.fromArray(m.eject || [-0.024, 0.012, m.mag?.[2] || 0.1]);
-  a.applyQuaternion(q);
-  a.x += e.p[0];
-  a.y += e.p[1];
-  a.z += e.p[2];
+  if (!seen(e.char, a)) {
+    a.applyQuaternion(q);
+    a.x += e.p[0];
+    a.y += e.p[1];
+    a.z += e.p[2];
+  }
   if (rev) b.set(R(-0.3, 0.5), g.act === 'break' ? R(0.6, 1.2) : -0.4, R(-1.4, -0.7));
   else if (g.act === 'lever') b.set(-R(0.3, 0.7), R(1.7, 2.4), R(-0.9, -0.4));
   else b.set(-R(1.7, 3), R(0.9, 1.9), R(-0.7, 0.3));
@@ -207,8 +211,12 @@ function dropMag(h) {
   if (!o) return;
   const B = g.m.magBox;
   q.set(h.oq[0], h.oq[1], h.oq[2], h.oq[3]);
-  a.set((B[0][0] + B[1][0]) / 2, (B[0][1] + B[1][1]) / 2 - 0.04, (B[0][2] + B[1][2]) / 2).applyQuaternion(q);
-  o.position.set(a.x + h.op[0], a.y + h.op[1], a.z + h.op[2]);
+  a.set((B[0][0] + B[1][0]) / 2, (B[0][1] + B[1][1]) / 2 - 0.04, (B[0][2] + B[1][2]) / 2);
+  if (seen(h.c, a)) o.position.copy(a);
+  else {
+    a.applyQuaternion(q);
+    o.position.set(a.x + h.op[0], a.y + h.op[1], a.z + h.op[2]);
+  }
   o.quaternion.copy(q);
   G.scene.add(o);
   if (mags.length > 7) mags.shift().o.removeFromParent();
@@ -259,7 +267,12 @@ export const gunFx = {
       if (e.barrel) b.set(...e.barrel);
       else b.copy(e.dir);
       if (h) h.heat = Math.min(3, (h.heat || 0) + ((e.stats?.pellets || 1) > 1 ? 0.7 : 0.22));
-      shot(e.pos, b.clone(), e.stats, h?.gun, e.own);
+      if (e.seen && G.replay?.split)
+        G.replay.split(
+          () => shot(e.pos, b.clone(), e.stats, h?.gun, true),
+          () => shot(e.seen, e.dir.clone(), e.stats, h?.gun, true, 0.62 * (1 - 0.8 * (G.cam3?.scope || 0))),
+        );
+      else shot(e.pos, b.clone(), e.stats, h?.gun, e.own);
     });
     on('casing', eject);
     on('eject', e => {
@@ -286,7 +299,8 @@ export const gunFx = {
       h.heat = Math.max(0, h.heat - dt * 0.55);
       if (wisp <= 0 && h.heat > 0.5 && h.gun && h.since > 0.12 && h.model?.object.visible) {
         const m = h.muzzle([0, 0, 0]);
-        if (near(a.set(m[0], m[1], m[2]), 14))
+        if (!(c.op?.isPlayer && G.eyes?.muzzle(a))) a.set(m[0], m[1], m[2]);
+        if (near(a, 14))
           put(
             a,
             b.set(R(-0.03, 0.03), R(0.18, 0.34), R(-0.03, 0.03)),

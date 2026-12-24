@@ -306,6 +306,7 @@ function shoot(t, r) {
     t0 = performance.now(),
     c0 = r.info.render.calls,
     n0 = r.info.render.triangles;
+  G.eyes?.whole(true); // the player has a body for others
   aim(o);
   cam.far = FAR[G.q.tier] || 24;
   cam.fov = 78;
@@ -333,6 +334,7 @@ function shoot(t, r) {
   G.scene.matrixWorldAutoUpdate = auto;
   if (tufts) tufts.visible = tv;
   undress(o);
+  G.eyes?.whole(false);
   t.fresh = big ? 2 : 1;
   t.last = G.frame;
   const C = cams.cost;

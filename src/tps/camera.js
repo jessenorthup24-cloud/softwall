@@ -1,8 +1,8 @@
-// Over the shoulder, made for a house. Hangs on the real chest through a spring, so a stumble is felt and a stride is not. Walls beside, behind and
-// above it push it in softly, it changes shoulder when its side is blocked, and the body melts away before it could fill the picture.
+// Where the picture is taken from. eyes(): the player himself, in first person. follow(): over the shoulder, for the teammate he watches and for his
+// own body once he is dead. That one hangs on the real chest through a spring, so a stumble is felt and a stride is not; walls beside, behind and above
+// it push it in softly, it changes shoulder when its side is blocked, and the body melts away before it could fill the picture.
 import * as THREE from 'three';
 import { G, clamp, damp, lerp } from '../core/ctx.js';
-import { settings, saveSettings } from '../ui/settings.js';
 import { aim } from './aim.js';
 const V = THREE.Vector3,
   D = Math.PI / 180;
@@ -42,7 +42,8 @@ let snap = true,
   auto = 1,
   who = null,
   scope = 0,
-  deadY = 0;
+  deadY = 0,
+  fell = 0;
 const kick = { p: 0, y: 0, pv: 0, yv: 0, f: 0, fv: 0 };
 const ray = (p, dir, l) => G.world.raycast(p, dir, l, {});
 /** where somebody's chest really is; the bodies come from src/body, before they exist (or for people without one) it is worked out from the feet */
@@ -61,7 +62,7 @@ export const cam3 = {
   J: null, // joint numbers, set by whoever loads the skeleton
   yaw: 0,
   pitch: 0,
-  side: 1, // the shoulder he likes, 1 right
+  side: 1, // the right shoulder, unless there is no room
   shown: 1, // the shoulder in use
   dist: 2,
   scope: 0,
@@ -77,12 +78,70 @@ export const cam3 = {
     kick.yv += y * 26;
     kick.fv += z;
   },
-  swap() {
-    this.side = settings.shoulder = -this.side;
-    auto = 1;
-    autoT = -0.6;
-    saveSettings?.();
-    return this.side;
+  /** the springs of a shot and what shakes him, the same for both cameras */
+  shove(dt) {
+    t += dt;
+    if (!(dt > 0)) return;
+    const m = Math.max(1, Math.ceil(dt / 0.008)),
+      q = dt / m;
+    for (let i = 0; i < m; i++) {
+      kick.pv += (-240 * kick.p - 24 * kick.pv) * q;
+      kick.yv += (-240 * kick.y - 24 * kick.yv) * q;
+      kick.fv += (-300 * kick.f - 26 * kick.fv) * q;
+      kick.p += kick.pv * q;
+      kick.y += kick.yv * q;
+      kick.f += kick.fv * q;
+    }
+    trauma = Math.max(0, trauma - dt * 1.5);
+  },
+  /** through the player's eyes. P.eye is the point he moves with the stick: it leans, crouches, steps and bobs, and never leaves the space his body
+      has in the house, so nothing has to be pushed out of a wall */
+  eyes(dt, P) {
+    const C = G.camera,
+      op = P.op,
+      ads = P.downed ? 0 : P.ads || 0,
+      zoom = G.gun.zoom || 1.2,
+      T = trauma * trauma,
+      n = (x, y) => Math.sin(t * x + y) * 0.6 + Math.sin(t * x * 1.93 + y * 2.7) * 0.4;
+    this.shove(dt);
+    o.copy(P.eye);
+    // thrown off his feet: the eyes go where the head goes, until he stands again
+    const st = op.human?.state,
+      J = this.J,
+      w = op.human?.out?.wp;
+    fell = damp(fell, w && J && !P.downed && (st === 'falling' || st === 'down' || st === 'getup') ? 1 : 0, 9, dt);
+    if (fell > 0.01 && w) o.lerp(t1.set(w[J.head * 3], w[J.head * 3 + 1] + 0.09, w[J.head * 3 + 2]), fell);
+    if (T > 0) {
+      o.x += n(34, 1) * 0.012 * T;
+      o.y += n(40, 4) * 0.012 * T;
+    }
+    const pp = P.viewPitch + kick.p + n(31, 0) * T * 0.04,
+      yy = P.viewYaw + kick.y + n(36, 2) * T * 0.04,
+      rl = n(28, 5) * T * 0.05 - (op.lean || 0) * lerp(0.14, 0.09, ads) - kick.y * 0.4 + (P.roll || 0);
+    this.yaw = yy;
+    this.pitch = pp;
+    C.position.copy(o);
+    C.quaternion.setFromEuler(eul.set(clamp(pp, -1.52, 1.52), yy, rl, 'YXZ'));
+    // field of view: the setting is what he sees from the hip; sights narrow it by their zoom, a scope only once he is behind it
+    const half = 37 * D,
+      by = Math.atan(Math.tan(half) / Math.max(1.1, zoom)) / half,
+      sc = ads > 0.55 && zoom >= 2.2 ? clamp((ads - 0.55) / 0.3, 0, 1) : 0,
+      k = zoom >= 2.2 ? clamp((ads - 0.35) / 0.65, 0, 1) : ads;
+    fov = damp(fov, (P.baseFov || 74) * lerp(1, by, k * k * (3 - 2 * k)) * (P.sprint ? 1.05 : 1), 24, dt);
+    scope = damp(scope, sc, 26, dt);
+    if (scope < 0.004 && !sc) scope = 0;
+    this.scope = scope;
+    let vf = C.aspect < 1 ? (2 * Math.atan(Math.tan((fov * D) / 2) * Math.min(1.75, 0.92 / C.aspect))) / D : fov;
+    vf *= 1 - kick.f * 0.6;
+    if (Math.abs(C.fov - vf) > 0.01) {
+      C.fov = vf;
+      C.updateProjectionMatrix();
+    }
+    C.updateMatrixWorld();
+    op.camFade = 0;
+    this.dist = 0;
+    snap = true; // the other camera starts afresh
+    this.clear(op);
   },
   /** picks the preset and puts the camera behind `op`. yaw, pitch: where the player looks */
   follow(dt, op, yaw, pitch, o3 = {}) {
@@ -96,7 +155,7 @@ export const cam3 = {
       run = me ? P.sprint : op.sprint,
       ready = me ? gun.ready : op.aimUp > 0.5,
       low = down || o3.low;
-    t += dt;
+    this.shove(dt);
     // ---- anchor
     chestOf(op, goal);
     if (who !== op || snap || goal.distanceToSquared(a) > 9) {
@@ -121,28 +180,15 @@ export const cam3 = {
           a[k] += vel[k] * e;
         }
       }
-      // recoil spring and shake
-      const m = Math.max(1, Math.ceil(dt / 0.008)),
-        q = dt / m;
-      for (let i = 0; i < m; i++) {
-        kick.pv += (-240 * kick.p - 24 * kick.pv) * q;
-        kick.yv += (-240 * kick.y - 24 * kick.yv) * q;
-        kick.fv += (-300 * kick.f - 26 * kick.fv) * q;
-        kick.p += kick.pv * q;
-        kick.y += kick.yv * q;
-        kick.f += kick.fv * q;
-      }
-      trauma = Math.max(0, trauma - dt * 1.5);
     }
     // ---- framing
     const busy = me && P.busy,
       A = low ? LOW : busy ? WORK : run ? RUN : ready ? READY : FREE,
       k = low ? 0 : ads,
-      far = settings.camDist ?? 1,
       e = 8,
       tall = C.aspect < 1 ? 0.55 : 1;
     const cr = clamp(op.crouch || 0, 0, 1);
-    d = damp(d, lerp(A.d, AIM.d * (zoom > 1.6 ? 0.85 : 1), k) * far, e, dt);
+    d = damp(d, lerp(A.d, AIM.d * (zoom > 1.6 ? 0.85 : 1), k), e, dt);
     h = damp(h, lerp(A.h, AIM.h, k) + (low ? 0 : cr * 0.06), e, dt);
     // field of view: the setting shifts everything, zoom narrows it
     const base = A.f + ((P.baseFov || 74) - 74) * 0.62,
@@ -283,14 +329,16 @@ export const cam3 = {
   clear(own) {
     const C = G.camera.position;
     G.camera.getWorldDirection(f);
+    const near = own?.downed ? 0.72 : 0.42; // whoever helps him up kneels right over his eyes
     for (const q of G.ops.list) {
       if (q !== own) {
         q.camFade = 0;
         if (q.visible && q.alive) {
           t1.set(q.pos.x, clamp(C.y, q.pos.y + 0.2, q.pos.y + (q.downed ? 0.4 : 1.75)), q.pos.z).sub(C);
           const l = t1.length();
+          if (G.eyes?.on || (own?.isPlayer && own.alive)) q.camFade = clamp((near - l) / 0.14, 0, 0.94);
           // right at the lens, or between the lens and him while he is close
-          if (l < 1.5)
+          else if (l < 1.5)
             q.camFade = clamp(
               Math.max(
                 (0.72 - l) / 0.3,
@@ -327,16 +375,14 @@ export const cam3 = {
     scope = this.scope = 0;
     this.clear(null);
   },
-  init() {
-    this.side = settings.shoulder === -1 ? -1 : 1;
-  },
+
   update(dt) {
     const P = G.player,
       op = P.op;
     if (G.match.phase === 'menu' || !op || G.replay?.active || G.plan?.open || P.view === 'drone') return; // the drone and the replay place the camera themselves
     if (P.alive) {
       deadY = 0;
-      this.follow(dt, op, P.viewYaw, P.viewPitch);
+      this.eyes(dt, P);
     } else {
       const w = P.spectating;
       if (w && w.alive) this.follow(dt, w, P.viewYaw, P.viewPitch);

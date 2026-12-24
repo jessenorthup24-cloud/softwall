@@ -38,6 +38,7 @@ export const replay = {
     return rec.recorder.dropped;
   },
   due: rec.due,
+  split: rec.split,
   // an export is running: it has the canvas and the clock
   get busy() {
     return !!show?.box?.busy;

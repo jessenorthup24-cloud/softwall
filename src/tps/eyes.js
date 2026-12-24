@@ -1,0 +1,667 @@
+// The player's own eyes. His body, his gun and what his hands do stay where they are for everybody else (src/body, src/dw): this draws a second
+// pair of the same soldier's arms and the same gun in front of the camera, in a pass of its own (G.vmScene), so nothing in a narrow room cuts into
+// them. The hands follow what the real ones do on the gun (reload, bolt, throw, plant); where the gun sits in the picture is decided here.
+import * as THREE from 'three';
+import { G, clamp, damp, lerp, smooth, spring } from '../core/ctx.js';
+import { S, Pose } from '../dw/core/pose.js';
+import { v3, q4, qv, qm, set3, cp } from '../dw/weapons/vq.js';
+import { ARM, armIK, fkr } from '../dw/weapons/arms.js';
+import { setFingers } from '../dw/weapons/hand.js';
+import { makeView } from '../dw/body/index.js';
+import { store, HeldGun } from './guns.js';
+import { Reticle } from './sight.js';
+const V3 = THREE.Vector3,
+  Q4 = THREE.Quaternion,
+  D = Math.PI / 180,
+  Z1 = new V3(0, 0, -1),
+  HALF = new Q4(0, 1, 0, 0); // the soldier looks along +z with +x to his left, the camera along -z
+const a = new V3(),
+  b = new V3(),
+  c = new V3(),
+  d3 = new V3(),
+  qa = new Q4(),
+  qb = new Q4(),
+  qc = new Q4(),
+  eu = new THREE.Euler(0, 0, 0, 'YXZ'),
+  ma = new THREE.Matrix4();
+const VMFOV = 54;
+// where the grip is while he does not aim, by family: x y z, pitch yaw roll (camera space)
+const HIP = {
+  ar: [0.112, -0.172, -0.33, 0.055, 0.105, -0.085],
+  bullpup: [0.104, -0.158, -0.31, 0.05, 0.1, -0.08],
+  ak: [0.116, -0.176, -0.335, 0.065, 0.12, -0.11],
+  br: [0.116, -0.176, -0.335, 0.055, 0.1, -0.085],
+  smg: [0.102, -0.162, -0.325, 0.05, 0.11, -0.08],
+  pdw: [0.102, -0.16, -0.32, 0.05, 0.11, -0.08],
+  lmg: [0.124, -0.19, -0.335, 0.055, 0.095, -0.08],
+  pump: [0.11, -0.164, -0.335, 0.055, 0.11, -0.09],
+  breakaction: [0.112, -0.15, -0.335, 0.085, 0.13, -0.12],
+  lever: [0.112, -0.156, -0.335, 0.08, 0.125, -0.12],
+  sniper: [0.116, -0.176, -0.335, 0.05, 0.095, -0.075],
+  amr: [0.13, -0.196, -0.35, 0.055, 0.09, -0.06],
+  pistol: [0.07, -0.114, -0.375, 0.03, 0.13, -0.04],
+  revolver: [0.072, -0.116, -0.375, 0.03, 0.13, -0.04],
+};
+// how each class punches: z back, y lift, r pitch, s side roll, f stiffness, d damping
+const PUNCH = {
+  smg: { z: 0.72, y: 0.7, r: 0.72, s: 1.25, f: 1.35, d: 1.15 },
+  rifle: { z: 1, y: 1, r: 1, s: 1, f: 1, d: 1 },
+  dmr: { z: 1.25, y: 1.35, r: 1.35, s: 0.8, f: 0.82, d: 0.92 },
+  lmg: { z: 1.15, y: 0.55, r: 0.62, s: 1.5, f: 1.1, d: 0.9 },
+  shotgun: { z: 1.2, y: 1.6, r: 1.5, s: 0.8, f: 0.62, d: 0.85 },
+  sniper: { z: 1.35, y: 1.5, r: 1.45, s: 0.7, f: 0.55, d: 0.85 },
+  pistol: { z: 0.75, y: 1.1, r: 1.1, s: 0.9, f: 1.15, d: 1 },
+};
+// a reload brings the gun up and turns the side he works on towards him: x y z, pitch yaw roll on top of HIP
+const LOAD = {
+  mag: [-0.032, 0.036, 0.022, 0.3, 0.17, -0.46],
+  belt: [0.0, 0.0, -0.07, 0.1, 0.14, -0.26],
+  pump: [-0.028, 0.035, 0.018, 0.24, 0.14, 0.3],
+  lever: [-0.028, 0.035, 0.018, 0.2, 0.14, -0.3],
+  revolver: [0.0, 0.0, -0.14, -0.08, 0.2, -0.3],
+  break: [-0.03, 0.0, -0.08, -0.05, 0.16, -0.16],
+};
+const KIND = { dot: 1, holo: 2, prism: 3, scope: 4, mil: 5 };
+// Where the eye is while the hands do something else, in the frame of a standing man (up, forward): he looks down at work on the floor, and
+// the animations of src/tps/acts.js are made for his whole body, so each is brought to where it can be seen
+const LOOK = {
+  throw: [1.6, 0.02],
+  place: [1.52, 0.02],
+  detonate: [1.5, -0.04],
+  heal: [1.4, -0.2],
+  plate: [1.42, -0.2],
+  resupply: [1.1, -0.02],
+  plant: [1.1, 0.06],
+  revive: [1.14, 0.04],
+  floor: [1.1, 0.04],
+  hammer: [1.55, 0.02],
+  sledge: [1.4, -0.02],
+  drone: [1.44, 0.0],
+};
+const EYE = [1.63, 0.0]; // up, forward of his eyes over his shoulders
+const relief = (s, cls) =>
+  s.kind === 'irons'
+    ? cls === 'pistol'
+      ? 0.4
+      : s.long
+        ? 0.43
+        : s.far || Math.max(s.iron === 'ring' ? 0.16 : 0.24, (s.back || 0) - s.pos.z + 0.05)
+    : s.zoom >= 2.2
+      ? s.r[0] / 0.235
+      : cls === 'pistol'
+        ? 0.34
+        : s.zoom > 1.6
+          ? 0.13
+          : 0.185;
+const mk = () => ({ x: 0, v: 0 }),
+  K = { px: mk(), py: mk(), pz: mk(), rx: mk(), ry: mk(), rz: mk(), lx: mk(), ly: mk(), land: mk(), tilt: mk() };
+let on = false,
+  view = null, // his arms
+  who = null, // whose
+  held = null, // the gun in them
+  hid = '',
+  info = null, // how this gun is aimed
+  ret = null,
+  V = null, // arms in front of the camera
+  W = null, // the same in the world
+  L = null, // what he sees of himself when he looks down
+  sprintE = 0,
+  crouchE = 0,
+  safeE = 0,
+  vE = 0,
+  oneE = 0,
+  workE = 0,
+  eyeH = [...EYE],
+  lastYaw = 0,
+  lastPitch = 0,
+  wasGround = true,
+  lastCr = false,
+  lastAds = false,
+  fade = 1,
+  showing = null;
+const cam = new Q4(),
+  rp = v3(),
+  rq = q4(),
+  t0 = v3(),
+  t1 = v3(),
+  ch = v3(),
+  q0 = q4(),
+  qw = q4(),
+  pole = v3();
+const parts = ['jacket', 'gloveL', 'gloveR', 'knuckleL', 'knuckleR'].map(n => '+' + n);
+/** which of a body's pixels are drawn: 0 all, 1 only below the shoulders and no arms, 2 only the arms */
+const mask = (m, k) => {
+  const u = m?.material.userData.u?.uPart;
+  if (u) u.value = k;
+};
+function build(human) {
+  view?.dispose();
+  view = null;
+  who = human;
+  if (!human?.view) return;
+  const f = { id: 'eyes', seed: human.seed, dress: human.dress && { ...human.dress, sets: parts }, parent: G.vmScene, out: human.out, state: 'up' };
+  view = makeView(f);
+  const m = view.object,
+    u = m.material.uniforms,
+    r = human.view.object.material.uniforms;
+  for (const k of ['uW', 'uD', 'uG', 'uN']) if (r[k]) u[k] = r[k]; // the same holes and blood on the sleeves
+  m.renderOrder = 1;
+  view.setLod(0);
+  mask(m, 2);
+}
+function arm(id) {
+  if (hid === id && held) return;
+  const d = store.ready(id);
+  if (!d) return;
+  held?.dispose();
+  held = new HeldGun(d);
+  hid = id;
+  G.vmScene.add(held.object);
+  held.mesh.frustumCulled = false;
+  const U = held.U,
+    s = U.sight,
+    st = U.stats,
+    r = relief(s, st.cls),
+    q = new Q4().setFromUnitVectors(s.dir, Z1);
+  info = {
+    s,
+    st,
+    r,
+    q,
+    qi: q.clone().invert(),
+    p: s.pos.clone().applyQuaternion(q).negate().add(b.set(0, 0, -r)).clone(),
+    fov: s.kind === 'irons' ? (st.cls === 'pistol' ? 38 : 34) : s.zoom >= 2.2 ? 36 : st.cls === 'pistol' ? 44 : 40,
+    hip: HIP[U.spec.family] || HIP.ar,
+    pistol: st.cls === 'pistol',
+    fam: U.spec.family,
+  };
+  U.mat.uniforms.uVm.value = 0.7;
+}
+/** a shot: back, then up and round, the first one harder. Springs bring it home */
+function punch(st, first, ads) {
+  const Q = PUNCH[st.cls] || PUNCH.rifle,
+    k = Math.min(3.4, st.kick) * (first ? 1.28 : 1),
+    A = lerp(1, st.zoom >= 2.2 ? 0.42 : 0.5, ads),
+    s = Math.random() < 0.5 ? -1 : 1;
+  K.pz.v += (0.8 + Math.random() * 0.14) * k * Q.z * lerp(1, 0.88, ads);
+  K.py.v += 0.11 * k * A * Q.y;
+  K.rx.v += (st.cls === 'pistol' ? 7.4 : 2.7) * Math.min(k, 2.6) * A * Q.r;
+  K.rz.v += s * (1.4 + Math.random() * 1.5) * Math.min(k, 2) * A * Q.s;
+  K.ry.v += (Math.random() - 0.5) * 1.9 * Math.min(k, 2) * A * Q.s;
+  K.px.v += (Math.random() - 0.5) * 0.07 * k * A * Q.s;
+}
+const wanted = () => {
+  const P = G.player;
+  return (
+    P.alive && P.view === 'player' && !!P.op?.human?.view && !G.replay?.active && !G.plan?.open && G.match.phase !== 'menu' // whenever src/tps/camera.js looks through them
+  );
+};
+/** his real body and gun: in the picture as a whole (for others' cameras), only what he sees below him, or not at all. The shadow is always whole */
+function own(k) {
+  const h = G.player.op?.human,
+    m = h?.view?.object,
+    g = h?.hold?.model?.mesh,
+    t = h?.hold?.over?.mesh;
+  if (!m) return;
+  if (k === 'all') {
+    m.layers.enable(0);
+    mask(m, 0);
+  } else {
+    if (k === 'legs') m.layers.enable(0);
+    else m.layers.disable(0);
+    mask(m, 1);
+  }
+  if (g) k === 'all' ? g.layers.enable(0) : g.layers.disable(0);
+  if (t && t.parent !== (k === 'all' ? G.scene : G.vmScene)) (k === 'all' ? G.scene : G.vmScene).add(t);
+}
+export const eyes = {
+  get on() {
+    return on;
+  },
+  /** the frame is ready, the camera is where it belongs */
+  update(dt) {
+    const go = wanted();
+    if (go !== on) {
+      on = go;
+      if (!go) {
+        own('all');
+        if (G.player.op?.human?.view) G.humans.show(G.player.op);
+        G.vmVisible = false;
+      }
+    }
+    if (!on) return;
+    const P = G.player,
+      op = P.op,
+      h = op.human.hold;
+    if (who !== op.human) build(op.human);
+    if (!view) return;
+    if (!V) {
+      V = new Pose();
+      W = new Pose();
+      L = new Pose();
+      ret = new Reticle();
+      ret.mesh.renderOrder = 20;
+      G.vmScene.add(ret.mesh);
+    }
+    if (h.gun) arm(h.gun.id);
+    G.vmVisible = true;
+    this.gun(dt, P, h);
+    this.arms(dt, P, h);
+    this.self();
+  },
+  /** where the gun is in the picture */
+  gun(dt, P, h) {
+    const ae = G.gun.ads || 0,
+      yaw = P.viewYaw,
+      pit = P.viewPitch,
+      I = info;
+    let dy = yaw - lastYaw,
+      dp = pit - lastPitch;
+    lastYaw = yaw;
+    lastPitch = pit;
+    if (Math.abs(dy) > 1 || !I) dy = dp = 0;
+    if (!I) return;
+    const pr = I.pistol ? 1 : 0,
+      z = I.st.zoom,
+      il = 1 - ae * 0.78,
+      Q = PUNCH[I.st.cls] || PUNCH.rifle;
+    // ---- what moves it: turning, steps, landing, the shot
+    K.lx.v += clamp(dy, -0.12, 0.12) * 14;
+    K.ly.v += clamp(dp, -0.12, 0.12) * 14;
+    spring(K.lx, 0, 110, 15, dt);
+    spring(K.ly, 0, 110, 15, dt);
+    const Lx = clamp(K.lx.x, -0.14, 0.14) * il,
+      Ly = clamp(K.ly.x, -0.14, 0.14) * il;
+    if (P.grounded !== wasGround) {
+      wasGround = P.grounded;
+      K.land.v += P.grounded ? -clamp(-(P.vel.y || -3) * 0.11, 0.25, 0.9) - 0.15 : 0.22;
+    }
+    const cr = (P.crouch || 0) > 0.5;
+    if (cr !== lastCr) {
+      lastCr = cr;
+      K.land.v += cr ? -0.34 : 0.24;
+      K.rz.v += cr ? -0.5 : 0.35;
+    }
+    const aim = !!G.input.toggles?.ads && G.gun.free;
+    if (aim !== lastAds) {
+      lastAds = aim;
+      K.rz.v += aim ? 0.5 : -0.4;
+    }
+    spring(K.land, 0, 120, 13, dt);
+    spring(K.tilt, clamp((P.vel.x * Math.cos(yaw) - P.vel.z * Math.sin(yaw)) / 4, -1, 1), 80, 14, dt);
+    spring(K.pz, 0, 420 * Q.f, 30 * Q.d, dt);
+    spring(K.py, 0, 260, 26, dt);
+    spring(K.px, 0, 260, 24, dt);
+    spring(K.rx, 0, (pr ? 250 : 300) * Q.f, (pr ? 22 : 25) * Q.d, dt);
+    spring(K.ry, 0, 260, 21, dt);
+    spring(K.rz, 0, 230, 17, dt);
+    K.pz.x = Math.min(K.pz.x, 0.085);
+    const O = h.over && !h.over.end ? h.over : null,
+      two = O?.free || h.slung,
+      melee = O?.A.gun ? O.k : -1,
+      loading = h.rl ? 1 : 0;
+    sprintE = damp(sprintE, P.sprint && !two ? 1 - 0.65 * loading : 0, P.sprint ? 11 : 16, dt);
+    crouchE = damp(crouchE, P.crouch || 0, 9, dt);
+    safeE = damp(safeE, P.safe && !O ? 1 : 0, P.safe ? 8 : 15, dt);
+    vE = damp(vE, P.vaulting ? 1 : 0, 12, dt);
+    oneE = damp(oneE, O && !two && melee < 0 ? 1 : 0, 10, dt); // the left hand is busy: the gun waits lower
+    workE = damp(workE, two ? 1 : 0, two ? 14 : 10, dt);
+    const t = G.time,
+      hip = I.hip,
+      bt = P.bobT || 0,
+      bob = P.bob || 0,
+      sw = I.st.sway * lerp(1, 0.22, ae) * (1 - 0.3 * crouchE),
+      br = Math.sin(t * 1.55) * 0.0021 * sw,
+      bs = Math.sin(t * 0.83 + 1.1) * 0.0016 * sw,
+      bx = Math.sin(bt) * bob,
+      by = -Math.abs(Math.cos(bt)) * bob,
+      se = sprintE * (1 - ae),
+      bw = 1 - 0.4 * se,
+      sb = Math.sin(bt),
+      up2 = Math.abs(Math.cos(bt)),
+      fa = safeE * (1 - ae),
+      ln = (P.lean || 0) * (1 - ae * 0.7),
+      dn = P.low * P.low * (3 - 2 * P.low);
+    // reload: up into the picture and over to the working hand. The hold says how far
+    const ct = h.cant || 0,
+      act = h.gun?.act,
+      load = h.gun?.family === 'LMG' ? LOAD.belt : LOAD[act] || LOAD.mag,
+      cyc = h.cyc >= 0 ? Math.sin(Math.PI * clamp(h.cyc, 0, 1)) : 0;
+    // swap: down with one, up with the other
+    const s0 = h.sw ? h.sw.t / h.sw.dur : -1,
+      sk = s0 < 0 ? 0 : s0 < 0.45 ? smooth(s0 / 0.45) : 1 - smooth((s0 - 0.45) / 0.55);
+    // a blow with the gun: back, then straight out
+    const m1 = melee < 0 ? 0 : Math.sin(Math.PI * smooth(clamp(melee / 0.3, 0, 1))) * (melee < 0.3 ? 1 : 0),
+      m2 = melee < 0 ? 0 : melee < 0.2 ? 0 : melee < 0.42 ? smooth((melee - 0.2) / 0.22) : 1 - smooth((melee - 0.42) / 0.5);
+    const px =
+        hip[0] +
+        bx * 0.0095 * bw +
+        bs -
+        Lx * 0.11 -
+        K.tilt.x * 0.004 +
+        ln * 0.012 +
+        se * (pr ? 0.03 + sb * 0.01 : -0.058 + sb * 0.026) +
+        vE * 0.02 +
+        fa * (pr ? -0.03 : -0.026) +
+        ct * load[0] +
+        oneE * 0.03 -
+        m2 * 0.07 +
+        dn * 0.02,
+      py =
+        hip[1] +
+        by * 0.0085 +
+        br -
+        Ly * 0.1 +
+        K.land.x * 0.055 -
+        crouchE * 0.006 +
+        se * (pr ? -0.055 + up2 * 0.02 : -0.03 + up2 * 0.026) -
+        vE * 0.1 +
+        fa * (pr ? -0.05 : -0.044) +
+        ct * load[1] -
+        sk * 0.28 -
+        oneE * 0.055 -
+        workE * 0.42 +
+        m2 * 0.05,
+      pz =
+        hip[2] + se * (pr ? 0.055 - sb * 0.03 : 0.05 - sb * 0.018) + vE * 0.05 + fa * (pr ? 0.075 : 0.04) + ct * load[2] + sk * 0.08 + m1 * 0.1 - m2 * 0.2;
+    const rx =
+        hip[3] +
+        Ly * 0.62 +
+        K.land.x * 0.1 +
+        br * 2 +
+        by * 0.008 +
+        se * (pr ? 0.62 + sb * 0.1 : -0.16 - up2 * 0.07) -
+        vE * 0.5 +
+        fa * (pr ? -0.62 : -0.46) +
+        ct * load[3] -
+        sk * 0.7 -
+        oneE * 0.12 -
+        workE * 0.6 +
+        cyc * 0.05 * (1 - ae) +
+        m2 * 0.35,
+      ry =
+        hip[4] + Lx * 0.62 + bx * 0.012 + se * (pr ? -0.05 + sb * 0.05 : 0.8 + sb * 0.1) + vE * 0.5 + fa * (pr ? 0.42 : 0.5) + ct * load[4] - sk * 0.2 + m2 * 0.75,
+      rz =
+        hip[5] +
+        Lx * 0.42 -
+        K.tilt.x * 0.055 -
+        ln * 0.085 +
+        bx * 0.02 +
+        se * (pr ? 0.1 + sb * 0.06 : 0.2 + sb * 0.09) +
+        vE * 0.25 +
+        fa * (pr ? -0.1 : -0.16) +
+        ct * load[5] +
+        sk * 0.4 +
+        cyc * (act === 'bolt' ? -0.1 : 0.05) +
+        m2 * 0.5 +
+        dn * 0.12;
+    a.set(px, py, pz);
+    qa.setFromEuler(eu.set(rx, ry, rz, 'YXZ'));
+    // ---- sights: the line of the eye goes exactly through the middle of the picture, with only a little life on top
+    b.copy(I.p);
+    b.x += bs * 0.55 + bx * 0.0016 - Lx * 0.012;
+    b.y += br * 0.5 + by * 0.0014 - Ly * 0.012 + K.land.x * 0.01;
+    b.z += cyc * 0.02;
+    qb.setFromEuler(eu.set(Ly * 0.05 + br * 0.6 + cyc * 0.03, Lx * 0.05 + bs * 0.6, Lx * 0.16 - K.tilt.x * 0.02 + cyc * 0.06, 'YXZ')).multiply(I.q);
+    const arc = Math.sin(ae * Math.PI);
+    a.lerp(b, ae);
+    a.y -= arc * 0.008;
+    qa.slerp(qb, ae);
+    qa.multiply(qb.setFromEuler(eu.set(arc * 0.03, 0, -arc * 0.1 * (aim ? 1 : 0.6), 'YXZ')));
+    // ---- the shot turns it about the shoulder side of the grip
+    const zk = lerp(1, z >= 2.2 ? 0.55 : 0.8, ae),
+      pv = c.set(0, pr ? -0.02 : 0.03, ae > 0.5 ? 0 : pr ? 0.02 : 0.1);
+    if (ae > 0) pv.lerp(I.s.pos, ae);
+    qb.setFromEuler(eu.set(K.rx.x * 0.115 * zk, K.ry.x * 0.1 * zk, K.rz.x * 0.085 * zk, 'YXZ'));
+    a.add(d3.copy(pv).applyQuaternion(qa));
+    qa.multiply(qb);
+    a.sub(d3.copy(pv).applyQuaternion(qa));
+    a.x += K.px.x * zk;
+    a.y += K.py.x * lerp(1, 0.35, ae);
+    a.z += K.pz.x * lerp(1, 0.74, ae);
+    // ---- into the picture
+    const C = G.camera,
+      A = C.aspect,
+      tall = A < 1 ? Math.min(1.75, 0.92 / A) : 1,
+      vf = lerp(VMFOV, I.fov, ae);
+    G.vmCamera.fov = (2 * Math.atan(Math.tan((vf * D) / 2) * tall)) / D;
+    G.vmCamera.updateProjectionMatrix();
+    cam.copy(C.quaternion);
+    const g = held.object,
+      sc = G.cam3.scope;
+    b.copy(held.U.grip).applyQuaternion(qa);
+    b.subVectors(a, b); // where the gun's own origin is
+    qc.copy(qa).multiply(HALF);
+    // the same in the soldier's way round, for the hands
+    set3(rp, -b.x, b.y, -b.z);
+    qb.copy(HALF).multiply(qc);
+    qb.toArray(rq);
+    g.position.copy(b).applyQuaternion(cam).add(C.position);
+    g.quaternion.copy(cam).multiply(qc);
+    g.visible = workE < 0.9 && sc < 0.6;
+    held.U.mat.uniforms.uGlow.value.copy(h.model?.U.mat.uniforms.uGlow.value || held.U.mat.uniforms.uGlow.value);
+    h.parts(held);
+    // the end of the stock melts away close to the eye, further out over iron sights
+    {
+      const f = held.U.mat.uniforms.uFade.value,
+        ir = I.s.kind === 'irons' && !pr,
+        e = I.s.long || I.s.far ? (I.fam === 'ak' ? 0.235 : 0.165) : ir ? I.r * 0.8 : 0.12;
+      f.y = lerp(0.135, e, ae);
+      f.x = f.y - 0.01;
+      fade = damp(fade, loading || melee >= 0 ? 0 : 1, 14, dt);
+      f.z = pr ? 0 : fade;
+    }
+    this.sight(ae, z);
+  },
+  /** the glass: a hole through the gun to look through, and the reticle in it */
+  sight(ae, z) {
+    const s = info.s,
+      U = held.U.mat.uniforms,
+      M = ret.mesh,
+      g = held.object,
+      C = G.camera,
+      vis = !!s.r && s.kind !== 'irons' && g.visible;
+    M.visible = vis;
+    qb.copy(qa).multiply(info.qi); // the way it looks, camera space
+    const world = v => v.applyQuaternion(cam).add(C.position);
+    if (!vis) {
+      if (s.iron === 'ring' && ae > 0.3) {
+        U.uLensD.value = 0.034;
+        U.uLensR.value.set(0.0052, 0.0052, 0, 1);
+        world(d3.copy(s.pos).setZ(s.pos.z + 0.014).applyQuaternion(qa).add(a));
+        U.uLensC.value.copy(d3);
+        U.uLensN.value.set(0, 0, -1).applyQuaternion(qb).applyQuaternion(cam);
+      } else U.uLensR.value.w = 0;
+      return;
+    }
+    U.uLensD.value = 9;
+    d3.copy(s.pos).applyMatrix4(U.uB.value[s.bone] || ma.identity()).applyQuaternion(qa).add(a);
+    const wide = z >= 2.2,
+      r = s.r,
+      k = 2;
+    M.scale.set(r[0] * k, r[1] * k, 1);
+    M.quaternion.copy(cam).multiply(qb);
+    ret.u.uL.value.set(r[0], r[1], s.rect ? 1 : 0, 0);
+    const th = Math.tan((G.vmCamera.fov * D) / 2);
+    c.copy(Z1).applyQuaternion(qb);
+    ret.u.uOff.value.set((c.x / th) * lerp(1, 0.1, ae), (c.y / th) * lerp(1, 0.1, ae));
+    ret.u.uM.value.set(KIND[s.kind] || 1, s.mag ? ae : wide ? 0 : 0.3 + 0.7 * ae, th, 0);
+    ret.u.uSh.value.set(((d3.x + c.x * 0.02) / r[0]) * 0.5 * ae, (d3.y / r[1]) * 0.5 * ae);
+    if (info.st.nv) ret.u.uRet.value.set(0.25, 1, 0.35);
+    else ret.u.uRet.value.set(1, 0.07, 0.03);
+    U.uLensR.value.set(r[0] * 0.97, r[1] * 0.97, s.rect ? 1 : 0, 1);
+    world(d3);
+    M.position.copy(d3);
+    U.uLensC.value.copy(d3);
+    U.uLensN.value.copy(Z1).applyQuaternion(M.quaternion);
+    U.uLensU.value.set(0, 1, 0).applyQuaternion(M.quaternion);
+  },
+  /** his arms: shoulders under the camera, hands on the gun or on whatever they are doing */
+  arms(dt, P, h) {
+    const m = view.object;
+    if (!info || G.cam3.scope > 0.6) {
+      m.visible = false;
+      return;
+    }
+    m.visible = true;
+    const O = h.over,
+      e = (O && !O.A.gun && LOOK[O.name]) || EYE,
+      J = S.J,
+      w = O && !O.A.gun ? smooth(O.w) : 0;
+    eyeH[0] = damp(eyeH[0], e[0], 16, dt);
+    eyeH[1] = damp(eyeH[1], e[1], 16, dt);
+    // a man at rest, upright, his eyes in the origin
+    V.q.fill(0);
+    for (let i = 3; i < V.q.length; i += 4) V.q[i] = 1;
+    set3(V.p, S.pos[0], S.pos[1] - EYE[0], S.pos[2] - EYE[1]);
+    V.fk();
+    const lw = h.lw > 0.02 && !P.downed ? smooth(h.lw) : 0,
+      long = !info.pistol;
+    // ---- right: the grip, the bolt, or let go
+    const R = h.Rv.w > 0 && h.cyc >= 0 ? h.Rv : h.T?.grip;
+    if (R && !(h.slung || workE > 0.9)) {
+      this.hand('R', R, long ? set3(pole, -0.62, -0.78, -0.1) : set3(pole, -0.5, -0.86, -0.15));
+      setFingers(V.q, 'R', h.Rv.w > 0 && h.cyc >= 0 ? R.a : h.fr);
+      fkr(V, J.thumb1R, J.pinky3R);
+    } else this.rest('R');
+    if (lw > 0.02 && h.L) {
+      this.hand('L', h.L, long ? set3(pole, 0.42, -0.9, 0.0) : set3(pole, 0.5, -0.86, -0.15));
+      setFingers(V.q, 'L', h.fa);
+      fkr(V, J.thumb1L, J.pinky3L);
+      if (lw < 1) this.away('L', 1 - lw);
+    } else this.rest('L');
+    // ---- other work, on the same arms
+    if (w > 0) {
+      // the work is brought up to where he can see it, the shoulders stay below the lens
+      const cj = J.chest * 3;
+      cp(q0, UNIT);
+      O.apply(h, V, q0, set3(ch, V.wp[cj], V.wp[cj + 1] + EYE[0] - eyeH[0], V.wp[cj + 2] + EYE[1] - eyeH[1]));
+    }
+    // ---- out into the world
+    const C = G.camera;
+    qb.copy(cam).multiply(HALF).toArray(qw);
+    W.q.set(V.q);
+    for (let j = 0; j < S.N; j++) {
+      qv(t0, qw, V.wp.subarray(j * 3, j * 3 + 3));
+      W.wp[j * 3] = t0[0] + C.position.x;
+      W.wp[j * 3 + 1] = t0[1] + C.position.y;
+      W.wp[j * 3 + 2] = t0[2] + C.position.z;
+      qm(q0, qw, V.wq.subarray(j * 4, j * 4 + 4));
+      W.wq.set(q0, j * 4);
+    }
+    view.update(W, 0);
+    if (O?.mesh) {
+      own(showing || 'legs');
+      O.draw(W, true);
+    }
+  },
+  /** wrist onto a place on the gun. A shoulder that cannot reach comes along, it is out of the picture anyway */
+  hand(s, T, pole) {
+    qv(t0, rq, T.p);
+    for (let i = 0; i < 3; i++) t0[i] += rp[i];
+    if (info.s.kind === 'irons' && !info.pistol) {
+      // a thumb over the stock would stand in the line of an open sight
+      const k = G.gun.ads || 0;
+      if (s === 'L') t0[1] -= (info.s.long ? 0.034 : 0.016) * k;
+      else if (info.s.long || info.fam === 'lever') {
+        t0[1] -= 0.052 * k;
+        t0[0] -= 0.024 * k;
+      }
+    }
+    qm(q0, rq, T.q);
+    this.reach(s, t0);
+    armIK(V, s, t0, q0, pole, 1);
+  },
+  reach(s, t) {
+    const A = ARM[s],
+      j = A.a * 3;
+    set3(t1, t[0] - V.wp[j], t[1] - V.wp[j + 1], t[2] - V.wp[j + 2]);
+    const l = Math.hypot(t1[0], t1[1], t1[2]),
+      ex = l - A.len * 0.93;
+    if (ex <= 0) return;
+    const k = S.J['clav' + s] * 3;
+    for (let i = 0; i < 3; i++) V.wp[k + i] += (t1[i] / l) * ex;
+    fkr(V, A.a, A.end);
+  },
+  /** arm down and out of the picture */
+  rest(s) {
+    const x = s === 'L' ? 1 : -1;
+    set3(t0, 0.26 * x, -0.62, 0.12);
+    armIK(V, s, t0, null, set3(pole, 0.6 * x, -0.4, -0.6), 1);
+  },
+  away(s, k) {
+    // on its way there or back
+    const j = ARM[s].h * 3;
+    set3(t0, V.wp[j], V.wp[j + 1] - 0.5 * k, V.wp[j + 2] - 0.1 * k);
+    cp(q0, V.wq.subarray((j / 3) * 4, (j / 3) * 4 + 4));
+    armIK(V, s, t0, q0, set3(pole, s === 'L' ? 0.5 : -0.5, -0.86, -0.15), 1);
+  },
+  /** his own legs, when he looks down: the real ones, moved so that his back stays behind the lens */
+  self() {
+    const P = G.player,
+      h = P.op.human,
+      up = h.state === 'up' && P.low < 0.05 && !P.vaulting,
+      C = G.camera;
+    own((showing = up && P.viewPitch < -0.45 ? 'legs' : 'none'));
+    if (showing !== 'legs') return void (h.view.dirty = false);
+    const o = h.out,
+      J = S.J;
+    L.copy(o);
+    // the small of his back just behind the lens: what is above it is not drawn anyway
+    const n = J.spine1 * 3,
+      f = 0.2,
+      dx = C.position.x + Math.sin(P.viewYaw) * f - L.wp[n],
+      dz = C.position.z + Math.cos(P.viewYaw) * f - L.wp[n + 2];
+    for (let j = 0; j < S.N; j++) {
+      L.wp[j * 3] += dx;
+      L.wp[j * 3 + 2] += dz;
+    }
+    h.view.update(L, 0);
+    h.view.dirty = true;
+  },
+  /** somebody else's camera is about to look (helmet cams): give him his whole body back, then take it away again */
+  whole(v) {
+    if (!on) return;
+    const h = G.player.op.human;
+    if (v) {
+      own('all');
+      G.humans.show(G.player.op);
+    } else this.self();
+  },
+  /** a point on the gun (its own frame, as src/dw has it) where it seems to be in the world. The gun is drawn with a narrower lens than the house */
+  point(p, out) {
+    if (!on || !info) return null;
+    qv(t0, rq, p);
+    const k = Math.tan((G.camera.fov * D) / 2) / Math.tan((G.vmCamera.fov * D) / 2);
+    return out
+      .set(-(t0[0] + rp[0]) * k, (t0[1] + rp[1]) * k, -(t0[2] + rp[2]))
+      .applyQuaternion(G.camera.quaternion)
+      .add(G.camera.position);
+  },
+  /** where its muzzle seems to be */
+  muzzle(out) {
+    const g = G.player.op?.human?.hold?.gun;
+    return g ? this.point(g.m.muzzle, out) : null;
+  },
+  init() {
+    G.on('shot', e => e.own && on && punch(e.stats, G.time - (this.last || -9) > 0.22, G.gun.ads || 0) === undefined && (this.last = G.time));
+    G.on('dw:mech', e => {
+      if (!on || !e.op?.isPlayer) return;
+      const k = e.kind;
+      if (k === 'magin' || k === 'slap' || k === 'cover' || k === 'shells') {
+        K.py.v += 0.3;
+        K.rx.v += 1.1;
+      } else if (k === 'magout') {
+        K.py.v -= 0.16;
+        K.rz.v += 0.8;
+      } else if (k === 'rack' || k === 'bolt') {
+        K.pz.v += k === 'rack' ? 0.35 : -0.3;
+        K.rx.v += k === 'rack' ? 0.6 : -0.8;
+      } else if (/[12]$/.test(k)) K.pz.v += k.endsWith('1') ? 0.22 : -0.22;
+    });
+    G.on('phase', () => {
+      for (const k in K) K[k].x = K[k].v = 0;
+    });
+  },
+};
+const UNIT = [0, 0, 0, 1];
