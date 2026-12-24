@@ -6,6 +6,7 @@ import { U } from '../core/materials.js';
 import { nav } from './nav.js';
 import { drones, launchDrone, updateDrones, clearDrones } from './drone.js';
 import { learn, known, count, talk, tell, radius, where, placeName, holes, resetKnow } from './know.js';
+import { seek, claim, taken, nearestMate, threats, doorQueue } from './tactics.js';
 import { survey, surveyStep, resetPosts, gatesOf, eyeAt, angleTo, defence, repost, pickPost, overlook } from './posts.js';
 const V = THREE.Vector3,
   a = new V(),
@@ -229,8 +230,9 @@ G.on('bulletPath', x => {
     const t = clamp(b2.dot(a), 0, L);
     if (t < 0.5) continue;
     const m = b2.addScaledVector(a, -t).length();
-    if (m > 1.5) continue;
+    if (!(m <= 1.5)) continue; // also when a shot has no proper line: a NaN here would spread to his aim and his body
     B.supp = Math.min(1.6, B.supp + (1.6 - m) * 0.24 * B.sk.sup);
+    if (B.supp > 0.85) B.shaken(0.1);
     B.alert = 1;
     const D = o.pos.distanceTo(s.pos),
       er = 0.5 + D * 0.1;
@@ -290,6 +292,14 @@ function plan(t) {
 }
 // under the player's command. Following a dead man or holding a post for him is no order any more
 const bound = o => !!o.orders && !o.orders.done && !(/^(follow|post)$/.test(o.orders.id) && !live().some(q => q.isPlayer && standing(q)));
+// follows the player: free to pick his ground in a fight, as long as he stays with him
+const follows = o => !!o.orders && !o.orders.done && (o.orders.id === 'follow' || !!o.orders.T?.me) && standing(G.player?.op);
+const LEASH = { follow: 8, task: 3.5, post: 6 };
+function leashOf(o) {
+  if (!bound(o)) return null;
+  if (follows(o)) return { p: G.player.pos, r: LEASH.follow };
+  return { p: o.orders.T?.d?.(o)?.p || o.pos, r: o.orders.id === 'post' ? LEASH.post : LEASH.task };
+}
 function planAttack(P) {
   const bots = live().filter(o => o.team === 'attack' && o.brain instanceof Brain && !bound(o)),
     lead = live().find(o => o.team === 'attack' && o.isPlayer),
@@ -774,6 +784,15 @@ export class Brain {
     this.spotShots = 0; // shots fired from where he stands
     this.actT = 0;
     this.flankT = 0;
+    this.openT = 0; // how long the man he fights has had him in his sights
+    this.breakT = 0; // wants out of there until then
+    this.breakCD = 0;
+    this.back = null; // where he falls back to
+    this.ground = null; // where he fights from
+    this.badP = null; // a place that did not work: not there again for a while
+    this.badT = 0;
+    this.queueT = 0;
+    this.queueCD = 0;
   }
   // ---- senses that need time
   listen() {
@@ -888,7 +907,30 @@ export class Brain {
       }
     }
     this.strafeT = 0;
+    this.shaken(0.35 + amt / 160);
     bark(this.op, 'hurt');
+  }
+  // hit, or rounds cracking past: stay in it or get out of there? Cool heads leave early, stubborn ones late
+  shaken(k) {
+    const o = this.op,
+      now = G.time,
+      M = G.match,
+      n = this.target;
+    if (M.phase !== 'action' || now < this.breakCD || now < this.breakT || o.downed || o.stunT > 0 || this.goal?.k === 'fallback') return;
+    if ((o.team === 'attack' && M.plant.state !== 'planted' && M.time < 25) || (o.team === 'defend' && M.plant.state === 'planted' && M.plant.timer < 16)) return; // no time left for that
+    if (o.job && this.goal?.k === 'defuse') return;
+    let us = 1,
+      them = 0;
+    for (const f of threats(this, 3)) if (f.pos.distanceTo(o.pos) < 16) them++;
+    for (const m of live()) if (m !== o && m.team === o.team && standing(m) && m.brain?.target && m.pos.distanceTo(o.pos) < 9) us++;
+    const D = n ? n.pos.distanceTo(o.pos) : 9,
+      urge =
+        k + (1 - o.hp / 100) * 0.5 + this.supp * 0.2 + this.sk.calm * 0.3 - this.nerve * 0.3 + clamp(them - us, -1, 2) * 0.15 - (D < 3 ? 0.6 : 0) - (n && !aimedAt(n, o) ? 0.3 : 0) - (now < this.tradeT ? 0.25 : 0) - (o.team === 'attack' && M.plant.state !== 'planted' ? clamp((65 - M.time) / 45, 0, 1) * 0.4 : 0);
+    if (rnd() < urge) {
+      this.breakT = now + 1;
+      this.back = null;
+      this.rethink = 0;
+    } else this.breakCD = now + 0.7;
   }
   onStun() {
     this.target = null;
@@ -1063,7 +1105,8 @@ export class Brain {
       hurt = 1 - o.hp / 100,
       low = o.ammo / (o.stats.mag || 30),
       cd = con ? con.pos.distanceTo(o.pos) : 99,
-      sk = this.sk;
+      sk = this.sk,
+      press = o.team === 'attack' && M.plant.state !== 'planted' ? clamp((65 - M.time) / 45, 0, 1) : 0; // the clock is against the attack: less waiting behind things
     if (M.phase === 'end' || M.phase === 'over' || M.phase === 'menu') {
       this.set({ k: 'idle', key: 'idle', data: null });
       return;
@@ -1083,14 +1126,22 @@ export class Brain {
       this.squad?.phase === 'approach' &&
       this.target.pos.distanceTo(o.pos) > 8 &&
       !(now - (this.hurtT || -9) < 1.5);
+    // out of the line of fire first, everything else after
+    if (this.goal?.k === 'fallback' && !this.goal.s.done) add('fallback', 1.42, this.goal.data, this.goal.key);
+    else if (now < this.breakT) {
+      const q = con && (this.back = seek(this, con, { rad: hurt > 0.5 ? 9 : 7, n: 30, away: true, leash: leashOf(o), min: 0.4 }));
+      if (q) add('fallback', 1.42, con, 'fb' + now);
+      else this.breakCD = now + 1.2;
+      this.breakT = 0;
+    }
     if (this.target) add('fight', (far ? 0.42 : 1.12) - (hurt > 0.6 ? 0.2 : 0) - (this.reloadT > 0 ? 0.5 : 0));
     // work from cover: with a man in sight, when hit, when empty
     if ((con && age < 6 && cd < 22) || this.supp > 0.6) {
       const cv = con && cd > 3.6 && !far && this.coverFor(con);
       add(
         'cover',
-        cv && (this.target ? this.losing(con, cd) : age < 2.5)
-          ? 1.22 + hurt * 0.1
+        cv && (this.target ? this.losing(con, cd) : age < (cv.n < 2 ? 5 : 2.5) && (now - con.seenT < 6 || this.supp > 0.3 || now - (this.hurtT || -9) < 4))
+          ? 1.22 + hurt * 0.1 - press * 0.3
           : (this.reloadT > 0 ? 0.95 : 0.12) +
               hurt * 0.55 * (1.3 - this.nerve * 0.4) +
               (now < this.scare ? 0.5 : 0) +
@@ -1111,14 +1162,18 @@ export class Brain {
         adv = clamp(mates + 1 - them, -3, 3),
         rad = radius(con),
         trade = now < this.tradeT && age < 5 && cd < 16;
-      if (trade) add('hunt', o.team === 'attack' && ahead() ? 0.7 : 0.99, con, con.op.id);
+      const on = live().some(m => m !== o && m.team === o.team && standing(m) && m.brain?.goal?.k === 'hunt' && m.brain.goal.data?.op === con.op) ? 0.22 : 0; // one goes after him, the others keep the angles
+      if (trade && !on && !(follows(o) && con.pos.distanceTo(G.player.pos) > 12)) add('hunt', o.team === 'attack' && ahead() ? 0.7 : 0.99, con, con.op.id);
       else if (o.team === 'attack' || this.role === 'roam' || cd < 7 || M.plant.state === 'planted') {
         const cr = nav.room(con.pos);
-        if (o.team === 'attack' || (cr && !cr.outdoor)) add('hunt', (o.team === 'attack' && (M.plant.state === 'planted' || ahead()) ? 0.2 : 0.44) + this.aggr * 0.2 + adv * 0.07 - age * 0.045 - cd * 0.012 - rad * 0.02 - hurt * 0.3, con, con.op.id);
+        if (o.team === 'attack' || (cr && !cr.outdoor)) add('hunt', (o.team === 'attack' && (M.plant.state === 'planted' || ahead()) ? 0.2 : 0.44) + this.aggr * 0.2 + adv * 0.07 - age * 0.045 - cd * 0.012 - rad * 0.02 - hurt * 0.3 - on, con, con.op.id);
       }
       // hold the way he has to come, but not for ever and not in the middle of a lawn
-      if (now > (this.angleCD || 0) && cd < (this.out ? 10 : 15)) add('angle', 0.6 + (1 - this.aggr) * 0.18 - age * 0.05 - rad * 0.02, con, con.op.id);
-      if (now > this.flankT && age < 7 && cd > 4 && hurt < 0.6 && this.canFlank(con, P)) add('flank', 0.86, con, con.op.id);
+      if (follows(o)) {
+        // with the player: not back to his heels while they are still about, but to a place of his own that looks their way
+        if (age < 7 && cd < 17 && con.pos.distanceTo(G.player.pos) < 18) add('angle', 0.97, con, con.op.id);
+      } else if (now > (this.angleCD || 0) && cd < (this.out ? 10 : 15)) add('angle', 0.6 + (1 - this.aggr) * 0.18 - age * 0.05 - rad * 0.02, con, con.op.id);
+      if (now > this.flankT && age < 7 && cd > 4 && hurt < 0.6 && (this.goal?.k === 'flank' || this.canFlank(con, P))) add('flank', 1.26, con, con.op.id);
       if (o.team === 'defend' && them >= 2 && mates === 0 && cd < 9 && age < 4 && M.plant.state !== 'planted' && this.role !== 'anchor') add('pull', 1.02);
     }
     if (this.sus && !con && now - this.sus.t < 9 && this.sus.pos.distanceTo(o.pos) < 9 && (o.team === 'defend' ? M.phase === 'action' : this.sus.kind !== 'blast')) add('check', 0.6 - (now - this.sus.t) * 0.02, this.sus, 'sus' + this.sus.t.toFixed(1));
@@ -1142,6 +1197,7 @@ export class Brain {
       for (const k of this.mem.values()) {
         if (t ? k.op !== t : k.pos.distanceTo(m.pos) > 14) continue;
         if (!standing(k.op) || now - k.t > 2.5) continue;
+        if (live().filter(q => q !== o && q !== m && q.team === o.team && standing(q) && (q.brain?.target === k.op || (q.brain?.goal?.k === 'assist' && q.brain.goal.data?.op === k.op))).length > 0) continue; // two on one man will do, a crowd only gets in its own way
         const D = k.pos.distanceTo(o.pos) + Math.abs(k.pos.y - o.pos.y) * 3;
         if (D < bd) {
           bd = D;
@@ -1165,7 +1221,7 @@ export class Brain {
       us = 1;
     for (const k of this.mem.values()) if (standing(k.op) && G.time - k.seenT < 1.5) them++;
     for (const m of live()) if (m !== o && m.team === o.team && standing(m) && m.brain?.target === n) us++;
-    return us < 2 || o.hp < 65 || them >= us || o.ammo < 5; // alone it is an even trade at best: play for time until somebody comes
+    return this.openT > 0.55 + this.nerve * 0.5 || us < 2 || o.hp < 65 || them >= us || o.ammo < 5; // alone it is an even trade at best: play for time until somebody comes
   }
   near(rad) {
     let n = 0;
@@ -1179,20 +1235,39 @@ export class Brain {
       c0 = this.cv;
     if (c0 && c0.on === con.op && now < c0.end && c0.th.distanceTo(con.pos) < 3 && c0.n < 3) return c0;
     if (now < (this.cvT || 0)) return null;
-    this.cvT = now + 1.3;
+    this.cvT = now + 0.8;
     this.cv = null;
-    if (c0 && c0.n >= 3) this.cvT = now + 5; // three times from one place is enough
-    if (rnd() > this.sk.calm) return null;
-    const c1 = nav.cover(o.pos, con.pos, { team: o.team, rad: 4, n: 18, avoid: live().filter(q => q !== o && q.alive && q.team === o.team).map(q => q.pos) });
-    if (!c1 || !c1.peek || hyp(c1.pos, o.pos) > 4) return null;
-    return (this.cv = { pos: c1.pos, peek: c1.peek, low: c1.low, on: con.op, th: con.pos.clone(), n: 0, end: now + 16 });
+    if (rnd() > this.sk.calm + 0.25) return null;
+    const c1 = this.groundFor(con, { rad: 5.5, n: 24 });
+    if (!c1 || !c1.peeks.length) return null;
+    return this.workFrom(c1, con);
+  }
+  // the place he has picked stays his while it hides him from that man: changing his mind does not send him across the room again
+  groundFor(con, opt) {
+    const o = this.op,
+      now = G.time,
+      le = leashOf(o),
+      bad = now < this.badT ? this.badP : null,
+      q = this.ground;
+    if (q && now < q.end && q.con === con.op && q.th.distanceTo(con.pos) < 3.5 && !(bad && hyp(bad, q.pos) < 1.8) && !(le && hyp(le.p, q.pos) > le.r + 1) && !G.world.los(a.copy(con.pos).setY(con.pos.y + 1.55), b2.copy(q.pos).setY(q.pos.y + 1))) return q;
+    this.ground = null;
+    const c1 = seek(this, con, { ...opt, leash: le, bad });
+    if (!c1) return null;
+    claim(this, c1.pos, 8);
+    return (this.ground = Object.assign(c1, { con: con.op, th: con.pos.clone(), end: now + 12 }));
+  }
+  // this is his cover now, and nobody else's
+  workFrom(c1, con) {
+    claim(this, c1.pos, 8);
+    return (this.cv = { pos: c1.pos, peeks: c1.peeks, low: c1.low, on: con.op, th: con.pos.clone(), n: 0, end: G.time + 16 });
   }
   // nearest spot with a clear line to where he is, rather from another side than our man
   lineOn(n, mate) {
     const o = this.op,
       e1 = a.copy(n.pos).setY(n.pos.y + 1).clone(),
       r0 = nav.room(n.pos)?.id,
-      y0 = mate ? Math.atan2(mate.pos.x - n.pos.x, mate.pos.z - n.pos.z) : 0;
+      y0 = mate ? Math.atan2(mate.pos.x - n.pos.x, mate.pos.z - n.pos.z) : 0,
+      others = taken(o);
     if (!r0) return null;
     let best = null,
       bs = 15;
@@ -1202,8 +1277,9 @@ export class Brain {
         const D = q.pos.distanceTo(n.pos),
           T = q.pos.distanceTo(o.pos) + Math.abs(q.pos.y - o.pos.y) * 2;
         if (D < 2.5 || D > 10 || q.door) continue;
-        const w = mate ? Math.abs(wrapAngle(Math.atan2(q.pos.x - n.pos.x, q.pos.z - n.pos.z) - y0)) : 0,
-          v = T - Math.min(1.6, w) * 1.4 + (mate && mate.pos.distanceTo(q.pos) < 1 ? 3 : 0);
+        const w = mate ? Math.abs(wrapAngle(Math.atan2(q.pos.x - n.pos.x, q.pos.z - n.pos.z) - y0)) : 0;
+        let v = T - Math.min(1.6, w) * 1.4;
+        for (const z of others) v += Math.max(0, 2.4 - hyp(z, q.pos)) * 1.6;
         if (v < bs && G.world.los(b2.copy(q.pos).setY(q.pos.y + 1.5), e1)) {
           bs = v;
           best = q.pos;
@@ -1230,7 +1306,8 @@ export class Brain {
   sideOf(con, mate) {
     const y0 = Math.atan2(mate.pos.x - con.pos.x, mate.pos.z - con.pos.z),
       r0 = nav.room(con.pos)?.id,
-      e = con.pos.clone().setY(con.pos.y + 1.1);
+      e = con.pos.clone().setY(con.pos.y + 1.1),
+      le = follows(this.op) ? { p: G.player.pos, r: 10 } : null;
     if (!r0) return null;
     let best = null,
       bs = 14;
@@ -1238,7 +1315,7 @@ export class Brain {
       if (!r) continue;
       for (const q of survey.spots.get(r) || []) {
         const D = q.pos.distanceTo(con.pos);
-        if (D < 2 || D > 9 || Math.abs(q.pos.y - con.pos.y) > 1) continue;
+        if (D < 2 || D > 9 || Math.abs(q.pos.y - con.pos.y) > 1 || (le && hyp(le.p, q.pos) > le.r)) continue;
         const w = Math.abs(wrapAngle(Math.atan2(q.pos.x - con.pos.x, q.pos.z - con.pos.z) - y0));
         if (w < 1) continue;
         const s = q.pos.distanceTo(this.op.pos) - w * 1.6 + rnd() * 2;
@@ -1500,6 +1577,48 @@ export class Brain {
       if (G.time - g.t > 1.8) this.rethink = 0;
       return;
     }
+    if (k === 'fallback') {
+      // back out of sight, still shooting if he can be seen; head down, fresh magazine, a breath, and then a look from there
+      const q = (s.q ||= this.back),
+        now = G.time;
+      if (!q) {
+        s.done = true;
+        this.rethink = 0;
+        return;
+      }
+      if (!s.w) {
+        s.w = new V();
+        s.t = R(0.7, 1.7) + (1 - o.hp / 100) * 1.6;
+        claim(this, q.pos, 6);
+        this.cv = null;
+        if (this.near(12) > 0) bark(o, 'fallback');
+        // whoever is near and knows where the shooter is keeps him busy
+        for (const m of live()) if (m !== o && m.brain instanceof Brain && m.team === o.team && standing(m) && m.pos.distanceTo(o.pos) < 12) m.brain.suppT = Math.min(m.brain.suppT || 0, now + R(0.1, 0.4));
+        if (g.data && o.gear?.smoke > 0 && hyp(g.data.pos, o.pos) > 4 && hyp(q.pos, o.pos) > 2 && rnd() < 0.5) use(o, 'smoke', { target: o.pos.clone().lerp(g.data.pos, 0.25) });
+      }
+      const hid = this.arrived || hyp(o.pos, q.pos) < 0.35;
+      if (g.data) this.watch = angleTo(o.eye, g.data.pos, s.w) || s.w.copy(g.data.pos).setY(g.data.pos.y + 1.25);
+      this.move(q.pos, this.target ? 3.9 : RUN, { danger: 1.6 });
+      if (!hid) {
+        if (now - g.t > 4) s.done = true;
+        return;
+      }
+      this.wantC = q.low || this.supp > 0.5 ? 1 : 0;
+      if (o.ammo < (o.stats.mag || 30) * 0.7) this.reload();
+      if ((s.t -= dt) > 0 || this.reloadT > 0.3) {
+        // he came after me, or that was no cover at all
+        if (this.target && aimedAt(this.target, o) && (s.seen = (s.seen || 0) + dt) > 0.25) s.t = 0;
+        else return;
+      }
+      s.done = true;
+      this.breakCD = now + R(2.5, 5);
+      if (g.data) {
+        this.ground = Object.assign(q, { con: g.data.op, th: g.data.pos.clone(), end: now + 12 });
+        if (q.peeks.length) this.workFrom(q, g.data);
+      }
+      this.rethink = 0;
+      return;
+    }
     if (k === 'fight') {
       const n = this.target;
       if (!n) return;
@@ -1524,6 +1643,17 @@ export class Brain {
           s.crouch = q > 0.72;
         } else s.mode = q < 0.1 ? 'still' : 'side';
         this.strafe = rnd() < 0.5 ? -1 : 1;
+        if (G.time - Math.max(g.t, this.shotAt || 0) > 2.5 && this.reloadT <= 0) s.mode = 'wide'; // he sees him and has no shot: a different angle, not more waiting
+        // shoulder to shoulder is one target: whoever can, opens the distance
+        const m = nearestMate(o, 2.6);
+        if (m && D > 2) {
+          const sd = (o.pos.x - m.pos.x) * Math.cos(y) - (o.pos.z - m.pos.z) * Math.sin(y);
+          if (m.id < o.id || m.isPlayer || rnd() < 0.4) {
+            s.mode = 'side';
+            s.crouch = false;
+            this.strafe = sd >= 0 ? 1 : -1;
+          }
+        }
       }
       this.stop();
       this.wantC = s.crouch || G.time < this.duckT ? 1 : 0;
@@ -1566,16 +1696,10 @@ export class Brain {
         this.coverT = now;
         const th = con?.pos || this.glance,
           cv = con && this.cv && this.cv.on === con.op ? this.cv : null,
-          c1 =
-            cv ||
-            nav.cover(o.pos, th, {
-              team: o.team,
-              rad: 6.5,
-              avoid: live()
-                .filter(q => q !== o && q.alive && q.team === o.team)
-                .map(q => q.pos),
-            });
-        s.c = c1 && { pos: c1.pos, peek: c1.peek, low: c1.low };
+          c1 = cv || (con ? this.groundFor(con, { rad: 7 }) : nav.cover(o.pos, th, { team: o.team, rad: 6.5, avoid: taken(o) }));
+        s.c = c1 && { pos: c1.pos, peeks: c1.peeks || (c1.peek ? [c1.peek] : []), low: c1.low };
+        if (s.c && !cv) claim(this, s.c.pos, 8);
+        s.k = (rnd() * 2) | 0;
         s.cv = cv;
         s.th = th.clone();
         s.w = new V();
@@ -1601,7 +1725,7 @@ export class Brain {
         else if (o.ammo < o.stats.mag * 0.6 && !this.target) this.reload();
         if (this.reloadT > 0 || this.supp > 0.95) return;
         if ((s.t -= dt) > 0) return;
-        if (!s.c.peek || (o.hp < 32 && s.n > 0 && this.near(9) > 0)) {
+        if (!s.c.peeks.length || (o.hp < 32 && s.n > 0 && this.near(9) > 0)) {
           // too hurt to look again while others can
           if (now - g.t > R(3, 5)) this.leave(s);
           return;
@@ -1610,6 +1734,8 @@ export class Brain {
         s.t = R(1.1, 2.1);
         s.hit = false;
         s.dip = rnd() < 0.35; // not always at the same height
+        if (rnd() < 0.65) s.k++; // nor on the same side
+        s.p = s.c.peeks[s.k % s.c.peeks.length];
         s.lean = rnd() < 0.5 ? 1 : -1;
         this.err = Math.min(this.err, this.sk.e0 * 0.55); // the muzzle was already there
         return;
@@ -1617,15 +1743,16 @@ export class Brain {
       // out: a short look, then back before he has settled on me
       if (s.c.low) this.wantC = 0;
       else {
-        this.move(s.c.peek, 2.6, { danger: 0, loose: 0.02 });
+        this.move(s.p, 2.6, { danger: 0, loose: 0.02 });
         this.wantC = s.dip ? 1 : 0;
         if (this.arrived) o.wantLean = 0;
       }
       if (this.target) s.hit = true;
+      else if (con && now - con.t > 0.6) this.trySupp(con);
       if (this.target && !aimedAt(this.target, o)) s.t = Math.max(s.t, 0.4); // he is looking elsewhere: keep at it
       if ((s.t -= dt) <= 0 || empty || (o.lastHit && now - o.lastHit.t < 0.25 && s.t < 0.9)) {
         s.ph = 'in';
-        s.t = R(0.35, 0.9) * (0.7 + this.nerve * 0.4);
+        s.t = R(0.35, 1.5) * (0.7 + this.nerve * 0.4); // he must not know when
         s.n++;
         if (s.cv) s.cv.n = s.n;
         if (!s.hit) s.dry++;
@@ -1642,13 +1769,29 @@ export class Brain {
         s.end = G.time + 2.5 + this.sk.calm * 7 + rnd() * 3;
         s.c = rnd() < 0.4;
         s.l = rnd() < 0.5 ? pick([-1, 1]) : 0;
-        // not from the middle of the floor: a step or two to something
-        const c1 = nav.cover(o.pos, n.pos, { team: o.team, rad: 2.6, n: 12, avoid: live().filter(q => q !== o && q.alive && q.team === o.team).map(q => q.pos) });
-        s.p = c1?.peek && hyp(c1.peek, o.pos) < 3 ? c1.peek : null;
+        // not from the middle of the floor, and not beside one of ours: behind something with a view of him, a look now and then
+        s.c1 = this.groundFor(n, { rad: follows(o) ? 7 : 4.5, n: 26 });
+        if (s.c1) claim(this, s.c1.pos, 10);
+        s.out = false;
+        s.pt = R(0.3, 1.2);
+        s.th = n.pos.clone();
       }
-      if (s.p && !s.at) {
-        this.move(s.p, 2.6, { danger: 0.6 });
-        if (this.arrived) s.at = true;
+      const q1 = s.c1;
+      if (q1) {
+        const at = s.out && q1.peeks.length && !q1.low ? q1.peeks[s.k % q1.peeks.length] : q1.pos;
+        this.move(at, s.out ? 2.4 : 3.6, { danger: 0.8, loose: 0.02 });
+        s.c = q1.low ? !s.out : s.out && s.dip;
+        s.l = 0;
+        if ((this.arrived || hyp(o.pos, at) < 0.3) && (s.pt -= dt) < 0 && this.reloadT <= 0) {
+          s.out = !s.out && q1.peeks.length > 0;
+          if (s.out) {
+            s.k = (s.k || 0) + (rnd() < 0.6 ? 1 : 0);
+            s.dip = rnd() < 0.3;
+          }
+          s.pt = s.out ? R(1, 2.2) : R(0.6, 2);
+          this.arrived = false;
+        }
+        if (n.pos.distanceTo(s.th) > 4) s.end = 0; // he is somewhere else by now
       } else this.stop();
       this.watch = angleTo(o.eye, n.pos, s.w) || s.w.copy(n.pos).setY(n.pos.y + 1.25);
       this.wantC = s.c ? 1 : 0;
@@ -1658,7 +1801,8 @@ export class Brain {
       this.tryNade(n);
       this.trySupp(n);
       if (G.time > s.end || (this.supp > 0.7 && !this.target)) {
-        this.angleCD = G.time + R(3, 6);
+        if (follows(o)) s.end = 0;
+        else this.angleCD = G.time + R(3, 6);
         this.rethink = 0;
       }
       return;
@@ -2247,7 +2391,10 @@ export class Brain {
   // done with this cover for now: next thing is somewhere else
   leave(s) {
     this.cv = null;
-    this.cvT = G.time + R(3, 6);
+    this.cvT = G.time + R(0.2, 0.8);
+    this.ground = null;
+    this.badP = (this.badV ||= new V()).copy(this.op.pos);
+    this.badT = G.time + 9;
     this.coverT = G.time;
     this.spotShots = 0;
     if (this.goal) this.goal.key = 'x';
@@ -2275,7 +2422,7 @@ export class Brain {
     const o = this.op;
     if (this.wall || this.target || this.reloadT > 0 || G.time < (this.suppT || 0) || G.time - n.seenT > 2.8 || o.ammo < 12) return;
     this.suppT = G.time + 1;
-    if (!live().some(m => m !== o && m.team === o.team && standing(m) && m.brain?.goal && /flank|revive|hunt/.test(m.brain.goal.k) && m.vel.lengthSq() > 1 && m.pos.distanceTo(n.pos) < 14)) return;
+    if (!live().some(m => m !== o && m.team === o.team && standing(m) && m.brain?.goal && /flank|revive|hunt|fallback/.test(m.brain.goal.k) && m.vel.lengthSq() > 1 && m.pos.distanceTo(n.pos) < 14)) return;
     if (rnd() > this.sk.coop) return;
     this.suppT = G.time + R(4, 7);
     a.copy(n.pos).y += 1.1;
@@ -2452,6 +2599,7 @@ export class Brain {
     if (!this.target && o.ammo < (o.stats.mag || 30) * 0.35 && G.time - (this.seenAny || 0) > 2.2) this.reload();
     if (o.ammo <= 0) this.reload();
     if (this.target) this.seenAny = G.time;
+    this.openT = this.target && aimedAt(this.target, o) ? this.openT + dt : Math.max(0, this.openT - dt * 2);
     this.contactFor = this.target ? (this.contactFor || 0) + dt : Math.max(0, (this.contactFor || 0) - dt);
     this.follow(dt);
     if (G.time < this.duckT) this.wantC = 1;
@@ -2591,6 +2739,24 @@ export class Brain {
       this.progT = 0;
       this.lastP.copy(o.pos);
       return;
+    }
+    if (!this.target && QUEUE.has(this.goal?.k) && G.time > this.queueCD) {
+      if ((this.queueN = (this.queueN || 0) - dt) < 0) {
+        this.queueN = 0.12;
+        this.queueQ = doorQueue(o, n);
+      }
+      if (this.queueQ) {
+        if ((this.queueT += dt) > 1.8) {
+          this.queueT = 0;
+          this.queueCD = G.time + 3; // he is not going to move: squeeze past
+          this.queueQ = null;
+        } else {
+          this.progT = 0;
+          this.lastP.copy(o.pos);
+          this.avoid(dt);
+          return;
+        }
+      } else this.queueT = Math.max(0, this.queueT - dt);
     }
     if (this.careful && !this.target)
       for (const m of live())
@@ -2898,6 +3064,15 @@ export class Brain {
       } else if (this.goal?.k === 'task' || this.goal?.k === 'gather') up = 0;
       else if (this.goal?.k === 'hold' && G.match.phase === 'prep') up = 0.2;
     }
+    if (!(Math.abs(ty) + Math.abs(tp) + Math.abs(this.ay.v) + Math.abs(this.ap.v) + Math.abs(this.ay.x) + Math.abs(this.ap.x) + Math.abs(this.recP) + Math.abs(this.recY) < 1e6)) {
+      // one bad number here ends up in the physics and hangs the whole game
+      this.ay = { x: 0, v: 0 };
+      this.ap = { x: 0, v: 0 };
+      this.recP = this.recY = 0;
+      this.err = this.sk.e1;
+      this.tp.copy(o.eye);
+      ty = tp = 0;
+    }
     const D0 = wrapAngle(ty - this.ay.x),
       h = Math.min(dt, 0.034),
       z = 0.8 * 2 * Math.sqrt(stiff);
@@ -2991,6 +3166,7 @@ export class Brain {
 const DEG = Math.PI / 180;
 const busy = n => n.job === 'defuse'; // not for the man planting: the attack needs that chance, above all in the cellar
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
+const QUEUE = new Set(['hunt', 'clear', 'assist', 'flank', 'retake', 'post', 'stage', 'plant', 'hold', 'roam', 'escort']); // goals that wait their turn at a doorway
 const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
 let gt = 0;

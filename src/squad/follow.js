@@ -101,8 +101,8 @@ function settle(men) {
         if (i0 < 0) continue;
         nav.pos(i0, b);
         if (Math.abs(b.y - P.pos.y) > 1 || taken.some(q => hyp(q, b) < (out ? 1.8 : 1.15))) continue;
-        let c = hyp(b, o.pos) * 0.55 + Math.abs(R - (out ? 2.8 : 1.9)) * 0.25;
-        for (const q of taken) c += Math.max(0, (out ? 3 : 2.1) - hyp(q, b)) * 1.6; // never a huddle
+        let c = hyp(b, o.pos) * 0.55 + Math.abs(R - (out ? 3.2 : 2.4)) * 0.25;
+        for (const q of taken) c += Math.max(0, (out ? 3.6 : 2.8) - hyp(q, b)) * 1.6; // never a huddle
         if (inLane(b, 0.85)) c += 6;
         if (Math.abs(b.y - P.pos.y) > 0.12) c += 3; // not on the stairs
         const off = Math.abs(wrapAngle(yawTo(P.pos, b) - P.yaw));
@@ -230,7 +230,7 @@ export function update(dt, men) {
       if (q && (!outside(nav.room(q)) || !nav.straight(p, q))) q = null;
     }
     if (!q) {
-      const d = 1.45 + i * 1.15 * (P.crouch > 0.5 ? 0.9 : spread),
+      const d = 1.6 + i * 1.5 * (P.crouch > 0.5 ? 0.9 : spread),
         t = back(d, b);
       if (t) {
         q = snap(t, 2);
