@@ -1977,7 +1977,7 @@ export function buildProps({ rooms, stairs, panels, roof }) {
   at('dressing', 'e', -2.75, 'clothesrail', 0, 1.8);
   on('dressing', 1.65, -5.95, 'ottoman', 0.05);
   hang('dressing', 1.75, -3.6, 'ceilinglamp', 'l_dressing', WARM, 0.8, '#rose');
-  on('dressing', 0.95, -1.95, 'suitcases', PI / 2);
+  on('dressing', 0.95, -1.98, 'suitcases', PI / 2);
   on('dressing', 2.35, -5.95, 'dressform', 0.4);
   on('dressing', 1.75, -3.6, 'rug', PI / 2, 0, 2.2, 1.1, 'rug_blue');
   // ── study
@@ -1989,7 +1989,7 @@ export function buildProps({ rooms, stairs, panels, roof }) {
     props.at(-1).yaw = PI / 2;
   }
   at('study', 'w', -2.6, 'bookcase', 0, 2.2, 6, WD, shelfRows, 31, 0.32);
-  at('study', 's', 4.5, 'bookcase', 0, 0.86, 6, WD, shelfRows, 33);
+  at('study', 's', 4.47, 'bookcase', 0, 0.86, 6, WD, shelfRows, 33);
   at('study', 'n', 6.1, 'bookcase', 0, 1.0, 6, WD, ['binders', 'books_b', 'books_d'], 35);
   on('study', 8.35, -5.85, 'telescope', PI * 0.8);
   on('study', 4.3, -0.95, 'globe');

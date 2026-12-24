@@ -347,7 +347,7 @@ export function yardDesigns(D) {
     const n = Math.round(L / 1.1) + 1,
       P = [];
     for (let i = 0; i < n; i++) P.push(B.b(-L / 2 + (i * L) / (n - 1), 0, 0, 0.05, 0.92, 0.05, MD, { solid: true }));
-    for (const y of [0.45, 0.86]) B.b(0, y, 0, L + 0.05, 0.045, 0.045, MD, { needs: P, min: 2, solid: true });
+    for (const y of [0.45, 0.86]) B.b(0, y, 0, L + 0.036, 0.036, 0.036, MD, { needs: P, min: 2, solid: true });
   };
   D.washline = B => {
     const P = [-1.6, 1.6].map(x => {
@@ -496,7 +496,7 @@ export function placeYard(put, RF) {
     put('pipe', x, 0.05, z, 0, h);
   FOLIAGE.push({ kind: 'creeper', x: -9.95, z: 2.95, prop: put('chimney', -9.58, 0, 3.375, 0).id, s: 3 });
   put('porch', -0.1, 0, 7.6, 0);
-  put('trimrun', 6, 2.5, 6.64, 0, 4.24, 0.14, 0.08);
+  put('trimrun', 6, 2.494, 6.64, 0, 4.24, 0.14, 0.08);
   for (const x of [4, 8]) put('trimrun', x, 0, 6.64, 0, 0.12, 2.5, 0.07);
   // terrace stair
   for (const z of [0.7, 2.3]) {

@@ -300,14 +300,23 @@ export const player = {
     P.speed = Math.hypot(P.vel.x, P.vel.z);
     // ---- lean, eased and stopped by walls
     let ln = P.sprint ? 0 : clamp(I.leanDir || 0, -1, 1);
-    if (ln && P.crouch < 2) {
-      tmp.copy(P.pos);
-      tmp.y += lerp(EYE_S, EYE_C, P.crouch);
-      dirv.copy(r).multiplyScalar(Math.sign(ln));
-      const h = G.world.raycast(tmp, dirv, 0.62, {});
-      if (h) ln *= clamp((h.dist - 0.16) / 0.42, 0, 1);
+    let most = 1; // how far the head may be out right now: walking past a door frame while leaning, easing back is too slow
+    const way = Math.sign(ln || P.lean);
+    if (way && P.crouch < 2 && (ln || Math.abs(P.lean) > 0.02)) {
+      dirv.copy(r).multiplyScalar(way);
+      // here, and where he will be in a moment, so that he is already back when the frame comes
+      for (const ahead of [0, 0.07, 0.15]) {
+        tmp.copy(P.pos).addScaledVector(P.vel, ahead);
+        tmp.y += lerp(EYE_S, EYE_C, P.crouch);
+        const h = G.world.raycast(tmp, dirv, 0.62, {});
+        if (!h) continue;
+        const k = clamp((h.dist - 0.16) / 0.42, 0, 1);
+        if (!ahead) most = k;
+        if (ln) ln = way * Math.min(Math.abs(ln), k);
+      }
     }
-    P.lean = damp(P.lean, ln, 11, dt);
+    P.lean = damp(P.lean, ln, Math.abs(ln) < Math.abs(P.lean) ? 16 : 11, dt);
+    if (Math.abs(P.lean) > most) P.lean = way * most;
     // ---- footsteps and bob
     if (P.grounded && P.speed > (dn ? 0.2 : 0.6)) {
       stride += P.speed * dt;

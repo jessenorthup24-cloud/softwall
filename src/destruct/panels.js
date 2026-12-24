@@ -183,8 +183,11 @@ function within(q, x, y, z, e = 0.001) {
   return a > -e && a < q.w + e && b > -e && b < q.h + e && Math.abs(dot(d, q.N)) < q.hw + e && !q.openings.some(o => !o.covered && a > o.u0 && a < o.u1 && b > o.v0 && b < o.v1);
 }
 /* A panel is two skins with timber between them. Where it ends in the open (a floor at a stairwell, the top of a half wall) nothing closed it, and
-   one looked in between the skins and out through the far one. Every such stretch of edge gets a board. It goes when the panel there goes. */
-export function emitEdges(p, vb, all, layerOf) {
+   one looked in between the skins and out through the far one. Every such stretch of edge gets a board. It goes when the panel there goes.
+   No board may lie in the same plane as another surface (the top of a cellar wall is level with the floor in the doorway above it): the two would
+   flicker through each other. There the board is left out, or sunk under a floor that can be blown away. earth(x, z): is there ground at y=0 */
+const SUNK = 0.03;
+export function emitEdges(p, vb, all, layerOf, earth = () => false) {
   if (p.type === 'ground' || p.kind === 'roof') return;
   const near = all.filter(q => q !== p && [0, 1, 2].every(k => q.min[k] < p.max[k] + 0.3 && q.max[k] > p.min[k] - 0.3)),
     solid = (x, y, z) => near.some(q => within(q, x, y, z)),
@@ -202,9 +205,29 @@ export function emitEdges(p, vb, all, layerOf) {
         return P;
       },
       n = Math.max(1, Math.round(len / 0.125)),
+      // the edge in cells of 12.5 cm, cut where a neighbour begins or ends, so that a cell is either covered or not
+      cutsOf = (D, o, a, b, m) => {
+        const c = new Set(Array.from({ length: m + 1 }, (_, i) => a + ((b - a) * i) / m));
+        for (const q of near) for (const x of [q.min, q.max]) c.add(Math.abs(D[0]) > 0.9 ? x[0] - o[0] : Math.abs(D[1]) > 0.9 ? x[1] - o[1] : x[2] - o[2]);
+        const l = [...c].filter(x => x >= a - 1e-6 && x <= b + 1e-6).sort((x, y) => x - y);
+        return l.filter((x, i) => !i || x - l[i - 1] > 1e-4);
+      },
+      S = cutsOf(A, base, 0, len, n),
+      W = cutsOf(p.N, base, -p.hw, p.hw, 2),
+      // 0 nothing else in this plane, 1 something that stays, 2 a floor that can break
+      cover = (s, w) => {
+        let c = 0;
+        for (const q of near) {
+          if (!within(q, ...at(s, w, -0.01)) || within(q, ...at(s, w, 0.02))) continue;
+          if (Math.abs(dot(q.N, out)) > 0.5) c = q.perm || c === 1 ? 1 : 2;
+          else if (q.i < p.i && (q.wall || !p.wall)) c = 1; // both have a board here: one is enough
+        }
+        if (!c && out[1] > 0.5 && Math.abs(base[1]) < 0.01 && (at(s, w, 0), earth(P[0], P[2]))) c = 1;
+        return c;
+      },
       runs = [];
-    for (let i = 0; i < n; i++) {
-      const s = ((i + 0.5) * len) / n;
+    for (let i = 0; i + 1 < S.length; i++) {
+      const s = (S[i] + S[i + 1]) / 2;
       // an opening that reaches the edge has a frame of its own
       const open = p.openings.some(
         o => (alongV ? s > o.v0 && s < o.v1 : s > o.u0 && s < o.u1) && (k === 0 ? o.u0 < 0.01 : k === 1 ? o.u1 > p.w - 0.01 : k === 2 ? o.v0 < 0.01 : o.v1 > p.h - 0.01),
@@ -218,9 +241,10 @@ export function emitEdges(p, vb, all, layerOf) {
       if (!p.wall) while (ext < 0.14 && solid(...at(s, p.hw + 0.03, ext + 0.01)) && solid(...at(s, -p.hw - 0.03, ext + 0.01))) ext += 0.02;
       if (ext > 0.13) ext = 0; // that wall runs away from the edge, not along it
       const r = runs[runs.length - 1],
-        e = Math.round(ext * 50) / 50;
-      if (r && Math.abs(r.e - e) < 0.001) r.b = ((i + 1) * len) / n;
-      else runs.push({ a: (i * len) / n, b: ((i + 1) * len) / n, e });
+        e = Math.round(ext * 50) / 50,
+        c = W.slice(1).map((w, j) => (e ? 0 : cover(s, (w + W[j]) / 2)));
+      if (r && Math.abs(r.e - e) < 0.001 && r.c.join() === c.join()) r.b = S[i + 1];
+      else runs.push({ a: S[i], b: S[i + 1], e, c });
     }
     const quad = (a, b, O, V, v1, lay) => {
       const c = cross(A, V),
@@ -242,8 +266,12 @@ export function emitEdges(p, vb, all, layerOf) {
     };
     for (const r of runs)
       if (r) {
-        const O = [...at(0, -p.hw, r.e)];
-        quad(r.a, r.b, O, p.N, p.t, { l: layer, n: out, dir: 1 });
+        for (let j = 0; j < r.c.length; j++) {
+          let m = j;
+          while (m + 1 < r.c.length && r.c[m + 1] === r.c[j]) m++;
+          if (r.c[j] !== 1) quad(r.a, r.b, [...at(0, W[j], r.c[j] ? -SUNK : r.e)], p.N, W[m + 1] - W[j], { l: layer, n: out, dir: 1 });
+          j = m;
+        }
         if (r.e)
           for (const s of [1, -1]) quad(r.a, r.b, [...at(0, p.hw * s, 0)], out, r.e, { l: p.skin[s > 0 ? 0 : 1].layer, n: p.N, dir: s });
       }

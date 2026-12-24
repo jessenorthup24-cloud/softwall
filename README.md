@@ -18,6 +18,8 @@ every file from the server; use it while changing the game.
 This writes the list of files, their content hashes and the version into `sw.js`. Without it, players keep the old version or lose offline play,
 because the service worker refuses files that do not match the list. `node tools/build-sw.mjs --check` only tests that the list is current.
 
+When you add something to the house, let no two faces lie in the same plane or within a few millimetres of it: a phone shows that as flicker. Sink one of them, or end one where the other begins (see `emitEdges` in `src/destruct/panels.js`).
+
 ## Host it
 Every push to `main` goes online by itself at https://jessenorthup24-cloud.github.io/softwall/ (`.github/workflows/pages.yml`, which also writes
 `sw.js` again). It needs Settings > Pages > Source set to GitHub Actions, once.

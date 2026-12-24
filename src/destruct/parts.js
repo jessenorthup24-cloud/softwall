@@ -98,12 +98,13 @@ export function generate(layout, P, has) {
       for (const s of [1, -1]) {
         const w = s * (hw + cd / 2);
         if (o.kind !== 'arch' || true) {
-          const y0 = win ? o.v0 : o.v0,
-            H = o.v1 - y0;
+          // the uprights end under the head piece and start inside the sill: no two boards share a plane
+          const y0 = win ? o.v0 + 0.005 : o.v0,
+            H = o.v1 - 0.01 - y0;
           box(o.u0 - cw / 2 + 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22);
           box(o.u1 + cw / 2 - 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22);
           box(um, o.v1 + cw / 2 - 0.01, w, o.w + cw * 2 + 0.02, cw, cd * 1.3, TRIM, 'wood', 22);
-          if (win) box(um, o.v0 - 0.012, s * (hw + 0.035), o.w + cw * 2 + 0.04, 0.045, 0.085, TRIM, 'wood', 30);
+          if (win) box(um, o.v0 - 0.009, s * (hw + 0.035), o.w + cw * 2 + 0.04, 0.051, 0.085, TRIM, 'wood', 30); // 6 mm above the worktops
         }
       }
       if (win) {
@@ -114,14 +115,14 @@ export function generate(layout, P, has) {
         for (const [u, v, su, sv] of [
           [o.u0 + T + f / 2, vm, f, ih],
           [o.u1 - T - f / 2, vm, f, ih],
-          [um, o.v0 + T + f / 2, iw, f],
-          [um, o.v1 - T - f / 2, iw, f],
+          [um, o.v0 + T + f / 2, iw - f * 2, f],
+          [um, o.v1 - T - f / 2, iw - f * 2, f],
         ])
           box(u, v, 0, su, sv, gd, FR, 'wood', 22, { edge: true });
         const nx = Math.max(1, Math.round(iw / 0.75)),
           hasH = ih > 1;
         for (let i = 1; i < nx; i++) box(o.u0 + T + (iw * i) / nx, vm, 0, 0.034, ih - f * 2, 0.04, FR, 'wood', 14, { edge: true });
-        if (hasH) box(um, o.v0 + T + ih * 0.62, 0, iw - f * 2, 0.034, 0.038, FR, 'wood', 14, { edge: true });
+        if (hasH) box(um, o.v0 + T + ih * 0.62, 0, iw - f * 2, 0.034, 0.026, FR, 'wood', 14, { edge: true });
       }
       add('trim_' + o.id, 'trim', L, { opening: o.id });
     }
@@ -240,6 +241,18 @@ export function generate(layout, P, has) {
       ax = Math.abs(d[0]) > 0.5,
       sf = conc ? 'concrete' : 'wood',
       un = conc ? tex : pick('wood_light', tex);
+    // beside a wall that ends level with this step the step stops at its face, or the two would lie in one plane
+    const beside = (a, y) =>
+      [-1, 1].map(o => {
+        const x = s.from[0] + d[0] * a + (ax ? 0 : (o * s.w) / 2),
+          z = s.from[2] + d[1] * a + (ax ? (o * s.w) / 2 : 0);
+        for (const p of P) {
+          if (!p.wall || Math.abs(p.U[0]) > 0.5 !== ax || (Math.abs(p.O[1] - y) > 0.01 && Math.abs(p.O[1] + p.h - y) > 0.01)) continue;
+          const u = (x - p.O[0]) * p.U[0] + (z - p.O[2]) * p.U[2];
+          if (u > -0.02 && u < p.w + 0.02 && Math.abs((x - p.O[0]) * p.N[0] + (z - p.O[2]) * p.N[2]) < 0.02) return p.hw;
+        }
+        return 0;
+      });
     const b = (a, y, sa, sy, sb, off, t, x = {}) =>
       L.push({
         p: [s.from[0] + d[0] * a + (ax ? 0 : off), y, s.from[2] + d[1] * a + (ax ? off : 0)],
@@ -254,11 +267,14 @@ export function generate(layout, P, has) {
       });
     for (let i = 0; i < n; i++) {
       const a = (i + 0.5) * tr,
-        y = s.from[1] + (i + 1) * rs;
-      if (conc) b(a, y - 0.17, tr, 0.34, s.w, 0, tex);
+        y = s.from[1] + (i + 1) * rs,
+        [l, r] = beside(a, y),
+        w = s.w - l - r,
+        off = (l - r) / 2;
+      if (conc) b(a, y - 0.17, tr, 0.34, w, off, tex);
       else {
-        b(a - 0.012, y - 0.022, tr + 0.03, 0.044, s.w, 0, tex);
-        b(i * tr + 0.01, y - rs / 2 - 0.02, 0.02, rs, s.w - 0.04, 0, un);
+        b(a - 0.012, y - 0.022, tr + 0.03, 0.044, w, off, tex);
+        b(i * tr + 0.018, y - rs / 2 - 0.02, 0.02, rs, s.w - 0.04, 0, un);
       }
     }
     if (!conc)
@@ -267,9 +283,9 @@ export function generate(layout, P, has) {
           len = Math.hypot(rise, run);
         L.push({
           p: [
-            s.from[0] + (d[0] * run) / 2 + (ax ? 0 : o * (s.w / 2 - 0.02)),
+            s.from[0] + (d[0] * run) / 2 + (ax ? 0 : o * (s.w / 2 - 0.03)),
             (s.from[1] + s.to[1]) / 2 - 0.12,
-            s.from[2] + (d[1] * run) / 2 + (ax ? o * (s.w / 2 - 0.02) : 0),
+            s.from[2] + (d[1] * run) / 2 + (ax ? o * (s.w / 2 - 0.03) : 0),
           ],
           s: ax ? [len, 0.26, 0.045] : [0.045, 0.26, len],
           rot: ax ? [0, 0, an * Math.sign(d[0])] : [-an * Math.sign(d[1]), 0, 0],

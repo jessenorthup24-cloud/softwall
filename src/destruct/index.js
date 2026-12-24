@@ -1095,6 +1095,9 @@ const wq = (I, o, q) => {
   I[o + 5] = v + 3;
   return o + 6;
 };
+// The far side of a wall is left out. The list is made anew every 0.6 m, one picture late, so this margin has to be wider than that plus the longest
+// step of a sprint on a slow phone: 0.75 let a wall blink out for one picture as he ran through its doorway
+const BEHIND = 1.2;
 function updatePanelIndex(c) {
   if (castDirty) {
     castDirty = false;
@@ -1148,8 +1151,8 @@ function updatePanelIndex(c) {
       for (const q of p.q[2]) b = wq(B.array, b, q);
     } else {
       for (const q of p.q[2]) a = wq(A.array, a, q);
-      if (d > p.hw - 0.75) for (const q of p.q[0]) a = wq(A.array, a, q);
-      if (d < 0.75 - p.hw) for (const q of p.q[1]) a = wq(A.array, a, q);
+      if (d > p.hw - BEHIND) for (const q of p.q[0]) a = wq(A.array, a, q);
+      if (d < BEHIND - p.hw) for (const q of p.q[1]) a = wq(A.array, a, q);
     }
   }
   solidMesh.geometry.setDrawRange(0, a);
@@ -1468,7 +1471,8 @@ export const world = {
     const nq = W.P.length * 16 + 320;
     vb = new SkinBuffer(nq);
     for (const p of W.P) emitPanel(p, vb, W.P);
-    for (const p of W.P) emitEdges(p, vb, W.P, layerOf);
+    const earth = (x, z) => layout.groundHoles && !W.holes.some(h => x > h[0] && x < h[2] && z > h[1] && z < h[3]);
+    for (const p of W.P) emitEdges(p, vb, W.P, layerOf, earth);
     dyn = new SkinBuffer(64 + 70 + 40 + 220, true);
     glassBuf = new SkinBuffer(80, true);
     for (let i = 0; i < dyn.cap; i++) {}
