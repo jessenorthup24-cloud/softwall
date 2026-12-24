@@ -196,7 +196,7 @@ function punch(st, first, ads) {
 const wanted = () => {
   const P = G.player;
   return (
-    P.alive && P.view === 'player' && !!P.op?.human?.view && !G.replay?.active && !G.plan?.open && G.match.phase !== 'menu' // whenever src/tps/camera.js looks through them
+    P.alive && P.view === 'player' && !!P.op?.human?.view && !G.replay?.active && G.match.phase !== 'menu' // whenever src/tps/camera.js looks through them
   );
 };
 /** his real body and gun: in the picture as a whole (for others' cameras), only what he sees below him, or not at all. The shadow is always whole */

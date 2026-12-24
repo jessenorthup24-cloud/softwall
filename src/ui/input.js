@@ -314,7 +314,7 @@ export function buildInput(root) {
       if (isPlay()) G.menu?.pause?.();
     }
   });
-  addEventListener('pointerdown', e => e.pointerId !== PAD_ID && setDevice(e.pointerType === 'mouse' ? 'mouse' : 'touch'), true);
+  addEventListener('pointerdown', e => setDevice(e.pointerType === 'mouse' ? 'mouse' : 'touch'), true);
   addEventListener(
     'pointermove',
     e => {
@@ -915,7 +915,7 @@ let noLock = false,
   mx = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
-  if (input.device !== 'mouse' || noLock || input.locked || G.plan?.open || G.replay?.mode === 'viewer') return;
+  if (input.device !== 'mouse' || noLock || input.locked || G.replay?.mode === 'viewer') return;
   const c = G.renderer?.domElement;
   if (!c?.requestPointerLock) {
     noLock = true;
@@ -952,11 +952,11 @@ function desktop() {
     const was = input.locked;
     input.locked = !!document.pointerLockElement;
     hadLock ||= input.locked;
-    if (was && !input.locked && isPlay() && !G.plan?.open) G.menu?.pause?.(); // the whiteboard wants the cursor
+    if (was && !input.locked && isPlay()) G.menu?.pause?.();
   });
   addEventListener('mousemove', e => {
     mx = e.clientX;
-    if (input.touch || !isPlay() || G.plan?.open || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    if (input.touch || !isPlay() || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
     if (G.wheel?.mode === 'mouse') return G.wheel.nudge(e.movementX, e.movementY);
     const k = 0.0021 * settings.mouseSens * adsK();
     input.look.x -= e.movementX * k;
@@ -1030,7 +1030,6 @@ function desktop() {
       if (e.code === 'Tab' && G.match.phase !== 'menu') e.preventDefault();
       return;
     }
-    if (G.plan?.open) return; // the whiteboard has its own keys
     if (/^(Space|Tab|Arrow|Key|Digit|Alt|F1$)/.test(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
@@ -1117,7 +1116,6 @@ function desktop() {
   });
 }
 // ------------------------------------------------------------------ controller, in the round. Everything outside of it is padui.js
-export const PAD_ID = 7331; // the pointer the pad's cursor on the whiteboard moves
 const padS = { on: false, fire: false, action: false, sprint: false, ads: false, scores: false, rb: 0, edge: 0 },
   LONG = 0.35, // s: held this long, some buttons do their second job
   TURN = 3.3, // radians a second at full stick

@@ -84,7 +84,7 @@ export const tablet = {
   /** may he take it out now */
   get can() {
     const P = G.player;
-    return early() && G.match.time > STOW && P.alive && !P.downed && P.view === 'player' && !G.plan?.open && !G.replay?.active;
+    return early() && G.match.time > STOW && P.alive && !P.downed && P.view === 'player' && !G.replay?.active;
   },
   toggle() {
     if (!this.up && !this.can) return;
@@ -128,7 +128,7 @@ export const tablet = {
       return;
     }
     if (this.up && !this.can) this.set(false);
-    // it is the first thing he sees when the board is gone: up by itself, once a round
+    // it is the first thing he sees of a round: up by itself, once
     if (!this.up && this.can && shownR !== G.match.round + G.match.mode && (waitT += dt) > 0.5) {
       shownR = G.match.round + G.match.mode;
       if (this.left !== G.match.round) this.set(true);
@@ -139,7 +139,7 @@ export const tablet = {
   },
   /** draws the picture for the glass. Before the frame, so that the hands show this one */
   draw(r) {
-    if (!this.up || !(uniforms.uOn.value > 0.01) || G.plan?.open || G.replay?.active) return;
+    if (!this.up || !(uniforms.uOn.value > 0.01) || G.replay?.active) return;
     const tier = G.q.tier,
       [w, h] = RES[tier] || RES.med;
     if (rt && rt.width === w && frame++ % (EVERY[tier] || 4)) return;

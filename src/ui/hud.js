@@ -447,6 +447,7 @@ function onPhase(e) {
     pings.length = 0;
     lastHp = hpShown = hpLag = 100;
     E.pop.textContent = E.feed.textContent = E.radio.textContent = '';
+    if (!at) banner('Fortify', 'Set traps, board up doorways', 'info');
   } else if (e.phase === 'action' && res()) {
     banner('Go quietly', 'Nobody knows you are here', 'hot');
     op(E.cd, 0);
@@ -1137,7 +1138,6 @@ function markers(m, P, dr, planted) {
     for (const e of mk) op(e, 0);
     return;
   }
-  if (G.plan?.mark) mark(G.plan.mark, 0.4, 'ping', 'pin', '#ffe08a', 'Your mark', true, true, 0.8);
   const Z = res();
   if (Z) {
     const H = Z.host,

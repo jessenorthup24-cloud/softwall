@@ -100,7 +100,7 @@ const STEPS = [
     ic: 'hand',
     when: () => live() && !G.player.safe && got.has('move') && mates(),
     text: () => {
-      const p = G.squad.mates().some(o => o.plan && !o.plan.done && !o.plan.off) ? 'They work by the plan, the rest follow you.' : 'Your squad follows you.';
+      const p = 'Your squad follows you.';
       return T() ? `${p} Open Orders to tell them something else.` : `${p} Hold ${ordersKey()} to give an order.`;
     },
     done: () => given.any || G.wheel?.open,

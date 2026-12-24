@@ -1,8 +1,8 @@
-// The controller outside of the round: a ring that walks over the buttons of every menu, a cursor on the whiteboard, and the replay's
+// The controller outside of the round: a ring that walks over the buttons of every menu, and the replay's
 // own controls. Runs once a frame before anything else, also while the match is paused. In the round input.js reads the pad itself.
 import { G, clamp } from '../core/ctx.js';
 import { el, M, settings } from './settings.js';
-import { input, setDevice, ownDevice, PAD_ID } from './input.js';
+import { input, setDevice, ownDevice } from './input.js';
 import { menu } from './menu.js';
 import { stand } from './stage.js';
 import { pad, B } from './pad.js';
@@ -12,7 +12,6 @@ const RIGHT = 0,
   UP = 3;
 let root,
   ring,
-  cursor,
   note,
   bar,
   F = null, // the element the ring is on
@@ -34,7 +33,6 @@ const left = new Map(), // the ring's last place on each screen
 const box = r => (M.sideways ? { x0: r.top, x1: r.bottom, y0: innerWidth - r.right, y1: innerWidth - r.left } : { x0: r.left, x1: r.right, y0: r.top, y1: r.bottom }),
   boxOf = e => box(e.getBoundingClientRect()),
   mid = b => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2],
-  client = (x, y) => (M.sideways ? [innerWidth - y, x] : [x, y]),
   SCROLL = '.scroll,.edp,.edmenu,.edx-in',
   WHAT = 'button,input[type=range],video';
 function seen(e) {
@@ -266,124 +264,6 @@ function loadout() {
   walk(at, () => G.brief.closeLoadout(), at.querySelector('.seg'));
 }
 
-// ------------------------------------------------------------------ the whiteboard: a cursor for the pen, steps for the buttons
-const C = { x: 0, y: 0, on: false, down: null, btn: null, vx: 0, vy: 0, far: 0 };
-function send(type, to) {
-  const [x, y] = client(C.x, C.y);
-  to.dispatchEvent(
-    new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      pointerId: PAD_ID,
-      pointerType: 'mouse',
-      isPrimary: true,
-      button: 0,
-      buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
-      clientX: x,
-      clientY: y,
-    }),
-  );
-}
-const under = () => {
-  const e = document.elementFromPoint(...client(C.x, C.y));
-  return e && root.contains(e) ? e : null;
-};
-function board() {
-  const p = document.getElementById('plan'),
-    b = G.plan.board,
-    L = pad.L,
-    dt = pad.dt;
-  if (screen !== 'board') {
-    screen = 'board';
-    F = null;
-    legend();
-    const s = b.spots()[0];
-    [C.x, C.y] = s || [M.w / 2, M.h / 2];
-    C.down = C.btn = null;
-  }
-  const spots = b.spots();
-  // slow for the pen, quicker for the way between
-  if (L.m) {
-    const v = (C.down ? 300 : 560) * M.s * L.m * L.m * dt;
-    C.x += (L.x / L.m) * v;
-    C.y += (L.y / L.m) * v;
-  } else if (!C.down && !C.btn) {
-    // at rest next to a man, a stop or a dot: it settles on it
-    for (const [x, y] of spots) {
-      const d = Math.hypot(x - C.x, y - C.y);
-      if (d < 20 * M.s && d > 0.5) {
-        const k = 1 - Math.exp(-14 * dt);
-        C.x += (x - C.x) * k;
-        C.y += (y - C.y) * k;
-        break;
-      }
-    }
-  }
-  C.x = clamp(C.x, 4, M.w - 4);
-  C.y = clamp(C.y, 4, M.h - 4);
-  if (C.down) {
-    if (L.m) send('pointermove', C.down);
-    if (pad.hit(B.B)) {
-      send('pointercancel', C.down);
-      C.down = null;
-    } else if (!pad.down(B.A)) {
-      send('pointerup', C.down);
-      C.down = null;
-    }
-    return hover(null);
-  }
-  // steps: over the picker when it is open, else over the buttons and what is on the board
-  const d = step(false),
-    pick = p.querySelector('.pick.on');
-  if (d >= 0) {
-    const T = list(pick || p).map(e => [boxOf(e), boxOf(e)]);
-    if (!pick) for (const [x, y] of spots) T.push([{ x0: x - 9, x1: x + 9, y0: y - 9, y1: y + 9 }, { x0: x, x1: x, y0: y, y1: y }]);
-    const at = under()?.closest('button'),
-      from = at && at.contains?.(under()) ? boxOf(at) : { x0: C.x - 2, x1: C.x + 2, y0: C.y - 2, y1: C.y + 2 };
-    let to = nearest(from, T, d);
-    if (!to && pick) to = T[0]?.[1]; // coming from outside of it
-    if (to) {
-      [C.x, C.y] = mid(to);
-      tick();
-    }
-  }
-  const e = under(),
-    btn = e?.closest('button');
-  hover(btn && !btn.disabled ? btn : null);
-  if (pad.hit(B.A) && e) {
-    if (btn) {
-      C.btn = btn;
-      send('pointerdown', btn);
-    } else {
-      send('pointerdown', e);
-      C.down = p.contains(e) ? e : null;
-    }
-  }
-  if (C.btn && !pad.down(B.A)) {
-    if (C.btn.isConnected) {
-      send('pointerup', C.btn);
-      if (C.btn === btn) C.btn.click();
-    }
-    C.btn = null;
-  }
-  if (!G.plan.open || G.paused || G.brief?.loadoutOpen) return;
-  const key = k => b.key(k),
-    zoom = pad.R.y;
-  if (pad.R.m > 0.2 && Math.abs(zoom) > 0.2) b.zoom(C.x, C.y, 1 - zoom * dt * 1.8);
-  // the board moves along when the cursor pushes against its edge
-  if (L.m) b.push(C.x, C.y, L.x * 420 * M.s * dt, L.y * 420 * M.s * dt);
-  if (pad.hit(B.B)) pick ? pick.querySelector('.px')?.click() : G.brief?.open && G.brief.stop();
-  else if (pad.hit(B.X)) key('Z');
-  else if (pad.hit(B.Y)) key('Enter');
-  else if (pad.hit(B.VIEW)) key('K');
-  else if (pad.hit(B.MENU)) menu.pause();
-  else if (pad.hit(B.LB) || pad.hit(B.RB)) b.man(pad.hit(B.RB) ? 1 : -1);
-  else if (pad.hit(B.LT) || pad.hit(B.RT)) key(pad.hit(B.RT) ? 'E' : 'Q');
-}
-function hover(e) {
-  if (F !== e) F = e;
-}
-
 // ------------------------------------------------------------------ replays
 function viewer(v) {
   const R = pad.R,
@@ -484,7 +364,6 @@ function context() {
   if (menu.blocking) return ['menu', menus];
   if (G.match.phase === 'menu') return ['none', () => {}];
   if (G.brief?.loadoutOpen) return ['field', loadout];
-  if (G.plan?.open) return ['board', board];
   return ['play', play];
 }
 function play() {
@@ -513,10 +392,6 @@ export function frame(real) {
       where = '';
       screen = '';
       F = null;
-      if (C.down) {
-        send('pointercancel', C.down);
-        C.down = null;
-      }
       show(false);
     }
     return;
@@ -525,10 +400,6 @@ export function frame(real) {
   const [n, f] = context();
   if (n !== where) {
     where = n;
-    if (C.down) {
-      send('pointercancel', C.down);
-      C.down = null;
-    }
     // what is still held belongs to the screen before. The press that wakes the pad up only shows where the ring is, except in the round
     if (!(woke && n === 'play')) pad.hush();
     if (n === 'play') {
@@ -540,7 +411,7 @@ export function frame(real) {
   if (n !== 'play') pad.eat();
   show(true);
 }
-// the ring and the cursor, where they belong this frame
+// the ring, where it belongs this frame
 function show(on) {
   const r = on && F && F.isConnected && where !== 'play' && where !== 'viewer' ? boxOf(F) : null;
   ring.classList.toggle('on', !!r);
@@ -555,12 +426,6 @@ function show(on) {
       ring.style.width = w;
       ring.style.height = h;
     }
-  }
-  const c = on && where === 'board' && G.plan?.open;
-  cursor.classList.toggle('on', !!c);
-  if (c) {
-    cursor.classList.toggle('dn', !!C.down);
-    cursor.style.transform = `translate(${C.x.toFixed(1)}px,${C.y.toFixed(1)}px)`;
   }
 }
 // browsers keep a page silent until it is touched once. A pad counts in some and not in others
@@ -615,8 +480,6 @@ export function buildPadUI(ui) {
   document.head.append(css);
   ring = el('div', '', ui);
   ring.id = 'padring';
-  cursor = el('div', '', ui, '<i></i>');
-  cursor.id = 'padcur';
   bar = el('div', '', ui);
   bar.id = 'padbar';
   note = el('div', '', ui);

@@ -100,7 +100,7 @@ each('common', 2, [
 ]);
 each('common', 1, ['Got one', 'Target down', ['That one is done', "That one's done."]]);
 
-// ---------------------------------------------------------------- the player's squad (squad/, plan/, game/downed.js)
+// ---------------------------------------------------------------- the player's squad (squad/, game/downed.js)
 const NAMES = 'Ridge Mercer Kova Juno Halden Pike Brick Tully Sable Otto Wren Dutch'.split(' ');
 for (const n of NAMES) put('mate', n, `Going for {${n}}.`);
 for (const r of rooms) {
@@ -165,7 +165,6 @@ each('mate', 1, [
   'Got you covered',
   'Moving, over there',
   'On it',
-  'Back to the plan',
   'Set. On your go',
   'In position. On your go',
   'In position',
@@ -249,7 +248,6 @@ each('mate', 1, [
   'Not with us yet',
   'Nobody is down',
   'Nobody free to help him',
-  'No plan to go back to',
   'Nowhere to throw it',
   'No way in there',
   'No way there',

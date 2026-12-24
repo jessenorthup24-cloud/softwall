@@ -791,7 +791,6 @@ S.settings = {
         rl = () => menu.relayout();
       if (this.tab === 'controls') {
         testPad(body);
-        tog('Whiteboard at round start', 'whiteboard', 'Draw the plan first. Off: straight to the 20 seconds, everyone follows you');
         if (stick) controller();
         else if (t) {
           slide('Look sensitivity', 'sens', 0.3, 2.5, 0.05);
@@ -1164,9 +1163,8 @@ const PADKEYS = [
 ];
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
-  ['start', 'Twenty seconds', 'The house is boarded up and nobody goes in yet. Defenders use the time for traps, steel and the doorways inside; if you defend, it starts when you leave the board. You can change your loadout until then.'],
-  ['squad', 'Plan on the board', 'Every round opens on the whiteboard. Drag from a man to draw his route, tap the line to add a stop, pick what he does there. No line: he follows you.'],
-  ['squad', 'Give orders', 'Your squad follows you. Look at a door, open Orders and pick one: stack up, breach, smoke, hold. Tell them to wait and they move on your Go. An order puts a drawn plan aside; Follow me also offers the way back to it.'],
+  ['start', 'Twenty seconds', 'The house is boarded up and nobody goes in yet. Attackers look at it through a thermal tablet, defenders use the time for traps, steel and the doorways inside. You can change your loadout until it is over.'],
+  ['squad', 'Give orders', 'Your squad follows you. Look at a door, open Orders and pick one: stack up, breach, smoke, hold. Tell them to wait and they move on your Go.'],
   ['tablet', 'Look through the walls', 'Attacking, you wait outside with a thermal tablet. Hold it to the house: a faint red smudge is somebody in there, more or less where you see it.'],
   ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, blows and blasts. A single hole is a sight line, for both sides.'],
   ['drone', 'Send a drone', 'Attacking, you carry two drones for use once the round is on. Anyone they see stays marked for your team. Tap to ping.'],

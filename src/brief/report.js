@@ -336,8 +336,6 @@ const RB = f => f.mates.length > 2;
 const ADVICE = {
   attack: [
     'Look at the house through your tablet before you go in. A red smudge means somebody is standing about there.',
-    [() => G.plan?.open, 'Draw two ways in on the board, make both men wait at the door, then give one Go.'],
-    [() => G.plan?.open, 'Give the man with the charge a line straight through the wall. He opens it on the way.'],
     [RB, 'Stack Red on one door and Blue on another. Tell them to wait, then give the Go.'],
     [f => f.smoke.length, f => `${f.smoke[0]} has smoke. Have him put it on a window before you cross the open.`],
     [
@@ -360,7 +358,6 @@ const ADVICE = {
     'Point at a door, open the orders, stack up. Then open the door.',
   ],
   defend: [
-    [() => G.plan?.open, 'Mark on the board who takes which wall. They start on it the moment you leave the board.'],
     [f => f.steel > 0, f => `You carry ${num(f.steel)} sheets of steel. Put them on soft walls, not next to a door you leave open.`],
     [RB, 'Have Blue hold the way in and keep Red in the room with you.'],
     [f => f.site === 'upper', 'Order two men to hold the landing. That is where it will be decided.'],

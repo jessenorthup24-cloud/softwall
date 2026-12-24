@@ -4,7 +4,6 @@ import { nav } from '../ops/nav.js';
 import { team } from '../ops/ai.js';
 import { V, hyp, outside, snap, roomName, open, boarded, steel, stackSpots } from './geo.js';
 import * as orders from './orders.js';
-import * as queue from './queue.js';
 import { context, forget } from './context.js';
 import { inLane } from './follow.js';
 export const MARKERS = [
@@ -135,7 +134,6 @@ function check(id, L, c) {
   if (k === 'stay' || k === 'come') return WHY[k]();
   if (!L.length) return 'Nobody there can hear you';
   if (k === 'frag' || k === 'smoke' || k === 'flash') return WHY.nade(L, c, k);
-  if (k === 'plan') return queue.aside(L).length ? null : 'No plan to go back to';
   if (k === 'follow' || k === 'regroup' || k === 'hold' || k === 'cover') return null;
   return WHY[k] ? WHY[k](L, c, sub) : 'No such order';
 }
@@ -184,7 +182,6 @@ function options(ctx, group = squad.sel) {
     hold,
     O('follow', 'Follow me', 'arrow'),
   ];
-  if (queue.aside(L).length) r[7].sub = [O('follow', 'Follow me', 'arrow'), O('plan', 'Back to the plan', 'pin')];
   // the ninth place belongs to the job of the moment, only while there is one
   if (!WHY.revive(L)) r.push(O('revive', 'Pick him up', 'plus'));
   else if (G.rescue?.on) {
@@ -235,20 +232,12 @@ function issue(id, { ctx, group, go = 'now' } = {}) {
     why = !standing(me()) ? 'You are down' : check(id, L, c);
   if (why) return refuse(id, g, c, why, who);
   let [k, sub] = id.split(':');
-  if (k === 'plan') {
-    queue.back(L);
-    orders.say(who, 'Back to the plan', 'check');
-    memo = null;
-    G.emit('squadOrder', { id, group: g, ctx: c, ok: true });
-    return { ok: true };
-  }
   if (k === 'stay' || k === 'come') {
     G.rescue.tell(k === 'stay');
     memo = null;
     G.emit('squadOrder', { id, group: g, ctx: c, ok: true });
     return { ok: true };
   }
-  const before = new Map(L.map(o => [o, o.orders]));
   // stack up, on my go: line up now, go in on the call
   if (k === 'stack' && go === 'wait' && !check('breach', L, c)) k = 'breach';
   if (k === 'follow' || k === 'regroup') {
@@ -257,7 +246,6 @@ function issue(id, { ctx, group, go = 'now' } = {}) {
     const w = orders.give(k, L, c, { sub, wait: go === 'wait' && !['hold', 'cover', 'move', 'stack'].includes(k) });
     if (w) return refuse(id, g, c, w, who);
   }
-  queue.interrupt(k, L, before);
   const T = L.map(o => o.orders?.T).find(q => q && q.id === k),
     text = (ACK[k]?.(c, sub || (T?.how === 'open' ? '' : T?.how), T) || 'On it').replace(/^undefined, /, 'Going in, ').replace(/, $/, '');
   const ack = id === 'stack' ? ACK.stack(c) + (k === 'breach' ? ', on your go' : '') : text;
@@ -349,7 +337,6 @@ let lost = 0,
 // nobody left to command them: they go on with the round by their own lights
 function handOver() {
   handed = true;
-  queue.drop();
   for (const T of orders.live.slice()) T.end(true, 'no leader');
   if (G.match.side !== 'attack') return;
   const L = mates().filter(o => o.alive && o.brain),
@@ -405,7 +392,6 @@ export const squad = {
     G.emit('squadGo', { group, ops: W });
     return W.length;
   },
-  plan: queue.load,
   brood: () => (G.rescue?.stage === 'out' && standing(G.rescue.host) && !G.rescue.host.brain.wait ? G.rescue.host : null),
   colorOf: o => (o ? MARKERS[mates().indexOf(o)]?.lit : null) || null,
   statusOf: o =>
@@ -425,7 +411,6 @@ export const squad = {
       return;
     }
     orders.tick(dt);
-    queue.tick();
   },
   reset() {
     orders.reset();
@@ -438,7 +423,6 @@ export const squad = {
 };
 export function init() {
   G.squad = squad;
-  queue.init();
   G.on('phase', e => {
     if (e.phase === 'prep') {
       squad.reset();
