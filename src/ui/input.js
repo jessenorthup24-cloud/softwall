@@ -12,7 +12,7 @@ export const BUTTONS = {
   jump: { a: 'r', x: 36, y: 94, r: 25, ic: 'jump', name: 'Jump / vault' },
   crouch: { a: 'r', x: 58, y: 36, r: 24, ic: 'crouch', name: 'Crouch' },
   reload: { a: 'r', x: 121, y: 32, r: 23, ic: 'reload', name: 'Reload', gun: 1 },
-  melee: { a: 'r', x: 180, y: 42, r: 23, ic: 'hammer', name: 'Melee', gun: 1 },
+  melee: { a: 'r', x: 180, y: 42, r: 23, ic: 'melee', name: 'Melee', gun: 1 },
   gadget: { a: 'r', x: 197, y: 102, r: 27, ic: 'breach', name: 'Gadget', gun: 1 },
   gadgetNext: { a: 'r', x: 243, y: 69, r: 16, ic: 'flash', name: 'Other gadget', small: 1, gun: 1 },
   alt: { a: 'r', x: 249, y: 111, r: 18, ic: 'launcher', name: 'Launcher', small: 1, gun: 1 },
@@ -22,7 +22,7 @@ export const BUTTONS = {
   action: { a: 'r', x: 252, y: 162, r: 29, ic: 'hand', name: 'Action', ctx: 1 },
   orders: { a: 'l', x: 58, y: 188, r: 31, ic: 'orders', name: 'Squad orders' },
   go: { a: 'l', x: 224, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
-  drone: { a: 'l', x: 46, y: 248, r: 22, ic: 'drone', name: 'Drone' },
+  drone: { a: 'l', x: 46, y: 248, r: 22, ic: 'drone', name: 'Tablet, drone' },
   fireL: { a: 'l', x: 130, y: 232, r: 28, ic: 'aimfire', name: 'Left aim and fire', opt: 1, gun: 1 },
 };
 // thumb layouts. claw: index fingers rest on the top corners. left: everything mirrored.
@@ -392,7 +392,7 @@ function visible(id) {
   if (id === 'orders') return !!G.wheel?.can?.();
   if (id === 'go') return !!G.wheel?.waiters?.length && !G.wheel.open;
   if (b.ctx) return !!G.prompt && (G.player.alive || inDrone());
-  if (id === 'drone') return inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && !G.player.downed && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
+  if (id === 'drone') return !!G.tablet?.up || !!G.tablet?.can || inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && !G.player.downed && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
   if (inDrone()) return id === 'jump';
   if (!G.player.alive) return false;
   if (G.player.downed && !['fire', 'fireL', 'reload'].includes(id)) return false;
@@ -407,7 +407,7 @@ export const activeSlot = () => {
     a = g.active;
   return g.slots?.[typeof a === 'number' ? a : 0] || null;
 };
-export const gadgetIcon = id => ({ hard: 'reinforce', hammer: 'hammer', mine: 'trap', impact: 'frag', stun: 'flash' })[id] || id;
+export const gadgetIcon = id => ({ hard: 'reinforce', mine: 'trap', impact: 'frag', stun: 'flash' })[id] || id;
 function syncOrders() {
   const w = G.wheel,
     o = btnEl.orders,
@@ -448,6 +448,12 @@ function syncButtons() {
     btnEl.jump._l.textContent = dv ? 'Jump' : '';
     btnEl.drone._l.textContent = dv ? 'Leave drone' : 'Drone';
   }
+  const tb = G.match.phase === 'prep'; // the tablet while the house is shut, the drone after that
+  if (btnEl.drone._tb !== tb) {
+    btnEl.drone._tb = tb;
+    setIcon(btnEl.drone._i, tb ? 'tablet' : 'drone');
+  }
+  cls('drone', tb && !!G.tablet?.up);
   if (layer._sf !== sf) {
     layer._sf = sf;
     layer.classList.toggle('safe', sf);

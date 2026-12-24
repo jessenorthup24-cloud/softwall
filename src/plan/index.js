@@ -10,6 +10,7 @@ export const MARKERS = [
   { ink: '#8432bd', lit: '#cf9bff' },
   { ink: '#c4215f', lit: '#ff8fb6' },
 ];
+const LOOK = 12; // seconds an attacker has left at least when the board comes down
 const YOU = { ink: '#4a4d54', lit: '#ffe08a' };
 const mates = () => G.squad.mates();
 function veil(on) {
@@ -67,8 +68,8 @@ export const plan = {
     }
     this.hide();
     for (const [op, s] of todo) G.squad.plan(op, s);
-    if (M.side === 'attack') M.time = Math.max(M.time, 3);
-    else G.hud.banner?.('Fortify', todo.length ? 'Your squad works by the plan' : 'Reinforce walls, board up doors', 'info', 'Round ' + M.round);
+    if (M.side === 'attack') M.time = Math.max(M.time, LOOK); // however long he drew: time for a look through the tablet
+    else G.hud.banner?.('Fortify', todo.length ? 'Your squad works by the plan' : 'Set traps, board up doorways', 'info', 'Round ' + M.round);
   },
   update() {
     if (this.open) return board.update();
