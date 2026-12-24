@@ -7,6 +7,7 @@ import { skinMaterial, MAXW } from './material.js';
 import { addBare } from '../../body/bare.js';
 let attrs = null,
   parts = null,
+  ups = [],
   tex = null,
   rawPos,
   rawJ,
@@ -47,6 +48,7 @@ export async function loadBody() {
   rawJ = d.j;
   rawW = d.w;
   parts = d.parts;
+  ups = d.ups;
   const B = THREE.BufferAttribute;
   attrs = {
     position: new B(rawPos, 3),
@@ -93,12 +95,13 @@ function weave() {
   return t;
 }
 /** geometry = shared vertex buffers + an index holding [LOD0 | LOD1] of the parts this character wears */
-function geometry(sets) {
+function geometry(sets, plain) {
   const key = sets.join();
-  let g = geos.get(key);
+  let g = !plain && geos.get(key);
   if (g) return g;
   g = new THREE.BufferGeometry();
   for (const k in attrs) g.setAttribute(k, attrs[k]);
+  if (plain) for (const k of ['position', 'normal']) g.setAttribute(k, attrs[k].clone().setUsage(THREE.DynamicDrawUsage)); // the shirt moves with the arms
   const r = [],
     pick = l => parts.filter(p => p.lod === l && !sets.includes('-' + p.name) && (sets.includes(p.set) || sets.includes('+' + p.name))),
     a = pick(0),
@@ -115,7 +118,7 @@ function geometry(sets) {
   g.setIndex(new THREE.BufferAttribute(ix, 1));
   g.userData.lod = r;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.3);
-  geos.set(key, g);
+  if (!plain) geos.set(key, g);
   return g;
 }
 const Q = new THREE.Quaternion(),
@@ -123,6 +126,40 @@ const Q = new THREE.Quaternion(),
   V = new THREE.Vector3(),
   A = new THREE.Vector3(),
   ONE = new THREE.Vector3(1, 1, 1);
+const NARROW = 0.022,
+  HANG = -0.97,
+  RAISED = 0.78; // elbow over shoulder in the two shapes of the shirt
+/** the shirt has settled on the body twice, with the arms hanging and with the hands behind the head (tools/look/shirt.py): in between it is in between */
+function drape(geo, L, R) {
+  const P = geo.attributes.position,
+    N = geo.attributes.normal,
+    p = P.array,
+    n = N.array,
+    p0 = attrs.position.array,
+    n0 = attrs.normal.array;
+  let from = 1e9,
+    to = 0;
+  for (const { first, pos, nor } of ups) {
+    const c = pos.length / 3;
+    from = Math.min(from, first);
+    to = Math.max(to, first + c);
+    for (let i = 0; i < c; i++) {
+      const a = (first + i) * 3,
+        s = Math.min(1, Math.max(0, 0.5 + p0[a] * 6)),
+        k = L * s + R * (1 - s);
+      for (let j = 0; j < 3; j++) {
+        p[a + j] = p0[a + j] + (pos[i * 3 + j] - p0[a + j]) * k;
+        const b = (first + i) * 4 + j;
+        n[b] = n0[b] + (nor[i * 4 + j] - n0[b]) * k;
+      }
+    }
+  }
+  for (const A of [P, N]) {
+    A.clearUpdateRanges();
+    A.addUpdateRange(from * A.itemSize, (to - from) * A.itemSize);
+    A.needsUpdate = true;
+  }
+}
 const rng = s => {
   s = Math.imul(s ^ 0x9e3779b9, 0x85ebca6b);
   return () => {
@@ -169,6 +206,12 @@ export function makeView(c) {
     for (let i = 0; i < 6; i++) half.push({ ...more[i < 3 ? 0 : 1], i: N + 8 + i, k: ((i % 3) + 1) / 4 });
     more.forEach((h, i) => half.push({ ...h, i: N + 14 + i, a: h.b, k: 0.5 }));
   }
+  const under = (j, a) => j === a || (j > 0 && under(S.parent[j], a)),
+    near = c.dress?.plain && {
+      wp: new Float32Array(N * 3),
+      up: [-1, -1],
+      arms: ['L', 'R'].map(s => ({ a: S.J['clav' + s] * 3, b: S.J['arm' + s] * 3, elbow: S.J['forearm' + s] * 3, all: [...Array(N).keys()].filter(j => under(j, S.J['arm' + s])).map(j => j * 3) })),
+    };
   const bones = names.map(bone),
     inv = names.map((n, j) => {
       const k = j < N ? j : j < N + 4 ? tw[j - N].own : half[j - N - 4].b;
@@ -182,7 +225,7 @@ export function makeView(c) {
     if (!enemy || R() < 0.55) sets.push('antenna');
     if (enemy && R() < 0.5) sets.push('strobe');
   }
-  const geo = geometry(sets),
+  const geo = geometry(sets, c.dress?.plain),
     dark = c.dress ? c.dress.dark : !enemy,
     mat = (G.skin || skinMaterial)(dark ? tex.player : tex.soldier, tex, !!c.dress?.plain);
   if (enemy || c.dress) {
@@ -225,7 +268,28 @@ export function makeView(c) {
     hands: { L: bones[S.J.handL], R: bones[S.J.handR] },
     wounds,
     update(o, dt) {
-      const { wp, wq, q } = o;
+      const { wq, q } = o;
+      let { wp } = o;
+      if (near) {
+        // a slimmer frame than a soldier's: both arms a little nearer to the neck
+        near.wp.set(wp);
+        for (const { a, b, all } of near.arms) {
+          V.set(wp[b] - wp[a], wp[b + 1] - wp[a + 1], wp[b + 2] - wp[a + 2]).setLength(NARROW);
+          for (const j of all) {
+            near.wp[j] -= V.x;
+            near.wp[j + 1] -= V.y;
+            near.wp[j + 2] -= V.z;
+          }
+        }
+        wp = near.wp;
+        const up = near.arms.map(({ b, elbow: e }) => {
+          V.set(0, 1, 0).applyQuaternion(Q.fromArray(wq, S.J.chest * 4)); // how far the elbow is above the shoulder
+          const l = Math.hypot(wp[e] - wp[b], wp[e + 1] - wp[b + 1], wp[e + 2] - wp[b + 2]),
+            t = ((wp[e] - wp[b]) * V.x + (wp[e + 1] - wp[b + 1]) * V.y + (wp[e + 2] - wp[b + 2]) * V.z) / l;
+          return Math.min(1, Math.max(0, (t - HANG) / (RAISED - HANG)));
+        });
+        if (Math.abs(up[0] - near.up[0]) + Math.abs(up[1] - near.up[1]) > 0.02) drape(geo, ...(near.up = up));
+      }
       for (let j = 0; j < N; j++) bones[j].matrixWorld.compose(V.fromArray(wp, j * 3), Q.fromArray(wq, j * 4), ONE);
       for (const t of tw) {
         const s = t.src * 4,
@@ -336,6 +400,7 @@ export function makeView(c) {
       m.removeFromParent();
       m.skeleton.dispose();
       mat.dispose();
+      if (near) geo.dispose();
     },
   };
   return c.view;
