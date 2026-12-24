@@ -29,7 +29,7 @@
 /* changing kit in the field */
 .fld{position:absolute;left:0;right:0;top:calc(4.1rem + var(--st));bottom:0;display:none;flex-direction:column;background:rgba(24,20,15,.95);pointer-events:auto;z-index:12;padding:.9rem calc(1.2rem + var(--sr)) calc(.6rem + var(--sb)*.6) calc(1.2rem + var(--sl));box-sizing:border-box}
 .fld.on{display:flex;animation:fadein .12s ease-out}
-.fld-on>:is(#touch,.hcams),.fld-on #hud>:not(.top),.fld-on>:is(.chf,.chf-plan){display:none!important}
+.fld-on>#touch,.fld-on #hud>:not(.top),.fld-on>:is(.chf,.chf-plan){display:none!important}
 .fld-in{flex:1;min-height:0;display:flex;flex-direction:column}
 .fld-g{flex:1;min-height:0;display:grid;grid-template-columns:15.6rem minmax(0,1fr) 23rem;gap:1.4rem}
 .fld-s{display:flex;flex-direction:column;gap:.4rem;min-height:0}

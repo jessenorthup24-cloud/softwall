@@ -31,7 +31,7 @@ const FA = `{
   ${LENS_CLIP}
   if(uFade.z>0.){ float df=length(vW-cameraPosition), a=1.-uFade.z*(1.-smoothstep(uFade.x,uFade.y,df)); if(a<.999 && bay(gl_FragCoord.xy)>=a) discard; }
   if(cl==1) alb.rgb = mix(vec3(dot(alb.rgb,vec3(.3,.6,.1))), alb.rgb, .80)*.70;
-  if(cl==2){ alb.rgb = mix(alb.rgb, vec3(.02,.05,.07), .6); gloss = .9; }
+  if(cl==2){ if(alb.a<.5) alb = vec4(.0035,.0042,.006,1.); /* a pane without paint is dark glass, not a hole */ else alb.rgb = mix(alb.rgb, vec3(.02,.05,.07), .6); gloss = .9; }
   else if(cl==3){ emis = uGlow.x*4.+.12; } else if(cl==4){ emis = uGlow.y*5.+.05; } else if(cl==5) emis = .7;
   else if(cl==0 && uFin.x>.5 && fl<2){
     float L = dot(alb.rgb, vec3(.2126,.7152,.0722)), warm = step(alb.b*2.1+.004, max(alb.r,alb.g)); vec3 T;

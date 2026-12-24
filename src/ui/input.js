@@ -359,7 +359,6 @@ const homeX = () => (lefty() ? M.w - M.sr - STICK.x * M.s : M.sl + STICK.x * M.s
 function zones() {
   const Z = input.zones;
   Z.length = 0;
-  if (G.cams?.on && G.cams.zone) Z.push(G.cams.zone);
   if (!input.touch) return;
   let x0 = 1e9,
     y0 = 1e9,

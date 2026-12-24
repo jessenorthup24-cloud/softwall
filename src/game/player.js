@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { G, clamp, damp, lerp, spring, standing } from '../core/ctx.js';
+import { G, PACE, clamp, damp, lerp, spring, standing } from '../core/ctx.js';
 const V = THREE.Vector3,
   f = new V(),
   r = new V(),
@@ -239,7 +239,7 @@ export const player = {
     const stats = G.gun.stats || {},
       mm = stats.moveMul ?? 1;
     let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch);
-    sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
+    sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * PACE * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
     if (dn) sp = 0.55 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
     if (mv.y < -0.2) sp *= 0.85;
     f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
@@ -325,7 +325,7 @@ export const player = {
         });
       }
     }
-    const ba = clamp(P.speed / 5.5, 0, 1) * (1 - P.ads * 0.85) * (P.grounded ? 1 : 0);
+    const ba = clamp(P.speed / PACE / 5.5, 0, 1) * (1 - P.ads * 0.85) * (P.grounded ? 1 : 0);
     P.bob = damp(P.bob, ba, 9, dt);
     P.bobT = bobT;
     spring(land, 0, 130, 15, dt);

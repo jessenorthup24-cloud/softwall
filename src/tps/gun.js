@@ -1,7 +1,7 @@
 // G.gun: what the player's weapon does. The gun itself is in the hands of his body (src/dw/weapons/hold.js moves it, cycles it, reloads it and kicks);
 // this decides when it may fire, where the bullets go, what is in the magazine, and tells the rest of the game about it.
 import * as THREE from 'three';
-import { G, clamp, damp, lerp, smooth } from '../core/ctx.js';
+import { G, PACE, clamp, damp, lerp, smooth } from '../core/ctx.js';
 import { validate, defaultSpec, stats as statsOf } from '../arsenal/rules.js';
 import { defOf } from './guns.js';
 import { aim, muzzleOf, through } from './aim.js';
@@ -563,7 +563,7 @@ function step(me, dt) {
   X[1] = aim.exact.y;
   X[2] = aim.exact.z;
   // ---- spread
-  const mv = clamp((P.speed || 0) / 4.2, 0, 1.3),
+  const mv = clamp((P.speed || 0) / PACE / 4.2, 0, 1.3),
     air = P.grounded ? 0 : 1,
     v = h.c.body?.vitals,
     hurt = v ? 1 - v.arm.R : 0,
@@ -572,7 +572,7 @@ function step(me, dt) {
   me.spread =
     lerp(hs, as, smooth(clamp((ae - 0.4) / 0.6, 0, 1))) * (1 + bloom * lerp(0.75, g.st.pellets > 1 ? 0 : 1.1, ae)) * (1 + h.one * 0.8 + hurt * 0.9);
   // ---- a breathing scope moves the picture, dot and bullet stay together
-  const sway = g.st.zoom >= 2.2 ? ae * 0.0011 * g.st.sway * (1 - 0.45 * P.crouch) * (1 + clamp(P.speed, 0, 3) * 0.35) * (1 + hurt) : 0;
+  const sway = g.st.zoom >= 2.2 ? ae * 0.0011 * g.st.sway * (1 - 0.45 * P.crouch) * (1 + clamp(P.speed / PACE, 0, 3) * 0.35) * (1 + hurt) : 0;
   P.swayX = (Math.sin(G.time * 0.71) + 0.5 * Math.sin(G.time * 1.63 + 2)) * sway;
   P.swayY = (Math.sin(G.time * 0.93 + 1) + 0.5 * Math.sin(G.time * 1.37)) * sway;
   // ---- news about the reload

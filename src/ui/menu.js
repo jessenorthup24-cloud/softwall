@@ -910,8 +910,6 @@ S.settings = {
           'For mouse and keyboard or a pad. Hold H for every key',
         );
         slide('HUD size', 'hudScale', 0.85, 1.2, 0.05, pct, 'In a match');
-        tog('Helmet cams', 'helmetCams', 'Live pictures from your teammates, top left. Tap one to order that man, hold it to enlarge');
-        slide('Helmet cam size', 'camSize', 0.7, 1.5, 0.05);
         sw('Enemy color', 'enemyColor', ENEMY, 'Markers, names and killfeed');
         sw('Crosshair color', 'xhColor', XH);
         slide('Crosshair size', 'xhSize', 0.7, 1.6, 0.1);
