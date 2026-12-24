@@ -41,6 +41,25 @@ const ST = {
   lowP: [[-0.045, 1.205, 0.335], [0.05, -0.42, 0.9], 0],
   sprintP: [[-0.14, 1.2, 0.27], [0.12, 0.2, 0.97], 0],
 };
+/** which way a chest faces. Bent far over, where its front points at the floor, its left side still tells */
+const facing = (W, i) => {
+  const x = W[i],
+    y = W[i + 1],
+    z = W[i + 2],
+    w = W[i + 3],
+    a = 2 * (x * z + w * y),
+    b = 1 - 2 * (x * x + y * y),
+    k = clamp((0.8 - Math.hypot(a, b)) * 3, 0, 1);
+  return Math.atan2(a - 2 * (x * z - w * y) * k, b + (1 - 2 * (y * y + z * z)) * k);
+};
+/** how far forward it leans, along a heading */
+const leaning = (W, i, yaw) => {
+  const x = W[i],
+    y = W[i + 1],
+    z = W[i + 2],
+    w = W[i + 3];
+  return Math.atan2(2 * (x * y - w * z) * Math.sin(yaw) + 2 * (y * z + w * x) * Math.cos(yaw), 1 - 2 * (x * x + z * z));
+};
 export class Hold {
   constructor(c) {
     this.c = c;
@@ -405,13 +424,20 @@ export class Hold {
     const aimW = up * (1 - Math.min(1, over * 2));
     // ── torso: bladed for long guns, square for handguns; pitch shared by the whole spine; recoil rocks it ──
     const blade = this.long ? 0.6 - 0.25 * one : 0.14 + 0.3 * one,
-      cyaw = Math.atan2(2 * (W[cq] * W[cq + 2] + W[cq + 3] * W[cq + 1]), 1 - 2 * (W[cq] * W[cq] + W[cq + 1] * W[cq + 1]));
+      cyaw = facing(W, cq);
     this.springKick(dt);
     if (!down || st === 'crawl') {
       const f = down ? 0.5 : 1,
         ty_ = clamp(wrap(yaw - blade - cyaw), -0.95, 0.95) * aimW * f,
         relY = this.long ? -0.16 * (1 - up) * (1 - this.run) : 0;
-      this.twist(tg, ty_ + relY + this.kick[1] * 0.7, (-pit * 0.72 + (this.long ? 0.1 : 0.07)) * aimW * f - this.kick[0] * 0.8, yaw);
+      let bow = (-pit * 0.72 + (this.long ? 0.1 : 0.07)) * aimW * f - this.kick[0] * 0.8;
+      const low = c.stance?.low || 0;
+      if (low > 0) {
+        // crouched there is only so much back to bend: the rest of the way down (or up) is for the neck and the arms
+        const at = leaning(W, cq, yaw);
+        bow += (clamp(bow, Math.min(0, 0.22 - at), Math.max(0, 0.86 - at)) - bow) * low;
+      }
+      this.twist(tg, ty_ + relY + this.kick[1] * 0.7, bow, yaw);
     }
     // ── head: eyes go to what the gun points at, cheek to the stock ──
     {
@@ -446,7 +472,7 @@ export class Hold {
       }
     }
     // ── goal of the gun: wrist-based carries blended with the shouldered / sighted pose ──
-    const cy = Math.atan2(2 * (W[cq] * W[cq + 2] + W[cq + 3] * W[cq + 1]), 1 - 2 * (W[cq] * W[cq] + W[cq + 1] * W[cq + 1]));
+    const cy = facing(W, cq);
     this.cy = cy;
     cp(q3, W.subarray(cq, cq + 4));
     const Cp = t4;

@@ -820,7 +820,7 @@ export class Loco {
     if (this.ready > 0.01) {
       const dx = i.aim[0] - r.x,
         dz = i.aim[2] - r.z,
-        dh = i.aim[1] - (r.y + 1.45);
+        dh = i.aim[1] - (r.y + 1.45 - 0.55 * this.crouch);
       ap = clamp(-Math.atan2(dh, Math.max(0.5, Math.hypot(dx, dz))), -0.7, 0.7) * this.ready;
     }
     this.pitch = damp(this.pitch, ap, 10, dt);
