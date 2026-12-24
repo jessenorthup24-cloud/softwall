@@ -16,7 +16,7 @@ export const touch = () => {
   version++;
 };
 export function setCasters(x) {
-  for (const s of slots) for (const m of s.own) m.geometry.dispose();
+  for (const s of slots) for (const m of s?.own || []) m.geometry.dispose();
   slots.length = 0;
   src = x;
   version++;
@@ -51,7 +51,7 @@ function make() {
     holed = add(src.vb.geometry(ix()), mats.bothShadow),
     g = new THREE.BufferGeometry(),
     from = partMesh.shadow.geometry,
-    I = new THREE.BufferAttribute(new Uint32Array(S.n * 20), 1);
+    I = new THREE.BufferAttribute(new Uint32Array(Math.ceil(S.room * 0.5) + 300), 1);
   I.setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('position', from.attributes.position);
   g.setAttribute('normal', from.attributes.normal);
@@ -70,7 +70,7 @@ const send = (m, n) => {
   a.addUpdateRange(0, n);
   a.needsUpdate = true;
 };
-function fill(s, p, range) {
+function fill(s, p, range, own) {
   const A = s.solid.geometry.index.array,
     B = s.holed.geometry.index.array,
     r2 = (range + 1) ** 2;
@@ -96,10 +96,10 @@ function fill(s, p, range) {
   send(s.solid, a);
   send(s.holed, b);
   const I = s.part.geometry.index.array,
-    cap = I.length - 36;
+    cap = I.length - 260;
   let o = 0;
   for (const q of S.props) {
-    if (!q.alive) continue;
+    if (!q.alive || q.id === own) continue;
     const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) - q.r;
     if (d > range) continue;
     const lim = Math.max(0.03, d / 55); // crumbs throw no shadow worth drawing
@@ -107,15 +107,16 @@ function fill(s, p, range) {
   }
   send(s.part, o);
 }
-/** the scene that lamp number i sees from p */
-export function casters(i, p, range) {
+/** the scene that lamp number i sees from p. lamp: one that hangs in the building, its own shade throws no shadow (core/keys.js) */
+export function casters(i, p, range, lamp) {
   const s = (slots[i] ||= make());
-  if (s.at.distanceToSquared(p) > MOVE * MOVE || range > s.range + 0.1 || (s.ver !== version && Math.abs(G.time - s.t) > 0.05)) {
+  if (lamp ? s.lamp !== lamp || s.ver !== version : s.at.distanceToSquared(p) > MOVE * MOVE || range > s.range + 0.1 || (s.ver !== version && Math.abs(G.time - s.t) > 0.05)) {
     s.at.copy(p);
     s.ver = version;
     s.t = G.time;
     s.range = range;
-    fill(s, p, range);
+    s.lamp = lamp;
+    fill(s, p, range, lamp?.prop);
   }
   return s.scene;
 }

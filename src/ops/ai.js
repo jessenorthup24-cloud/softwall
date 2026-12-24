@@ -169,7 +169,7 @@ function lightAt(p) {
     z = clamp(((p.z - m.z) * i.z * tx.depth) | 0, 0, tx.depth - 1),
     k = (z * tx.width * tx.height + y * tx.width + x) * 4,
     D = tx.data;
-  return clamp((D[k] + D[k + 1] + D[k + 2]) / 330, 0, 1);
+  return clamp((D[k] + D[k + 1] + D[k + 2] + D[k + 3] * 3) / 330, 0, 1);
 }
 const sees = (p, q) => G.world.los(p, q) && !G.gadgets?.smokeBlocks?.(p, q);
 // a scout's screen: he sees it, and says it like anything else he sees

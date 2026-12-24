@@ -49,6 +49,26 @@ function worth(l) {
   if (v.dot(v2) < -7 && d > 8) return 0;
   return (l.k * l.range) / (2 + Math.min(d, C.position.distanceTo(l.pos)));
 }
+/** draws the shadows of the people a lamp sees: wide = how fast its light spreads */
+export function people(bodies, pos, dir, range, wide, skip, c) {
+  const r = G.renderer;
+  for (const m of bodies) {
+    if (skip?.(m)) continue;
+    const b = m.boundingSphere || m.geometry.boundingSphere;
+    v.setFromMatrixPosition(m.matrixWorld);
+    if (m.isSkinnedMesh && b) v.copy(b.center);
+    v.sub(pos);
+    const t = v.dot(dir);
+    if (t < -1.2 || t > range || v.lengthSq() - t * t > (Math.max(0, t) * wide + 1.3) ** 2) continue;
+    const was = m.material,
+      cull = m.frustumCulled;
+    m.material = m.userData.torchMat || plain;
+    m.frustumCulled = false;
+    r.render(m, c);
+    m.material = was;
+    m.frustumCulled = cull;
+  }
+}
 export const spots = {
   list: [],
   slots: S,
@@ -142,22 +162,7 @@ export const spots = {
       r.clear(true, true, false);
       r.render(G.world.casters(s.i, l.pos, l.range), c);
       // the people in its light
-      for (const m of l.bodies || []) {
-        if (l.skip?.(m)) continue;
-        const b = m.boundingSphere || m.geometry.boundingSphere;
-        v.setFromMatrixPosition(m.matrixWorld);
-        if (m.isSkinnedMesh && b) v.copy(b.center);
-        v.sub(l.pos);
-        const t = v.dot(l.dir);
-        if (t < -1.2 || t > l.range || v.lengthSq() - t * t > (Math.max(0, t) * 0.85 + 1.3) ** 2) continue;
-        const was = m.material,
-          cull = m.frustumCulled;
-        m.material = m.userData.torchMat || plain;
-        m.frustumCulled = false;
-        r.render(m, c);
-        m.material = was;
-        m.frustumCulled = cull;
-      }
+      people(l.bodies || [], l.pos, l.dir, l.range, 0.85, l.skip, c);
       const n = 1 / (rt.width / size),
         h = size / rt.height;
       tile.set(0.5 * n, 0, 0, (s.i & 1) * n + 0.5 * n, 0, 0.5 * h, 0, (s.i >> 1) * h + 0.5 * h, 0, 0, 0.5, 0.5, 0, 0, 0, 1);

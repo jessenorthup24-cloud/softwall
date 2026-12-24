@@ -216,6 +216,10 @@ const VOL = {
   heart: 0.8,
   hurt: 0.6,
   dog: 0.16,
+  fire: 0.75,
+  mains: 0.16,
+  drip: 0.2,
+  cooling: 0.16,
   explosion: 1.5,
   bigExplosion: 1.8,
   breach: 1.7,
@@ -805,7 +809,7 @@ export const audio = {
     return { track: d.stream.getAudioTracks()[0], end: () => master.disconnect(d) };
   },
   /** the wind outside and the hum of a room, for the same list */
-  beds: () => [bank.get('s|windOut|0'), bank.get('s|roomTone|0')],
+  beds: () => [bank.get(`s|${air()}|0`), bank.get('s|roomTone|0')],
   // is anything to be heard, or does the browser still wait for a first click?
   get running() {
     return ready && ctx.state === 'running';
@@ -1019,6 +1023,7 @@ export const audio = {
         room.gain.setTargetAtTime(q ? 0.05 : 0, t, 0.4);
       }
     }
+    machines(dt);
     dogT -= dt;
     if (dogT < 0) {
       dogT = rnd(28, 70);
@@ -1056,6 +1061,34 @@ export const audio = {
   },
 };
 const loops = new Set();
+const air = () => (G.map?.night ? 'nightOut' : 'windOut');
+// what a map keeps running: furnaces, transformers, and now and then a drop or a tick of cooling iron. pack.machines { loops: [[sound, x, y, z, reach m, loudness]], now: [[sound, x, y, z]] }
+const MA = { map: null, L: [], t: 0, once: 5 };
+function machines(dt) {
+  const M = G.map?.machines;
+  if (MA.map !== M) {
+    for (const q of MA.L) q.h?.stop();
+    MA.map = M;
+    MA.L = (M?.loops || []).map(([n, x, y, z, r, v]) => ({ n, r, v, h: null, p: { x, y, z } }));
+  }
+  if (!M) return;
+  if ((MA.t -= dt) <= 0) {
+    MA.t = 0.4;
+    for (const q of MA.L) {
+      const d = Math.hypot(q.p.x - lx, (q.p.y - ly) * 1.6, q.p.z - lz),
+        on = d < q.r + (q.h ? 1 : 0);
+      if (on && !q.h) q.h = audio.loop(q.n, { pos: q.p, vol: 0 });
+      else if (!on && q.h) q.h = void q.h.stop(0.3);
+      // through a wall much less of it arrives
+      if (q.h) q.h.setVol(q.v * Math.min(1, (q.r - d) / (q.r * 0.4)) * (0.25 + 0.75 * reach(q.p.x, q.p.y, q.p.z, clock())));
+    }
+  }
+  if ((MA.once -= dt) <= 0 && M.now.length) {
+    MA.once = rnd(1.5, 7);
+    const [n, x, y, z] = M.now[(Math.random() * M.now.length) | 0];
+    if (Math.hypot(x - lx, z - lz) < 16) audio.play(n, { pos: P1.set(x, y, z).clone(), rate: rnd(0.75, 1.3) });
+  }
+}
 function setMusic(n) {
   if (n === musicName) return;
   if (n && !bank.has(`s|${n}|0`)) {
@@ -1255,7 +1288,7 @@ export async function initAudio() {
     's|click|0',
     's|back|0',
     's|mTitle|0',
-    's|windOut|0',
+    `s|${air()}|0`,
     's|hit|0',
     's|hit|1',
     's|head|0',
@@ -1266,7 +1299,7 @@ export async function initAudio() {
     's|start|0',
   );
   const rest = () => {
-    for (const n of S.NAMES) if (!pack.has(n)) for (let i = 0; i < (VAR[n] || 1); i++) want(`s|${n}|${i}`);
+    for (const n of S.NAMES) if (!pack.has(n) && !/^(windOut|nightOut)$/.test(n)) for (let i = 0; i < (VAR[n] || 1); i++) want(`s|${n}|${i}`);
     idle();
   };
   pack
@@ -1278,10 +1311,13 @@ export async function initAudio() {
       rest();
     });
   idle();
+  let beds = [];
   const amb0 = () => {
-    const w = bank.get('s|windOut|0'),
+    const w = bank.get(`s|${air()}|0`),
       r = bank.get('s|roomTone|0');
     if (!w || !r) return void setTimeout(amb0, 400);
+    for (const s of beds) s.stop();
+    beds = [];
     for (const [b, d] of [
       [w, ambF],
       [r, room],
@@ -1291,12 +1327,18 @@ export async function initAudio() {
       s.loop = true;
       s.connect(d);
       s.start();
+      beds.push(s);
     }
     amb._v = 0.12;
     amb.gain.setTargetAtTime(0.12, ctx.currentTime, 1);
     inside = -1;
   };
   amb0();
+  G.on('map', () => {
+    want(`s|${air()}|0`);
+    idle();
+    amb0();
+  });
   document.addEventListener('visibilitychange', () => {
     if (!ready) return;
     if (document.hidden) ctx.suspend?.().catch(() => {});

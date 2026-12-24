@@ -80,11 +80,11 @@ function build() {
     airMat(
       `attribute vec4 iA,iB; varying vec3 vW; varying float vS, vK; flat varying vec3 vD; uniform float uPx;
       void main(){ vec3 d=iB.xyz-iA.xyz; vD=normalize(d); vec3 p=iA.xyz+d*(position.x*.5+.5); vec3 e=p-cameraPosition; float L=length(e), w=max(.0016, L*uPx*.75); vK=iB.w*min(1.,.0016/w+.22);
-        vS=position.y; vW=p; p+=normalize(cross(vD,e)+1e-6)*position.y*w*1.7; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+        vS=position.y; vW=p; p+=normalize(cross(vD,e)+1e-6)*position.y*w*1.35; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
       `varying vec3 vW; varying float vS, vK; flat varying vec3 vD; ${LIT_GLSL} ${AIR}
       void main(){ vec3 v=normalize(cameraPosition-vW); float ph=.35+1.65*pow(.5+.5*dot(v,vD),5.); float s=smokeAt(vW);
         float mo=aN(vW*2.3+vec3(0.,uTime*.13,uTime*.05)), sp=smoothstep(.80,.97,aN(vW*61.+vec3(uTime*.7,-uTime*.4,0.)));
-        float k=(uDust*(.35+.9*mo+1.8*sp)*ph + s*(.6+.9*mo))*vK*exp(-vS*vS*2.6); gl_FragColor=vec4(tone(vec3(${RED})*k*1.25),1.); }`,
+        float k=(uDust*(.05+.62*mo*mo+2.0*sp)*ph + s*(.6+.9*mo))*vK*exp(-vS*vS*2.6); gl_FragColor=vec4(tone(vec3(${RED})*k*1.25),1.); }`,
     ),
     31,
   );
@@ -136,8 +136,10 @@ function build() {
         bool in0=c>0.&&cv>0.; float z0=cv+dv*t0, z1=cv+dv*t1; float cap=dv>1e-4?(uLen-cv)/dv:(dv<-1e-4?(uLen-cv)/dv:1e5);
         float s,e; if(in0){ s=0.; e=1e5; if(t0>0.&&z0>0.) e=min(e,t0); if(t1>0.&&z1>0.) e=min(e,t1); if(dv>0.&&cap>0.) e=min(e,cap); }
         else { s=1e5; e=-1.; if(t0>0.&&z0>0.&&z0<uLen) { s=min(s,t0); e=max(e,t0); } if(t1>0.&&z1>0.&&z1<uLen){ s=min(s,t1); e=max(e,t1); } if(cap>0.){ vec3 q=co+rd*cap; if(dot(q,q)*c2<uLen*uLen){ s=min(s,cap); e=max(e,cap); } } }
-        s=max(s,uFrom); e=min(e,s+16.); if(e<=s) discard; float st=(e-s)/float(STEPS), j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-        float sum=0.; for(int i=0;i<STEPS;i++){ vec3 p=ro+rd*(s+st*(float(i)+j)), d; float k=torAt(SLOT,p,d); if(k<.0004) continue; vec4 sh=uTorM[SLOT]*vec4(p,1.); vec3 q=sh.xyz/sh.w; k*=texture(uTorMap,q)*smoothstep(${Math.cos(0.3).toFixed(5)},${Math.cos(0.13).toFixed(5)},dot(-d,D));
+        s=max(s,uFrom); e=min(e,s+16.); if(e<=s) discard; float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        // steps of equal angle as the lamp sees them: close together where the light is
+        float tc=-dot(co,rd), H=length(co+rd*tc)+.12, ta=atan((s-tc)/H), tb=atan((e-tc)/H), st=(tb-ta)/float(STEPS);
+        float sum=0.; for(int i=0;i<STEPS;i++){ float u=H*tan(ta+st*(float(i)+j)); vec3 p=ro+rd*(tc+u), d; float k=torAt(SLOT,p,d); if(k<.0004) continue; k*=(H*H+u*u)/H; vec4 sh=uTorM[SLOT]*vec4(p,1.); vec3 q=sh.xyz/sh.w; k*=texture(uTorMap,q)*smoothstep(${Math.cos(0.3).toFixed(5)},${Math.cos(0.13).toFixed(5)},dot(-d,D));
           float ph=.30+1.9*pow(max(0.,.5-.5*dot(d,-rd)),6.); float sm=smokeAt(p); sum+=k*ph*(uDust*(.45+.9*aN(p*1.7+vec3(uTime*.11,uTime*.07,0.)))+sm*1.3*(.5+aN(p*2.6-uTime*.2))); }
         gl_FragColor=vec4(tone(uTorC[SLOT]*sum*st*uK),1.);
       #else
@@ -466,6 +468,7 @@ export const lamps = {
         gun(e, dt);
       }
       for (const l of list) l.bodies = B;
+      this.bodies = B; // the lamps of the building want them too
     }
     end(dt);
   },
@@ -496,9 +499,11 @@ export const lamps = {
       if (L && w.o?.visible) gun({ key: w, m: L.m, st: L.st, p: w.o.position, q: w.o.quaternion, bits: L.bits, own: false, op: null, live: false, now: true }, dt);
     }
     for (const l of list) l.bodies = B;
+    this.bodies = B;
     end(dt);
   },
   off() {
+    this.bodies = [];
     list.length = 0;
     begin(0);
     end(0);

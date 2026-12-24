@@ -2,7 +2,9 @@
 """Draws every surface of the house and packs them for the game: assets/house/surf_N.webp (colour, 8 layers side by side),
 bump_N.webp (normals: x above, y below, grey) and surf.json (which layer has which normal map).
 
-    python3 tools/look/build.py [names...]     needs numpy, scipy, Pillow; about four minutes. With names only those are drawn again"""
+    python3 tools/look/build.py [works] [names...]     needs numpy, scipy, Pillow; about four minutes. With names only those are drawn again
+
+`works` first: the surfaces of the Calloway Works instead (src/maps/works/look.js, works.py), into assets/works"""
 import json, os, re, sys, zlib
 sys.dont_write_bytecode = True
 from multiprocessing import Pool
@@ -10,12 +12,18 @@ from PIL import Image
 from kit import *
 import surfaces, sheets
 
+SET = sys.argv.pop(1) if sys.argv[1:2] == ['works'] else 'house'
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-OUT = os.path.join(ROOT, 'assets', 'house')
-CACHE = os.environ.get('LOOK_CACHE', '/tmp/look')
+OUT = os.path.join(ROOT, 'assets', SET)
+CACHE = os.path.join(os.environ.get('LOOK_CACHE', '/tmp/look'), '' if SET == 'house' else SET)
 N, COLS = 512, 8
 SRC = open(os.path.join(ROOT, 'src', 'house', 'layers.js')).read()
 NAMES = re.findall(r"^  \['(\w+)', '\w+'\],", SRC, re.M)
+if SET == 'works':
+    import works, works_sheets
+
+    NAMES = re.findall(r"^    \w+: \['(\w+)'", open(os.path.join(ROOT, 'src', 'maps', 'works', 'look.js')).read(), re.M)
 FLAT = {'glass', 'plastic', 'plastic_dark', 'metal', 'sheet_art'}  # nothing to feel there
 
 
@@ -26,6 +34,8 @@ def half(a):
 
 def draw(n):
     f = os.path.join(CACHE, n + '.npz')
+    if SET == 'works':
+        return keep(f, n, *(works_sheets.sheet(n) if n.startswith('sheet_') else works.W[n](rng(zlib.crc32(n.encode())))), not n.startswith('sheet_'))
     im = np.asarray(Image.open(os.path.join(sheets.HERE, 'masters.png')).convert('RGB'), np.float32) / 255
     if n == 'swatch':
         q, h = sheets.swatches(re.findall(r"^  \w+: '(#\w{6})',", SRC, re.M))
@@ -33,9 +43,13 @@ def draw(n):
         i = NAMES.index(n)
         q, h = sheets.sheet(n, {n: im[i // 8 * 128 : i // 8 * 128 + 128, i % 8 * 128 : i % 8 * 128 + 128]})
     else:
-        q, h = surfaces.L[n](rng(zlib.crc32(n.encode())))
-        c = np.clip(cavity(h, 5), 0, 1)
-        q = q * (1 - 0.30 * c)[..., None]
+        return keep(f, n, *surfaces.L[n](rng(zlib.crc32(n.encode()))), True)
+    return keep(f, n, q, h, False)
+
+
+def keep(f, n, q, h, hollows):
+    if hollows:
+        q = q * (1 - 0.30 * np.clip(cavity(h, 5), 0, 1))[..., None]
     nx, ny = normals(h, 0.35 if n in ('spray', 'blade') else 1.0)
     q = half(np.clip(q, 0, 1) ** 2.2) ** (1 / 2.2)  # shrink in light, not in code values
     nx, ny = half(nx), half(ny)
@@ -46,7 +60,7 @@ def draw(n):
 def main():
     os.makedirs(CACHE, exist_ok=True)
     todo = sys.argv[1:] or [n for n in NAMES if not os.path.exists(os.path.join(CACHE, n + '.npz'))]
-    with Pool(2) as p:
+    with Pool(4) as p:
         for i, n in enumerate(p.imap_unordered(draw, todo)):
             print(f'{i + 1}/{len(todo)} {n}', flush=True)
     D = {n: np.load(os.path.join(CACHE, n + '.npz')) for n in NAMES}
@@ -63,7 +77,7 @@ def main():
         f = os.path.join(OUT, f'bump_{r // COLS}.webp')
         Image.fromarray(im).save(f, quality=72, method=6)
         tot += os.path.getsize(f)
-    json.dump({'size': N, 'cols': COLS, 'surf': -(-len(NAMES) // COLS), 'bump': [B.index(n) if n in B else -1 for n in NAMES], 'avg': [[round(float(v), 4) for v in ((D[n]['q'] / 255.0) ** 2.2).mean((0, 1))] for n in NAMES]}, open(os.path.join(OUT, 'surf.json'), 'w'), separators=(',', ':'))
+    json.dump({**({} if SET == 'house' else {'names': NAMES}), 'size': N, 'cols': COLS, 'surf': -(-len(NAMES) // COLS), 'bump': [B.index(n) if n in B else -1 for n in NAMES], 'avg': [[round(float(v), 4) for v in ((D[n]['q'] / 255.0) ** 2.2).mean((0, 1))] for n in NAMES]}, open(os.path.join(OUT, 'surf.json'), 'w'), separators=(',', ':'))
     print(f'{len(NAMES)} surfaces {a / 1e6:.2f} MB, {len(B)} normal maps {(tot - a) / 1e6:.2f} MB')
 
 

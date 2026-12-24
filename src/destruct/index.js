@@ -139,7 +139,7 @@ function hole(p, s, u, v, r, soft, amt, rough, big) {
   after(p, rem, big);
   return rem;
 }
-const BOARDS = new Set(['wood_floor', 'deck', 'siding', 'wood_panel']),
+const BOARDS = new Set(['wood_floor', 'deck', 'siding', 'wood_panel', 'planks', 'panel', 'board']),
   setGrain = (p, s) => {
     const k = p.skin[s];
     if (k.kind === 'brick' && k.surface === 'brick') grain(1, Math.round((p.O[1] - p.baseY) * 8));
@@ -1433,7 +1433,7 @@ const chOut = {
 for (const r of [0.14, 0.3, 0.55, 0.9]) for (let i = 0; i < 8; i++) FAN.push([Math.cos(i * 0.785) * r, Math.sin(i * 0.785) * r]);
 const lastAim = { id: null, side: 0, t: -9 };
 const canSteel = p =>
-  p.wall && !p.perm && !p.steel && !p.openings.length && p.w >= 0.75 && p.h >= 2 && p.type !== 'roof' && p.def.matA !== 'garage_door';
+  p.wall && !p.perm && !p.steel && !p.openings.length && p.w >= 0.75 && p.h >= 2 && p.type !== 'roof' && !/garage_door|shutter/.test(p.def.matA);
 const openFrac = p => {
   let n = 0;
   for (let i = 0; i < p.block.length; i++) if (!p.block[i]) n++;

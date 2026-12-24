@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { G } from './ctx.js';
+import { KEY_GLSL, KEY_LOOP } from './keys.glsl.js';
 export const MAX_DYN = 4;
 const grey = new THREE.Data3DTexture(new Uint8Array([110, 110, 118, 255]), 1, 1, 1);
 grey.needsUpdate = true;
@@ -25,6 +26,8 @@ export const U = {
   uExposure: { value: 1.0 },
   uFlash: { value: 0 },
   uTint: { value: new THREE.Vector3(1, 1, 1) },
+  uWall: { value: new THREE.Vector4(-1, -1, 0, 0) }, // a wall in two paints: the lower layer, the one above it, the height between them; and how dirty walls are near floor and ceiling
+  uWallFeel: { value: new THREE.Vector4(-1, 0.12, 0, 1) }, // feel of the upper one
 };
 export const LIGHT_SCALE = 4; // light grid texel v (0..1) means radiance v*v*LIGHT_SCALE
 // ---- gun lamps, see core/spots.js. The light of a lamp with a small reflector: a hot middle, a corona round it, a wide weak spill with a rim
@@ -49,6 +52,7 @@ float torAt(int i, vec3 p, out vec3 d){ d = uTorP[i].xyz - p; float r2 = dot(d,d
 `;
 export const LIT_GLSL = /* glsl */ `
 ${TORCH_GLSL}
+${KEY_GLSL}
 uniform vec3 uSunDir, uSunCol, uLightMin, uLightInv, uFogCol, uTint; uniform float uTime, uFogDen, uExposure, uFlash, uShadowOn, uShadowTexel, uLightBias;
 uniform highp sampler3D uLightTex; uniform mat4 uShadowMat;
 #ifdef SHADOWS
@@ -56,6 +60,8 @@ uniform highp sampler2DShadow uShadowMap;
 #endif
 uniform vec4 uDynPos[${MAX_DYN}]; uniform vec3 uDynCol[${MAX_DYN}];
 vec3 gridLight(vec3 p, vec3 n){ vec3 c = texture(uLightTex, (p + n*uLightBias - uLightMin)*uLightInv).rgb; c*=c; c = mix(vec3(dot(c,vec3(.33,.5,.17))), c, .72); return c*${LIGHT_SCALE.toFixed(1)}; }
+// the grid and, by their brightness, the lamps that are not in it (core/keys.js): for what does not go through litColor()
+vec3 gridAll(vec3 p, vec3 n){ vec4 c = texture(uLightTex, (p + n*uLightBias - uLightMin)*uLightInv); c *= c; return (mix(vec3(dot(c.rgb,vec3(.33,.5,.17))), c.rgb, .72) + c.a*vec3(1.1,.98,.8))*${LIGHT_SCALE.toFixed(1)}; }
 float sunShadow(vec3 p, vec3 n){
 #ifdef SHADOWS
   if(uShadowOn < .5) return 1.;
@@ -102,6 +108,7 @@ vec3 litColor(vec3 alb, vec3 p, vec3 n, vec3 v, float gloss, float ao){
   #endif
   }
   #endif
+${KEY_LOOP}
   #ifdef SPEC
   if(gloss > .16){ // what the surface mirrors: the light of the place it looks towards, brighter above than below
     vec3 rf = reflect(-v,n); vec3 e = gridLight(p + rf*mix(.35,1.6,gloss), ng); float up = smoothstep(-.5,.9,rf.y); e *= mix(.55,1.5,up);
@@ -149,6 +156,8 @@ function applyQ(m) {
   d.PCF = q.shadowPCF;
   if (q.torches && !m.userData.noTorch) d.TORCH = q.torches;
   else delete d.TORCH;
+  if (q.keys && G.keysOn && !m.userData.noTorch) d.KEYS = q.keys;
+  else delete d.KEYS;
   d.DYN = Math.max(1, Math.min(MAX_DYN, q.dynLights));
   if (q.spec && !m.userData.noSpec) d.SPEC = '';
   else delete d.SPEC;
@@ -247,7 +256,7 @@ export function litMaterial(o = {}) {
       #ifdef MAPARR
       uniform highp sampler2DArray mapArr; flat varying float vLayer;
       #ifdef FEEL
-      flat varying vec4 vFeel;
+      flat varying vec4 vFeel; uniform vec4 uWall, uWallFeel;
       #endif
       #ifdef BUMP
       uniform highp sampler2DArray uBump;
@@ -268,10 +277,16 @@ export function litMaterial(o = {}) {
         alb *= texture2D(map, vUv);
         #endif
         #ifdef MAPARR
-        alb *= texture(mapArr, vec3(vUv, vLayer));
         #ifdef FEEL
-        gloss = vFeel.y*${(o.glossK ?? 1).toFixed(2)}; gMetal = vFeel.z; gNg = n; n = relief(n, vUv, vFeel);
+        float lay = vLayer; vec4 fe = vFeel; float wy = mod(vW.y+3.02, 3.);
+        if(uWall.z > 0. && abs(lay-uWall.x) < .5 && wy > uWall.z){ lay = uWall.y; fe = uWallFeel; }
+        alb *= texture(mapArr, vec3(vUv, lay));
+        gloss = fe.y*${(o.glossK ?? 1).toFixed(2)}; gMetal = fe.z; gNg = n; n = relief(n, vUv, fe);
         alb.rgb *= broad(vW);
+        if(uWall.z > 0. && abs(vLayer-uWall.x) < .5){ float e = abs(wy-uWall.z); if(e < .022){ alb.rgb = vec3(.022,.018,.015); } }
+        ${o.grime ? `if(uWall.w > 0. && abs(gNg.y) < .5){ float g = smoothstep(.42, .0, wy-.02+.10*sin(vW.x*3.1+vW.z*2.7)+.05*sin(vW.x*9.7-vW.z*8.3)) + .55*smoothstep(2.1, 2.85, wy+.12*sin(vW.x*1.7+vW.z*2.3)); alb.rgb *= 1.-uWall.w*g; gloss *= 1.-.6*uWall.w*g; }` : ''}
+        #else
+        alb *= texture(mapArr, vec3(vUv, vLayer));
         #endif
         #endif
         #ifdef VCOL

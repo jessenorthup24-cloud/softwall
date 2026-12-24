@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { G } from '../core/ctx.js';
 import { litMaterial, U } from '../core/materials.js';
-import { LAYERS } from '../house/layers.js';
+import { LAYERS, CUT } from '../house/layers.js';
 import { shadowMat } from './skins.js';
 import { OUTER } from './panels.js';
 import { touch } from './casters.js';
@@ -44,7 +44,10 @@ export function generate(layout, P, has) {
     TRIM = pick('trim', 'trim_white', 'wood_white', 'paint_white', 'wood_light', 'plaster'),
     FR = pick('window_frame', 'trim', 'wood_white', 'wood_light', 'plaster'),
     HATCH = pick('hatch', 'boards', 'wood_dark'),
-    MET = pick('metal_dark', 'metal', 'steel_reinforce');
+    MET = pick('metal_dark', 'metal', 'steel_reinforce'),
+    // a map may have its own: outside: windows and doors in the outer walls, inside, hatch: [layer, what it is made of]
+    own = layout.trim || {},
+    WOOD = [TRIM, 'wood'];
   const add = (id, type, list, x = {}) => {
     if (list.length) out.push({ id, type, pos: [0, 0, 0], yaw: 0, parts: list, gen: true, ...x });
   };
@@ -82,31 +85,39 @@ export function generate(layout, P, has) {
           [o.u0 + 0.015, vm, 0.03, o.h],
           [o.u1 - 0.015, vm, 0.03, o.h],
         ])
-          box(u, v, 0, su, sv, p.t - 0.01, TRIM, 'wood', 40);
+          box(u, v, 0, su, sv, p.t - 0.01, ...(own.inside || WOOD), 40);
         add('hatch_' + o.id, 'hatch', L, { opening: o.id });
         continue;
       }
       const T = 0.035,
         D = p.t + 0.012,
-        hd = p.def.type === 'concrete' ? 'plaster' : TRIM,
+        [trim, made] = (p.def.type === 'soft' ? own.inside : own.outside) || WOOD,
+        [fr, frMade] = own.outside || [FR, 'wood'],
+        hd = p.def.type === 'concrete' && !own.outside ? 'plaster' : trim,
         cw = 0.085,
         cd = 0.022,
         win = o.kind === 'window';
-      box(o.u0 + T / 2, vm, 0, T, o.h, D, hd, 'wood', 45, { jamb: 1 });
-      box(o.u1 - T / 2, vm, 0, T, o.h, D, hd, 'wood', 45, { jamb: 1 });
-      box(um, o.v1 - T / 2, 0, o.w - T * 2, T, D, hd, 'wood', 45);
-      if (win) box(um, o.v0 + T / 2, 0, o.w - T * 2, T, D, hd, 'wood', 45);
+      box(o.u0 + T / 2, vm, 0, T, o.h, D, hd, made, 45, { jamb: 1 });
+      box(o.u1 - T / 2, vm, 0, T, o.h, D, hd, made, 45, { jamb: 1 });
+      box(um, o.v1 - T / 2, 0, o.w - T * 2, T, D, hd, made, 45);
+      if (win) box(um, o.v0 + T / 2, 0, o.w - T * 2, T, D, hd, made, 45);
       for (const s of [1, -1]) {
         const w = s * (hw + cd / 2);
         if (o.kind !== 'arch' || true) {
           // the uprights end under the head piece and start inside the sill: no two boards share a plane
           const y0 = win ? o.v0 + 0.005 : o.v0,
             H = o.v1 - 0.01 - y0;
-          box(o.u0 - cw / 2 + 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22);
-          box(o.u1 + cw / 2 - 0.01, y0 + H / 2, w, cw, H, cd, TRIM, 'wood', 22);
-          box(um, o.v1 + cw / 2 - 0.01, w, o.w + cw * 2 + 0.02, cw, cd * 1.3, TRIM, 'wood', 22);
-          if (win) box(um, o.v0 - 0.009, s * (hw + 0.035), o.w + cw * 2 + 0.04, 0.051, 0.085, TRIM, 'wood', 30); // 6 mm above the worktops
+          box(o.u0 - cw / 2 + 0.01, y0 + H / 2, w, cw, H, cd, trim, made, 22);
+          box(o.u1 + cw / 2 - 0.01, y0 + H / 2, w, cw, H, cd, trim, made, 22);
+          box(um, o.v1 + cw / 2 - 0.01, w, o.w + cw * 2 + 0.02, cw, cd * 1.3, trim, made, 22);
+          if (win) box(um, o.v0 - 0.009, s * (hw + 0.035), o.w + cw * 2 + 0.04, 0.051, 0.085, trim, made, 30); // 6 mm above the worktops
         }
+      }
+      if (win && own.lintel && p.wall && p.type !== 'soft') {
+        // stone over the opening and under it, on the street side
+        const s = OUTER.has(p.skin[0].mat) ? 1 : -1;
+        box(um, o.v1 + 0.19, s * (hw + 0.012), o.w + 0.44, 0.2, 0.075, own.lintel, 'concrete', 160);
+        box(um, o.v0 - 0.098, s * (hw + 0.045), o.w + 0.3, 0.11, 0.14, own.lintel, 'concrete', 160);
       }
       if (win) {
         const f = 0.045,
@@ -119,11 +130,11 @@ export function generate(layout, P, has) {
           [um, o.v0 + T + f / 2, iw - f * 2, f],
           [um, o.v1 - T - f / 2, iw - f * 2, f],
         ])
-          box(u, v, 0, su, sv, gd, FR, 'wood', 22, { edge: true });
+          box(u, v, 0, su, sv, gd, fr, frMade, 22, { edge: true });
         const nx = Math.max(1, Math.round(iw / 0.75)),
           hasH = ih > 1;
-        for (let i = 1; i < nx; i++) box(o.u0 + T + (iw * i) / nx, vm, 0, 0.034, ih - f * 2, 0.04, FR, 'wood', 14, { edge: true });
-        if (hasH) box(um, o.v0 + T + ih * 0.62, 0, iw - f * 2, 0.034, 0.026, FR, 'wood', 14, { edge: true });
+        for (let i = 1; i < nx; i++) box(o.u0 + T + (iw * i) / nx, vm, 0, 0.034, ih - f * 2, 0.04, fr, frMade, 14, { edge: true });
+        if (hasH) box(um, o.v0 + T + ih * 0.62, 0, iw - f * 2, 0.034, 0.026, fr, frMade, 14, { edge: true });
       }
       add('trim_' + o.id, 'trim', L, { opening: o.id });
     }
@@ -226,7 +237,7 @@ export function generate(layout, P, has) {
     if (p.topFree) {
       const s = [0, 1, 2].map(k => (k === 1 ? 0.05 : Math.abs(p.U[k]) * p.w + Math.abs(p.N[k]) * (p.t + 0.06)));
       add('cap_' + p.id, 'trim', [
-        { p: [p.C[0], p.O[1] + p.h + 0.02, p.C[2]], s, tex: TRIM, surface: 'wood', hp: 60, parent: -1, hold: [p.i, p.w / 2, p.h - 0.06, p.w, 0.05] },
+        { p: [p.C[0], p.O[1] + p.h + 0.02, p.C[2]], s, tex: own.cap || TRIM, surface: own.cap ? 'concrete' : 'wood', hp: 60, parent: -1, hold: [p.i, p.w / 2, p.h - 0.06, p.w, 0.05] },
       ]);
     }
   for (const s of layout.stairs || []) {
@@ -240,16 +251,20 @@ export function generate(layout, P, has) {
       tex = has(s.mat) ? s.mat : 'wood_dark',
       conc = /concrete/.test(tex),
       ax = Math.abs(d[0]) > 0.5,
-      sf = conc ? 'concrete' : 'wood',
-      un = conc ? tex : pick('wood_light', tex);
+      iron = tex === 'checker', // open steel steps between two channels
+      sf = conc ? 'concrete' : iron ? 'metal' : 'wood',
+      un = conc ? tex : iron ? 'steel' : pick('wood_light', tex);
     // beside a wall that ends level with this step the step stops at its face, or the two would lie in one plane
     const beside = (a, y) =>
       [-1, 1].map(o => {
         const x = s.from[0] + d[0] * a + (ax ? 0 : (o * s.w) / 2),
           z = s.from[2] + d[1] * a + (ax ? (o * s.w) / 2 : 0);
         for (const p of P) {
-          if (!p.wall || Math.abs(p.U[0]) > 0.5 !== ax || (Math.abs(p.O[1] - y) > 0.01 && Math.abs(p.O[1] + p.h - y) > 0.01)) continue;
-          const u = (x - p.O[0]) * p.U[0] + (z - p.O[2]) * p.U[2];
+          if (!p.wall || Math.abs(p.U[0]) > 0.5 !== ax) continue;
+          const u = (x - p.O[0]) * p.U[0] + (z - p.O[2]) * p.U[2],
+            // ... and so it does where the wall ends right at its front
+            ends = [u, p.w - u].some(e => Math.abs(Math.abs(e) - tr / 2) < 0.01) && y > p.O[1] && y < p.O[1] + p.h + 0.2;
+          if (!ends && Math.abs(p.O[1] - y) > 0.01 && Math.abs(p.O[1] + p.h - y) > 0.01) continue;
           if (u > -0.02 && u < p.w + 0.02 && Math.abs((x - p.O[0]) * p.N[0] + (z - p.O[2]) * p.N[2]) < 0.02) return p.hw;
         }
         return 0;
@@ -275,7 +290,7 @@ export function generate(layout, P, has) {
       if (conc) b(a, y - 0.17, tr, 0.34, w, off, tex);
       else {
         b(a - 0.012, y - 0.022, tr + 0.03, 0.044, w, off, tex);
-        b(i * tr + 0.018, y - rs / 2 - 0.02, 0.02, rs, s.w - 0.04, 0, un);
+        if (!iron) b(i * tr + 0.018, y - rs / 2 - 0.02, 0.02, rs, s.w - 0.04, 0, un);
       }
     }
     if (!conc)
@@ -341,7 +356,22 @@ export function buildParts(props, L, surfOf) {
   S.needBy = [];
   S.anch = [];
   S.lod = new Float32Array(n);
-  const vb = new Float32Array(n * 24 * PS);
+  S.round = new Uint8Array(n); // 1 2 3: a cylinder along x y z of its box, 0: a box
+  S.v0 = new Uint32Array(n + 1); // the first of its points
+  S.room = 0; // indices they all need at most
+  {
+    let i = 0,
+      v = 0;
+    for (const p of props)
+      for (const q of p.parts) {
+        S.v0[i++] = v;
+        const c = q.round ? segs(q) : 0;
+        v += c ? c * 3 : 24;
+        S.room += c ? c * 6 + (c - 2) * 3 : 36;
+      }
+    S.v0[i] = v;
+  }
+  const vb = new Float32Array(S.v0[n] * PS);
   let k = 0;
   const v = new V(),
     B = S.B;
@@ -385,7 +415,10 @@ export function buildParts(props, L, surfOf) {
         mn[c] = Math.min(mn[c], S.c[k * 3 + c] - ex);
         mx[c] = Math.max(mx[c], S.c[k * 3 + c] + ex);
       }
-      boxVerts(vb, k * 24 * PS, k, q, L, d);
+      if (q.round) {
+        S.round[k] = 'xyz'.indexOf(q.round) + 1;
+        roundVerts(vb, S.v0[k] * PS, k, q, L, d);
+      } else boxVerts(vb, S.v0[k] * PS, k, q, L, d);
     }
     pr.x = (mn[0] + mx[0]) / 2;
     pr.y = (mn[1] + mx[1]) / 2;
@@ -485,6 +518,113 @@ function boxVerts(vb, o, k, q, L, d) {
     }
   }
 }
+/* A cylinder: a ring of points round the foot, one round the head, one for the lid at the + end, more of them the thicker it is. The picture runs round it both
+   ways and meets itself at the back, so there is no seam. taper: how wide the head is, 1 = as the foot */
+const segs = q => {
+    const i = 'xyz'.indexOf(q.round),
+      w = Math.max(q.s[(i + 1) % 3], q.s[(i + 2) % 3]);
+    return w < 0.05 ? 6 : w < 0.13 ? 8 : w < 0.3 ? 12 : w < 0.7 ? 18 : 28;
+  },
+  RA = [
+    [1, 2],
+    [2, 0],
+    [0, 1],
+  ]; // the two axes across, for a cylinder along x y z
+function roundVerts(vb, o, k, q, L, d) {
+  const S = parts,
+    B = S.B,
+    SEG = (S.v0[k + 1] - S.v0[k]) / 3,
+    ax = S.round[k] - 1,
+    [a1, a2] = RA[ax],
+    h = [S.h[k * 3], S.h[k * 3 + 1], S.h[k * 3 + 2]],
+    l = [0, 0, 0],
+    nl = [0, 0, 0],
+    uv = q.uv && (Array.isArray(q.uv) ? q.uv : [q.uv]),
+    lid = uv?.find(u => u.face === 'top' || u.face === 'all'),
+    side = uv?.find(u => u.face === 'all' || u.face === 'sides'),
+    lay = side?.layer ? L(side.layer) : S.layer[k],
+    layT = lid?.layer ? L(lid.layer) : lay,
+    girth = Math.PI * Math.max(h[a1], h[a2]),
+    slope = ((1 - (q.taper ?? 1)) * Math.min(h[a1], h[a2])) / (2 * h[ax]), // a cone's side looks up a little
+    lean = 1 / Math.hypot(1, slope);
+  for (let v = 0; v < SEG * 3; v++) {
+    const ring = v < SEG ? -1 : 1,
+      cap = v >= SEG * 2,
+      j = v % SEG,
+      t = (j / SEG) * Math.PI * 2 + (q.turn || 0),
+      w = ring > 0 ? (q.taper ?? 1) : 1,
+      c = Math.cos(t),
+      s = Math.sin(t);
+    l[ax] = ring * h[ax];
+    l[a1] = c * h[a1] * w;
+    l[a2] = s * h[a2] * w;
+    nl[ax] = cap ? 1 : slope;
+    nl[a1] = cap ? 0 : c;
+    nl[a2] = cap ? 0 : s;
+    for (let i = 0; i < 3; i++) {
+      vb[o + i] = S.c[k * 3 + i] + B[k * 9 + i] * l[0] + B[k * 9 + 3 + i] * l[1] + B[k * 9 + 6 + i] * l[2];
+      vb[o + 3 + i] = (B[k * 9 + i] * nl[0] + B[k * 9 + 3 + i] * nl[1] + B[k * 9 + 6 + i] * nl[2]) * (cap ? 1 : lean);
+    }
+    const m = Math.min(j, SEG - j) / (SEG / 2),
+      R = cap ? lid?.rect : side?.rect;
+    vb[o + 6] = R ? R[0] + (R[2] - R[0]) * (cap ? 0.5 + c / 2 : m) : cap ? (q.p[a1] + l[a1]) / 2 : (m * girth) / 2;
+    vb[o + 7] = R ? R[1] + (R[3] - R[1]) * (cap ? 0.5 + s / 2 : (ring + 1) / 2) : cap ? (q.p[a2] + l[a2]) / 2 : (q.p[ax] + l[ax]) / 2;
+    vb[o + 8] = cap ? layT : lay;
+    vb[o + 9] = (q.emissive === true ? 1 : q.emissive) || 0;
+    vb[o + 10] = 1;
+    o += PS;
+  }
+}
+// writes the sides whose outside is towards (x,y,z), and the lid. x,y,z,m as in wrSee(); far: a direction instead of a place
+function wrRound(I, o, k, x, y, z, m, far) {
+  const B = parts.B,
+    ax = parts.round[k] - 1,
+    [a1, a2] = RA[ax],
+    b = k * 9,
+    c = k * 3,
+    e = i => x * B[b + i * 3] + y * B[b + i * 3 + 1] + z * B[b + i * 3 + 2],
+    v = parts.v0[k],
+    SEG = (parts.v0[k + 1] - v) / 3,
+    H = parts.h,
+    turn = parts.def[k].turn || 0;
+  if (!far) {
+    x -= parts.c[c];
+    y -= parts.c[c + 1];
+    z -= parts.c[c + 2];
+  }
+  const p = e(a1),
+    q = e(a2),
+    r = e(ax),
+    lim = far ? 0.01 : Math.min(H[c + a1], H[c + a2]) * 0.8 - m,
+    cone = (1 - (parts.def[k].taper ?? 1)) * (far ? 0 : 1);
+  for (let j = 0; j < SEG; j++) {
+    const t = ((j + 0.5) / SEG) * Math.PI * 2 + turn;
+    if (Math.cos(t) * p + Math.sin(t) * q < lim - Math.abs(cone * r)) continue;
+    const n = (j + 1) % SEG;
+    I[o] = v + j;
+    I[o + 1] = v + n;
+    I[o + 2] = v + SEG + n;
+    I[o + 3] = v + j;
+    I[o + 4] = v + SEG + n;
+    I[o + 5] = v + SEG + j;
+    o += 6;
+  }
+  const top = r > (far ? 0 : H[c + ax] - m),
+    foot = r < (far ? 0 : m - H[c + ax]);
+  for (let j = 1; j < SEG - 1; j++) {
+    if (top) {
+      I[o++] = v + SEG * 2;
+      I[o++] = v + SEG * 2 + j;
+      I[o++] = v + SEG * 2 + 1 + j;
+    }
+    if (foot) {
+      I[o++] = v;
+      I[o++] = v + j + 1;
+      I[o++] = v + j;
+    }
+  }
+  return o;
+}
 // ---------------------------------------------------------------- mesh: index buffer rebuilt near-to-far when the camera moves (early-Z on mobile), dead + tiny-distant parts skipped
 export const partMesh = { mesh: null, shadow: null, dirty: true, sdirty: true, lx: 1e9, ly: 0, lz: 0, order: null, key: null, mat: null };
 export function makePartMesh(vb, texArray) {
@@ -497,9 +637,10 @@ export function makePartMesh(vb, texArray) {
   A('uv', 2, 6);
   A('layer', 1, 8);
   A('pm', 2, 9);
-  const I = n * 24 > 65535 ? Uint32Array : Uint16Array,
-    ix = new THREE.BufferAttribute(new I(n * 36), 1),
-    ix2 = new THREE.BufferAttribute(new I(n * 36), 1);
+  const I = parts.v0[n] > 65535 ? Uint32Array : Uint16Array,
+    room = parts.room + 200,
+    ix = new THREE.BufferAttribute(new I(room), 1),
+    ix2 = new THREE.BufferAttribute(new I(room), 1);
   ix.setUsage(THREE.DynamicDrawUsage);
   g.setIndex(ix);
   g.boundingSphere = new THREE.Sphere(new V(), 1e4);
@@ -516,7 +657,7 @@ export function makePartMesh(vb, texArray) {
     vertBody:
       'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }',
     fragHead: 'varying vec2 vPm;',
-    fragAlbedo: `if(vLayer>${(LAYERS.spray - 0.5).toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
+    fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
   });
   const m = (partMesh.mesh = new THREE.Mesh(g, partMesh.mat));
   m.frustumCulled = false;
@@ -534,6 +675,7 @@ export function makePartMesh(vb, texArray) {
 const FA = [2, 2, 0, 0, 1, 1],
   FS = [1, -1, 1, -1, 1, -1];
 export function wrSee(I, o, k, x, y, z, m) {
+  if (parts.round[k]) return wrRound(I, o, k, x, y, z, m);
   const B = parts.B,
     b = k * 9,
     c = k * 3,
@@ -541,7 +683,7 @@ export function wrSee(I, o, k, x, y, z, m) {
     dx = x - parts.c[c],
     dy = y - parts.c[c + 1],
     dz = z - parts.c[c + 2];
-  let v = k * 24;
+  let v = parts.v0[k];
   for (let f = 0; f < 6; f++, v += 4) {
     const a = FA[f],
       j = b + a * 3;
@@ -557,9 +699,10 @@ export function wrSee(I, o, k, x, y, z, m) {
   return o;
 }
 function wrSun(I, o, k, s) {
+  if (parts.round[k]) return wrRound(I, o, k, s.x, s.y, s.z, 0, true);
   const B = parts.B,
     b = k * 9;
-  let v = k * 24;
+  let v = parts.v0[k];
   for (let f = 0; f < 6; f++, v += 4) {
     const j = b + FA[f] * 3;
     if ((s.x * B[j] + s.y * B[j + 1] + s.z * B[j + 2]) * FS[f] <= 0.01) continue;

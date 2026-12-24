@@ -58,6 +58,9 @@ export class Build {
     if (o.em) q.emissive = o.em;
     if (o.lamp) q.lamp = o.lamp;
     if (o.fine) q.fine = 1;
+    if (o.round) q.round = o.round; // 'x' 'y' 'z': a cylinder along this side of the box. taper: how much narrower its + end is
+    if (o.taper !== undefined) q.taper = o.taper;
+    if (o.turn) q.turn = o.turn;
     if (o.needs) {
       q.needs = o.needs;
       q.minNeeds = o.min ?? Math.ceil(o.needs.length / 2);
@@ -1313,15 +1316,15 @@ D.flowerbox = (B, w) => {
 
 // ───────── round 2: landmarks and lived-in detail
 D.door = (B, w, spr = 'door_white') => {
-  const c = spr === 'door_front' ? '#teal' : 'wood_white',
-    b = B.b(w / 2, 0.015, 0, w, 2.17, 0.042, c, { f: spr, bk: spr, sf: 'wood', hp: 60, solid: false, grain: false, flat: 1 });
+  const c = { door_front: '#teal', door_steel: 'steel', door_office: 'wood_dark' }[spr] || 'wood_white',
+    b = B.b(w / 2, 0.015, 0, w, 2.17, 0.042, c, { f: spr, bk: spr, sf: spr === 'door_steel' ? 'metal' : 'wood', hp: spr === 'door_steel' ? 150 : 60, solid: false, grain: false, flat: 1 });
   for (const z of [-0.045, 0.045]) {
     B.b(w - 0.075, 0.98, z * 0.75, 0.045, 0.12, 0.012, '#brass', { p: b, sf: 'metal', solid: false });
     B.b(w - 0.1, 1.03, z * 1.25, 0.11, 0.022, 0.022, '#brass', { p: b, sf: 'metal', solid: false });
   }
 };
 D.sign = (B, t) => {
-  B.b(0, 0, 0.012, 0.56, 0.112, 0.02, '#brass', { f: 'sign_' + t, sf: 'metal', solid: false, hp: 10, flat: 1 });
+  B.b(0, 0, 0.012, 0.56, 0.112, 0.02, '#brass', { f: SPRITES['sign_' + t] ? 'sign_' + t : 'plate_' + t, sf: 'metal', solid: false, hp: 10, flat: 1 });
 };
 D.skirt = (B, L, tex = WW) => {
   B.b(0, 0, 0.011, L, 0.1, 0.022, tex, { solid: false, hp: 16 });
@@ -1750,8 +1753,8 @@ export function furnisher({ rooms, stairs, panels }) {
     return put(type, r.max[0] - half('z', r.max[0], m, y) - e, y, m, -PI / 2, ...args);
   };
   const on = (rid, x, z, type, yaw = 0, dy = 0, ...args) => put(type, x, room(rid).min[1] + dy, z, yaw, ...args);
-  const L = (id, x, y, z, color, power) => {
-    lamps.push({ id, pos: [x, y, z], color, power, prop: null });
+  const L = (id, x, y, z, color, power, key) => {
+    lamps.push({ id, pos: [x, y, z], color, power, prop: null, ...(key && { key }) });
     return id;
   };
   const hang = (rid, x, z, type, id, color, power, ...args) =>

@@ -103,7 +103,7 @@ function makeParticles(scene) {
       void main(){ vec3 c=iA.xyz; vS=iA.w; float s=iA.w; vec2 q=position.xy; vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); vec3 w; float dist=length(c-cameraPosition); float L=length(iC.xyz);
         if(L>0.){ vec3 d=iC.xyz/L; vec3 sd=normalize(cross(d,c-cameraPosition)+1e-5); w=c+d*q.x*(L*.5+s)+sd*q.y*max(s,dist*.0011); } else { float r=iD.x, cs=cos(r), sn=sin(r); w=c+(X*(q.x*cs-q.y*sn)+Y*(q.x*sn+q.y*cs))*s; }
         float cell=iC.w; vec2 cr=vec2(mod(cell,8.),floor(cell/8.)); vUv=(cr+vec2(q.x*.5+.5,.5-q.y*.5)*.97+.015)/8.;
-        vec4 col=iB; vG=iD.y; if(vG<.5){ vec3 l=gridLight(c,vec3(0.)); float sh=1.;
+        vec4 col=iB; vG=iD.y; if(vG<.5){ vec3 l=gridAll(c,vec3(0.)); float sh=1.;
         #ifdef SHADOWS
           sh=sunShadow(c,vec3(0.));
         #endif
