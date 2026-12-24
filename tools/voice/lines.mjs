@@ -298,7 +298,7 @@ const SAY = {
   entry: n => `You got in by {${n}}.`,
   site: n => `The hostage is in the {${n}}, say the neighbours.`,
   exit: n => `Way out is {${n}}, by the flare.`,
-  ride: n => `We need {${n}} seconds to clear the way.`,
+  ride: n => n + ',',
   where: n => `Someone was seen {${n}}.`,
 };
 const speak = t => t.replace('&', 'and').replace(/\b(\d):(\d\d)\b/g, (_, m, s) => `${m} minutes ${+s ? +s : ''}`).replace(/\b(\d) to (\d)\b/g, (_, a, b) => `${a}, to ${b}`);
@@ -322,7 +322,7 @@ const chief = (t, heat) => {
   });
 };
 for (const k in SAY) for (const v of V[k]) put('chief', v, speak(SAY[k](v)), 0);
-put('chief', 'and', 'Ridge {and} Mercer have flashbangs.', 0);
+put('chief', 'and', 'and,', 0);
 const base = { rescue: null, mates: [1, 2, 3, 4], pads: false, last: null, steel: 2, from: 0, at: [0], smoke: [], flash: [], frag: [], charge: [] };
 const name = i => mark('name', V.name[i]);
 const cases = [];
