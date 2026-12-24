@@ -1339,7 +1339,7 @@ export async function initAudio() {
   });
   G.on('glassBroken', e => audio.play('glass', { pos: e.point || e.pos }));
   G.on('worldChanged', e => {
-    if (!e.big || !e.min || limited('deb', 160)) return;
+    if (!e.big || !e.min || e.seal || limited('deb', 160)) return;
     P1 ||= G.camera.position.clone();
     const p = P1.clone().set((e.min[0] + e.max[0]) / 2, (e.min[1] + e.max[1]) / 2, (e.min[2] + e.max[2]) / 2);
     audio.play('debris', { pos: p, delay: 0.1 });

@@ -39,6 +39,13 @@ const STEPS = [
     done: () => t > 10 || G.rescue?.host?.brain?.wait,
   },
   {
+    id: 'tablet',
+    ic: 'tablet',
+    when: () => !!G.tablet?.up,
+    text: () => `Red smudges are people inside, roughly. ${T() ? 'Drag to look around.' : 'Look around with it.'} ${T() ? 'The tablet button' : k('drone')} puts it away.`,
+    done: () => t > 9 || (G.tablet?.left != null && !G.tablet.up),
+  },
+  {
     id: 'drone',
     ic: 'drone',
     when: () => G.player.view === 'drone',

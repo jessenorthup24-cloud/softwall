@@ -182,7 +182,7 @@ const COUNT = {
     f => `We think there are ${num(f.them)} of them. There are ${num(f.us)} of you.`,
     f => `Neighbours say ${num(f.them)} went in. Nobody has come out.`,
     f => `${Num(f.them)} inside, as far as we can tell. That is hammering you hear.`,
-    f => `${Num(f.them)} of them, probably. They are boarding up while we talk.`,
+    f => `${Num(f.them)} of them, probably. The house is boarded up, every door and window.`,
     f => `A lady across the road counted ${num(f.them)}. She seems sure of herself.`,
     f => `Say ${num(f.them)} of them, against your ${num(f.us)}. Nobody has seen a face.`,
   ],
@@ -199,7 +199,7 @@ const WAYS = {
   attack: {
     ground: [
       'The patio door opens right into the dining room. Expect it to be watched.',
-      'The kitchen has one window north and one west. Both will be boarded by now.',
+      'The kitchen has one window north and one west. Both are boarded up.',
       'There are hatches above both rooms, in the kids room and the bathroom floor.',
       'Inside walls there are soft. Some will have steel on them by the time you get in.',
       'The living room and the hall both have a door to the kitchen. Two ways to be rude.',
@@ -221,17 +221,17 @@ const WAYS = {
   },
   defend: {
     ground: [
-      'Patio door and two kitchen windows are the ways in from outside. Board them first.',
+      'Patio door and two kitchen windows are the ways in from outside. The boards on them only buy you time.',
       'Hatches above both rooms. If you hear steps upstairs, look up.',
       'The wall to the living room is soft. So is the one to the hall. Steel helps.',
       'Two doors into the kitchen from inside the house, one into the dining room from the hall.',
       'Dining room and pantry share a soft wall. That is where I would cut.',
     ],
     upper: [
-      'Stairs from the hall, the terrace door to the study, and six windows. Start with the windows.',
+      'Stairs from the hall, the terrace door to the study, and six windows. All of it is boarded, none of it for long.',
       'Both your doors open on the landing. The bathroom wall is soft, mind that one.',
       'There is a hatch in each bedroom floor. Bullets come through those too.',
-      'Four windows on the master bedroom, two on the kids room. Board what you cannot watch.',
+      'Four windows on the master bedroom, two on the kids room. The boards are up, so listen for them.',
       'They can come by the hall stairs or over the terrace. Hold the landing and you see both.',
     ],
     cellar: [
@@ -335,6 +335,7 @@ const SCORE = [
 const RB = f => f.mates.length > 2;
 const ADVICE = {
   attack: [
+    'Look at the house through your tablet before you go in. A red smudge means somebody is standing about there.',
     [() => G.plan?.open, 'Draw two ways in on the board, make both men wait at the door, then give one Go.'],
     [() => G.plan?.open, 'Give the man with the charge a line straight through the wall. He opens it on the way.'],
     [RB, 'Stack Red on one door and Blue on another. Tell them to wait, then give the Go.'],
@@ -412,7 +413,7 @@ const RESCUE = {
   ],
   quiet: [
     f => `${Num(f.them)} guards, and none of them knows you are here. Go low and slow, and keep it that way.`,
-    f => `${Num(f.them)} men inside, bored ones. Crouch and they will not hear you. Your team fires when you do.`,
+    f => `${Num(f.them)} men inside, bored ones. Crouch, and take the boards off by hand. A charge wakes the whole house.`,
     f => `Count on ${num(f.them)} of them. One who sees you gets on the radio, so be quicker than he is.`,
   ],
   loud: [

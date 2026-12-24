@@ -1131,7 +1131,7 @@ const KEYS = [
   [() => keyHint('melee'), 'Melee'],
   [goKey, 'Squad go'],
   ['K', 'Loadout, first 20 s'],
-  ['T', 'Drone'],
+  ['T', 'Tablet, drone'],
   ['J', 'Ping'],
   ['B', 'Fire mode'],
   ['Tab', 'Scores'],
@@ -1155,7 +1155,7 @@ const PADKEYS = [
   ['Hold RB', 'Orders, right stick'],
   ['LEFT RIGHT', 'Lean'],
   ['R3', 'Melee'],
-  ['UP', 'Drone'],
+  ['UP', 'Tablet, drone'],
   ['Hold UP', 'Light'],
   ['DOWN', 'Squad go, ping'],
   ['Hold DOWN', 'Fire mode'],
@@ -1164,15 +1164,16 @@ const PADKEYS = [
 ];
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
-  ['start', 'Twenty seconds', 'Defenders get 20 seconds to close up the house. They run while attackers still plan; if you defend, they start when you leave the board. You can change your loadout until then.'],
+  ['start', 'Twenty seconds', 'The house is boarded up and nobody goes in yet. Defenders use the time for traps, steel and the doorways inside; if you defend, it starts when you leave the board. You can change your loadout until then.'],
   ['squad', 'Plan on the board', 'Every round opens on the whiteboard. Drag from a man to draw his route, tap the line to add a stop, pick what he does there. No line: he follows you.'],
   ['squad', 'Give orders', 'Your squad follows you. Look at a door, open Orders and pick one: stack up, breach, smoke, hold. Tell them to wait and they move on your Go. An order puts a drawn plan aside; Follow me also offers the way back to it.'],
-  ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, hammers and blasts. A single hole is a sight line, for both sides.'],
+  ['tablet', 'Look through the walls', 'Attacking, you wait outside with a thermal tablet. Hold it to the house: a faint red smudge is somebody in there, more or less where you see it.'],
+  ['soft', 'Walls are soft', 'Drywall, floors and hatches take bullets, blows and blasts. A single hole is a sight line, for both sides.'],
   ['drone', 'Send a drone', 'Attacking, you carry two drones for use once the round is on. Anyone they see stays marked for your team. Tap to ping.'],
-  ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second.'],
-  ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want. Your squad starts closing the rooms by itself.'],
+  ['breach', 'Make your own door', 'Stick a charge on any surface, step back, set it off. Steel buckles first and opens on the second. Boards also come off by hand or with the butt of your gun.'],
+  ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want for the doorways inside. Your squad sets traps and closes the rooms by itself.'],
   ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],
-  ['squad', 'Rescue a hostage', 'Pick Rescue in the setup. Crouch so the guards hear nothing, stop whoever sees you before he gets on the radio, and hold the action button to cut the hostage loose. They follow you to the flare while more men come.'],
+  ['squad', 'Rescue a hostage', 'Pick Rescue in the setup. Crouch and take the boards off by hand so the guards hear nothing, stop whoever sees you before he gets on the radio, and hold the action button to cut the hostage loose. They follow you to the flare while more men come.'],
 ];
 S.how = {
   build(p) {

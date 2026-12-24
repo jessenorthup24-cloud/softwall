@@ -229,7 +229,7 @@ export const gun = {
       id = G.gadgets.slots?.[G.gadgets.active]?.id;
     if (!kind) return acts.stop(P.op, true);
     hold()?.stopReload();
-    acts.play(P.op, kind === 'hammer' && sec <= 1 ? 'sledge' : kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, {
+    acts.play(P.op, kind === 'place' && id === 'wire' && P.busy === 'place' ? 'floor' : kind, sec, {
       id,
       loop: !!P.busy || sec > 1.2,
     });
@@ -420,10 +420,11 @@ function doMelee() {
     });
     P.shake(0.25);
     G.audio.play('meleeHit', { own: true });
-  } else if (w) {
-    G.world.melee?.(eye, a, 1);
+  } else {
+    const q = G.world.melee?.(eye, a, 1, !w) || w;
+    if (!q) return;
     P.shake(0.2);
-    G.audio.play('meleeWall', { own: true, pos: w.point });
+    G.audio.play('meleeWall', { own: true, pos: q.point.clone() });
   }
 }
 // ------------------------------------------------------------------ per frame

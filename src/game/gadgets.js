@@ -28,14 +28,6 @@ export const defs = {
     hard: true,
     desc: 'Burns through reinforced steel in one go, and anything softer.',
   },
-  hammer: {
-    id: 'hammer',
-    name: 'Sledgehammer',
-    side: 'attack',
-    count: 14,
-    use: 'hammer',
-    desc: 'Quiet, brutal holes through walls, floors and furniture.',
-  },
   frag: {
     id: 'frag',
     name: 'Frag Grenade',
@@ -645,7 +637,18 @@ function interactions(dt) {
     }
     if (T.barricaded) {
       G.prompt = { text: 'Hold to tear down', progress: null, kind: 'barricade' };
-      if (act) begin('tear', 0.9, 'Tearing down', () => G.world.removeBarricade?.(oid), { anim: 'hammer' });
+      if (act)
+        begin(
+          'tear',
+          TEAR,
+          'Tearing down',
+          () => {
+            G.world.removeBarricade?.(oid);
+            // by hand it is heard next door, not all over the house. A blow with the gun is (src/tps/gun.js)
+            G.emit('noise', { pos: P.pos, loud: P.crouch > 0.5 ? 0.25 : 0.4, team: side });
+          },
+          { anim: 'rip' },
+        );
       return;
     }
     if (side === 'defend' && T.canBarricade) {
@@ -668,6 +671,7 @@ function interactions(dt) {
     if (I.pressed('action')) I.queueJump = true;
   }
 }
+const TEAR = 0.9; // seconds to pull the boards off a door or window
 let hamT = 0;
 function hammerTick(dt) {
   hamT += dt;
@@ -763,14 +767,14 @@ export const gadgets = {
   giveBot(op) {
     const at = op.team === 'attack',
       r = Math.random;
-    // the player's own attackers share out a proper kit: charges, a hammer, and some of every grenade
+    // the player's own attackers share out a proper kit: a charge for everyone, and some of every grenade
     if (at && G.match.side === 'attack')
       op.gear = {
         ...[
-          { breach: 2, frag: 0, flash: 1, smoke: 1, hammer: 0 },
-          { breach: 0, frag: 2, flash: 1, smoke: 1, hammer: 1 },
-          { breach: 1, frag: 1, flash: 2, smoke: 0, hammer: 0 },
-          { breach: 1, frag: 0, flash: 1, smoke: 2, hammer: 0 },
+          { breach: 2, frag: 0, flash: 1, smoke: 1 },
+          { breach: 1, frag: 2, flash: 1, smoke: 0 },
+          { breach: 2, frag: 1, flash: 1, smoke: 0 },
+          { breach: 1, frag: 0, flash: 1, smoke: 2 },
         ][(Math.max(1, op.index) - 1) % 4],
       };
     else if (!at && G.match.side === 'defend')
@@ -783,7 +787,7 @@ export const gadgets = {
         ][(Math.max(1, op.index) - 1) % 4],
       };
     else op.gear = at
-      ? { breach: r() < 0.85 ? 2 : 0, frag: r() < 0.5 ? 1 : 0, flash: r() < 0.6 ? 2 : 0, smoke: r() < 0.3 ? 1 : 0 }
+      ? { breach: r() < 0.7 ? 2 : 1, frag: r() < 0.5 ? 1 : 0, flash: r() < 0.6 ? 2 : 0, smoke: r() < 0.3 ? 1 : 0 }
       : { impact: r() < 0.4 ? 2 : 0, mine: r() < 0.45 ? 1 : 0, wire: r() < 0.5 ? 1 : 0, c4: r() < 0.25 ? 1 : 0 };
     op.slow = 1;
   },
@@ -804,45 +808,6 @@ export const gadgets = {
     }
     if (P.safe) return;
     if (D.use === 'place' || D.use === 'floor') return playerPlace(s);
-    if (D.use === 'hammer') {
-      if (s.cd > G.time) return;
-      s.cd = G.time + 0.85;
-      G.gun.playAction?.('hammer', 0.8);
-      after(0.32, () => {
-        if (!standing(P)) return;
-        P.forward(a);
-        const h = G.world.melee(P.eye, a, 3.2);
-        if (h) {
-          s.count--;
-          P.shake(0.42);
-          G.audio.play('sledge', { pos: h.point, own: true });
-          G.emit('noise', { pos: P.pos, loud: 0.9, team: P.op.team });
-        } else G.audio.play('swing', { own: true });
-        const hit = G.ops.raycast(P.eye, a, 1.9, P.op);
-        if (hit) {
-          const r = G.ops.damage(hit.op, {
-            amount: 150,
-            zone: hit.zone,
-            dir: a.clone(),
-            point: hit.point,
-            shooter: P.op,
-            stats: { name: 'Sledgehammer', gadget: 'hammer' },
-          });
-          G.emit('opHit', {
-            op: hit.op,
-            zone: hit.zone,
-            point: hit.point.clone(),
-            normal: hit.normal,
-            dir: a.clone(),
-            amount: 150,
-            killed: r?.killed,
-            shooter: P.op,
-            own: true,
-          });
-        }
-      });
-      return;
-    }
     s.count--;
     G.gun.playAction?.('throw', 0.55);
     after(0.2, () => {
@@ -872,7 +837,9 @@ export const gadgets = {
     }
     return false;
   },
+  // the same button: the thermal tablet while the house is still shut, the drone after that
   toggleDrone() {
+    if (G.match.phase === 'prep') return void G.tablet?.toggle();
     if (!standing(P) || !P.op || P.op.team !== 'attack' || G.match.phase !== 'action') return;
     if (hold) cancelHold();
     if (P.view === 'drone') droneView2Off();

@@ -1,6 +1,6 @@
 # Softwall
 
-A tactical shooter that runs in the browser: siege rounds, attacking or defending, and hostage rescue (`src/rescue/`). Plain ES modules, no build step, nothing loaded from other hosts.
+A tactical shooter that runs in the browser: siege rounds, attacking or defending, and hostage rescue (`src/rescue/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts.
 
 ## Run it
 Any web server on this folder will do, for example:

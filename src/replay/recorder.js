@@ -5,7 +5,6 @@ import { WorldLog, POS, isPlaying, setRecording } from './world.js';
 import { packQ } from './stream.js';
 import { S } from '../dw/core/pose.js';
 import { G as D } from '../dw/core/ctx.js';
-import { drones } from '../ops/drone.js';
 import { blood } from '../fx/blood.js';
 const V = THREE.Vector3;
 export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
@@ -302,7 +301,9 @@ export function update(dt) {
           ? P.busy
           : P.busy === 'reinforce' || P.busy === 'barricade'
             ? 'hammer'
-            : null;
+            : G.tablet?.up
+              ? 'scan'
+              : null;
     }
   }
   cur.acc += dt;
@@ -409,7 +410,23 @@ function encode(op, meta) {
     PARTS.forEach((n, i) => (tmp[AT.part + i] = c16((h.m[n] || 0) * 1000)));
   } else tmp.fill(0, AT.gun, FS);
 }
-// ---- thrown, placed and driven things
+// ---- thrown, placed and driven things, and the tablet somebody looks at
+const p0 = new V(),
+  q0 = new THREE.Quaternion();
+/** the player's own is drawn where his eyes want it, and a man out of the picture has his left where it was: the recording wants it in his hands */
+function inHand(op, see) {
+  const a = op.human?.hold?.over,
+    m = a?.name === 'scan' && a.mesh;
+  if (!m || !op.alive || a.w < 0.4) return;
+  const on = m.visible;
+  p0.copy(m.position);
+  q0.copy(m.quaternion);
+  a.draw(op.human.out, true);
+  see(m);
+  m.position.copy(p0);
+  m.quaternion.copy(q0);
+  m.visible = on;
+}
 const seen = new Set();
 function items(c, T) {
   seen.clear();
@@ -440,9 +457,9 @@ function items(c, T) {
   for (const p of g.projectiles) see(p.mesh);
   for (const d of D.arsenal?.dropped || []) see(d.model?.object);
   if (g.drone.out) see(g.drone.mesh);
-  for (const d of drones) see(d.mesh);
   for (const e of G.pickups?.list || []) if (e.live) see(e.mesh);
   if (device) see(device);
+  for (const o of G.ops.list) inHand(o, see);
   for (const o of extra) see(o);
   for (const [o, it] of c.open) {
     if (seen.has(o)) it.t2 = T;

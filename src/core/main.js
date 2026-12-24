@@ -74,6 +74,9 @@ async function main() {
   await opt('../rescue/index.js', async m => {
     await m.init();
   });
+  await opt('../tablet/index.js', async m => {
+    await m.init();
+  });
   await opt('../squad/index.js', async m => {
     await m.init();
   });
@@ -99,6 +102,7 @@ async function main() {
   S('gun', () => (G.match.phase === 'menu' ? null : G.gun));
   S('gadgets', () => (G.match.phase === 'menu' ? null : G.gadgets));
   S('pickups', () => (G.match.phase === 'menu' ? null : pickups));
+  S('tablet', () => (G.match.phase === 'menu' ? null : G.tablet));
   S('ops', () => G.ops);
   S('humans', () => (G.match.phase === 'menu' ? null : G.humans));
   S('nav', () => G.nav);

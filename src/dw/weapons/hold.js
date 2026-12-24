@@ -675,7 +675,7 @@ export class Hold {
       this.poleL(up, down);
       armIK(tg, 'L', t0, q0, pole, lw);
     }
-    this.fingers(tg.q, dt, lw, wr);
+    this.fingers(tg.q, dt, lw, this.slung ? 0 : 1); // the gun stays in the right hand while the arm is busy with the floor: down, the fingers must not open
     O?.apply(this, tg, q3, Cp);
     if (this.body) this.muscle(dt, wr);
   }
