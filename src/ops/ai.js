@@ -2974,6 +2974,7 @@ export class Brain {
       if (!(G.time - (w.pullT ?? -9) < 0.5)) w.pull = 0;
       w.pullT = G.time;
       this.wantC = 1;
+      if (!w.pull) G.acts?.play(o, 'rip', 2.3);
       if ((w.pull += dt) < 2.2) return;
       w.pull = 0;
       G.world.removeBarricade?.(w.id);

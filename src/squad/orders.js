@@ -567,6 +567,7 @@ function opener(T, B, o, dt) {
   d.w1 ||= P.c.clone().setY(P.c.y + 1.2);
   B.watch = d.w1;
   B.lockAim = true;
+  if (soft && d.hit == null) G.acts?.play(o, 'rip', 2.4);
   if ((d.hit = (d.hit ?? 0.35) - dt) > 0) return '';
   d.hit = 0.62;
   d.n = (d.n || 0) + 1;

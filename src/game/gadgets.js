@@ -647,7 +647,7 @@ function interactions(dt) {
             // by hand it is heard next door, not all over the house. A blow with the gun is (src/tps/gun.js)
             G.emit('noise', { pos: P.pos, loud: P.crouch > 0.5 ? 0.25 : 0.4, team: side });
           },
-          { anim: 'hammer' },
+          { anim: 'rip' },
         );
       return;
     }

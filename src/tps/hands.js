@@ -164,7 +164,7 @@ export const hands = {
       O = h.over;
     if (j) {
       if (!O || (O.job && O.name !== j)) acts.play(op, j, 2, { job: op.job, loop: true });
-    } else if (O?.job) O.end = true;
+    } else if (O?.job || (O?.name === 'rip' && op.brain?.target)) O.end = true;
   },
 };
 const JOB = { plant: 'plant', defuse: 'plant', hammer: 'hammer', revive: 'revive', scan: 'scan' };

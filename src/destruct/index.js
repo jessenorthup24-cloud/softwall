@@ -2946,15 +2946,17 @@ export const world = {
     }
   },
   // ------------------------------------------------ hands and hammers
-  melee(o, dir, power = 1) {
-    const h = raycast(o, dir, 2.1);
+  // boards: only a blow at boards counts (there is a hole where he looks, and planks still around it)
+  melee(o, dir, power = 1, boards = false) {
+    const h = raycast(o, dir, 2.1),
+      pane = h?._w === 3 && h._o.barr?.on ? h._o : null; // glass with boards right behind it: one blow does for both
     for (const q of opens.values()) {
       if (!q.barr || !q.barr.on) continue;
       const p = q.p,
         dn = dir.x * p.N[0] + dir.y * p.N[1] + dir.z * p.N[2];
       if (Math.abs(dn) < 0.1) continue;
       const k = (q.barr.w - (o.x * p.N[0] + o.y * p.N[1] + o.z * p.N[2] - p.dO)) / dn;
-      if (k <= 0 || k > (h ? h.dist : 2.1)) continue;
+      if (k <= 0 || k > (h && q !== pane ? h.dist : 2.1)) continue;
       const x = o.x + dir.x * k - p.O[0],
         y = o.y + dir.y * k - p.O[1],
         z = o.z + dir.z * k - p.O[2],
@@ -2962,7 +2964,8 @@ export const world = {
         b = x * p.V[0] + y * p.V[1] + z * p.V[2];
       if (a > q.u0 && a < q.u1 && b > q.v0 && b < q.v1) {
         // swing lands on the barricade even where a board is already gone
-        const m = h || (melHit ||= { point: new V(), normal: new V() });
+        if (q === pane) shatter(pane, dir, h.u, h.v);
+        const m = (q !== pane && h) || (melHit ||= { point: new V(), normal: new V() });
         m.dist = k;
         m.point.copy(o).addScaledVector(dir, k);
         m.normal.copy(dir).negate();
@@ -2979,7 +2982,7 @@ export const world = {
         return m;
       }
     }
-    if (!h) return null;
+    if (!h || boards) return null;
     const q = h._w,
       info = { dir, energy: 0.8 + power * 0.3 };
     if (q !== 1 || power < 2) say(h, info);

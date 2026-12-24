@@ -425,10 +425,11 @@ function doMelee() {
     });
     P.shake(0.25);
     G.audio.play('meleeHit', { own: true });
-  } else if (w) {
-    G.world.melee?.(eye, a, 1);
+  } else {
+    const q = G.world.melee?.(eye, a, 1, !w) || w;
+    if (!q) return;
     P.shake(0.2);
-    G.audio.play('meleeWall', { own: true, pos: w.point });
+    G.audio.play('meleeWall', { own: true, pos: q.point.clone() });
   }
 }
 // ------------------------------------------------------------------ per frame
