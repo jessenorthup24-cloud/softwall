@@ -146,6 +146,12 @@ export function pickPost(g, rooms, o = {}) {
       }
       if (o.avoid && o.avoid.distanceTo(s.pos) < 2.2) sc -= 4;
       if (o.from) sc -= o.from.distanceTo(s.pos) * 0.16;
+      // in sight of the man he works with, a few steps away
+      if (o.mate) {
+        const d = o.mate.distanceTo(s.pos);
+        sc -= Math.max(0, d - 5.5) * 0.7;
+        if (d < 7 && G.world.los(a.copy(s.pos).setY(s.pos.y + 1.4), b.copy(o.mate).setY(o.mate.y + 1.4))) sc += 0.7;
+      }
       if (o.team) sc -= Math.min(2, nav.dangerAt(o.team, s.pos) * 0.5);
       if (sc > bs) {
         bs = sc;
@@ -188,14 +194,12 @@ export function angleTo(eye, q, out) {
 }
 // ---------------------------------------------------------------- the defence
 const STYLES = [
-  { id: 'crossfire', roles: ['anchor', 'cross', 'far', 'stairs', 'roam'], w: 1.2 },
-  { id: 'tight', roles: ['anchor', 'cross', 'far', 'farcross', 'stairs'], w: 0.8 },
-  { id: 'spread', roles: ['anchor', 'far', 'stairs', 'roam', 'cross'], w: 1 },
-  { id: 'forward', roles: ['anchor', 'forward', 'far', 'forward', 'cross'], w: 0.8 },
+  // always in pairs that cross their fire, and near enough to one another to help. The fifth man looks after whatever is left open behind them
+  { id: 'crossfire', roles: ['anchor', 'cross', 'far', 'farcross', 'link'], w: 1.2 },
+  { id: 'tight', roles: ['anchor', 'cross', 'link', 'far', 'farcross'], w: 0.8 },
+  { id: 'forward', roles: ['anchor', 'cross', 'forward', 'forward2', 'link'], w: 0.7 }, // a pair next door holds them up and then comes back
 ];
 let lastStyle = '';
-// down in the cellar a man at the foot of every stair is no contest: the spare men go up into the house and delay there
-const LOOSE = { stairs: 'roam', forward: 'roam' };
 export function defence(P, bots, site) {
   const S = new Set(site.rooms),
     into = gates.filter(g => g.rooms.filter(r => S.has(r)).length === 1 && !(g.kind === 'window' && g.floor > 1) && g.kind !== 'stairs'),
@@ -225,37 +229,45 @@ export function defence(P, bots, site) {
       .map(r => ({ r, s: gatesOf(r).length * 0.4 + (gatesOf(r).some(g => g.kind === 'stairs') ? 2.5 : 0) + rnd() * 1.5 }))
       .sort((x, y) => y.s - x.s)[0]?.r;
   let first = null,
-    second = null;
+    second = null,
+    third = null,
+    ahead = null;
+  const spot = p => (p ? p.pos : undefined);
   const order = bots.slice().sort((x, y) => x.brain.aggr - y.brain.aggr);
   order.forEach((o, i) => {
     let role = st.roles[i % st.roles.length];
-    if (site.level < 0) role = LOOSE[role] || role;
+    if (site.level < 0 && /^forward/.test(role)) role = role === 'forward' ? 'far' : 'farcross'; // nobody holds the foot of a flight of stairs
     let p = null;
     const opt = { taken, team: 'defend' };
     if (role === 'anchor' && g1) first = p = pickPost(g1, [roomOf(g1)], opt);
-    else if (role === 'cross' && g1) p = pickPost(g1, [roomOf(g1)], { ...opt, cross: first });
-    else if (role === 'far' && g2) second = p = pickPost(g2, [roomOf(g2)], opt);
-    else if (role === 'farcross' && g2) p = pickPost(g2, [roomOf(g2)], { ...opt, cross: second });
-    else if ((role === 'stairs' || role === 'forward') && hub) {
-      const gs = gatesOf(role === 'stairs' ? hub : near[(rnd() * near.length) | 0]).filter(
-        g => g.rooms.filter(r => S.has(r)).length === 0 && !used.has(g),
-      );
-      gs.sort((x, y) => (y.kind === 'stairs') * 2 - (x.kind === 'stairs') * 2 + rnd() - 0.5);
+    else if (role === 'cross' && g1) p = pickPost(g1, [roomOf(g1)], { ...opt, cross: first, mate: spot(first) });
+    else if (role === 'far' && g2) second = p = pickPost(g2, [roomOf(g2)], { ...opt, mate: spot(first) });
+    else if (role === 'farcross' && g2) p = pickPost(g2, [roomOf(g2)], { ...opt, cross: second, mate: spot(second) });
+    else if (role === 'link') {
+      // the way in nobody has yet, from somewhere near the others
+      const free = all.filter(g => ![...P.posts.values()].some(z => z?.g === g)).sort((x, y) => (y.kind !== 'window') - (x.kind !== 'window') || y.w8 - x.w8);
+      for (const g of free.slice(0, 3)) if (!p) p = pickPost(g, [roomOf(g)], { ...opt, mate: taken[taken.length - 1] });
+    } else if (/^forward/.test(role) && hub) {
+      const gs = gatesOf(hub).filter(g => g.rooms.filter(r => S.has(r)).length === 0);
+      gs.sort((x, y) => used.has(x) - used.has(y) || (y.kind === 'stairs') * 2 - (x.kind === 'stairs') * 2 + rnd() - 0.5);
       if (gs[0]) {
         used.add(gs[0]);
-        p = pickPost(gs[0], [gs[0].rooms.find(r => r && !S.has(r) && !nav.roomById(r)?.outdoor) || hub], opt);
+        p = pickPost(gs[0], [hub], { ...opt, mate: spot(ahead) });
+        ahead ||= p;
       }
     }
-    if (!p && role !== 'roam') {
+    if (!p) {
       const g = all[i % Math.max(1, all.length)];
-      p = g && pickPost(g, [roomOf(g)], opt);
+      p = g && pickPost(g, [roomOf(g)], { ...opt, mate: taken[taken.length - 1] });
     }
     if (p) {
       taken.push(p.pos);
       p.spot.used = G.time;
     }
-    o.brain.role = role === 'roam' ? 'roam' : role === 'stairs' || role === 'forward' ? 'forward' : 'anchor';
-    P.posts.set(o, p && { ...p, role, until: role === 'forward' ? G.time + 25 + rnd() * 35 : 1e9 });
+    const fw = /^forward/.test(role) && p && !S.has(p.spot.room);
+    o.brain.role = fw ? 'forward' : 'anchor';
+    if (fw) third ??= G.time + 25 + rnd() * 30; // the two of them go back together
+    P.posts.set(o, p && { ...p, role, until: fw ? third : 1e9 });
   });
 }
 // a different spot on the same or the neighbouring way in, for someone whose place is known
@@ -276,6 +288,7 @@ export function repost(P, o, site, why) {
         avoid: why === 'known' ? o.pos : null,
         from: o.pos,
         team: o.team,
+        mate: taken.slice().sort((x, y) => x.distanceTo(o.pos) - y.distanceTo(o.pos))[0],
         cross: [...(P.posts?.values() || [])].find(p => p && p.g === g),
       });
     if (p) {

@@ -82,7 +82,7 @@ function watches(out) {
   }
   return L;
 }
-function settle(men) {
+function settle(men, stay = false) {
   const P = G.player,
     out = outside(nav.room(P.pos)),
     W = watches(out),
@@ -92,9 +92,9 @@ function settle(men) {
   men.forEach((o, k) => {
     const s = slot(o),
       w = W[k % Math.max(1, W.length)];
-    let best = null,
+    let best = stay && !inLane(s.p, 0.6, 6) && hyp(s.p, P.pos) < 5 && !taken.some(q => hyp(q, s.p) < 1) ? s.p.clone() : null, // he only looked round: they look elsewhere, they do not walk
       bs = 1e9;
-    for (let ring = 0; ring < 4; ring++)
+    for (let ring = best ? 9 : 0; ring < 4; ring++)
       for (let i = 0; i < 14; i++) {
         const an = (i / 14) * 6.283 + ring * 0.22,
           R = (out ? 1.9 : 1.35) + ring * (out ? 0.95 : 0.7),
@@ -102,7 +102,8 @@ function settle(men) {
         if (i0 < 0) continue;
         nav.pos(i0, b);
         if (Math.abs(b.y - P.pos.y) > 1 || taken.some(q => hyp(q, b) < (out ? 1.8 : 1.15))) continue;
-        let c = hyp(b, o.pos) * 0.55 + Math.abs(R - (out ? 3.2 : 2.4)) * 0.25;
+        let c = hyp(b, o.pos) * 0.8 - (hyp(b, o.pos) < 0.5 ? 1.2 : 0) + // where he stands already is worth something: nobody shuffles about without need
+          Math.abs(R - (out ? 3.2 : 2.4)) * 0.25;
         for (const q of taken) c += Math.max(0, (out ? 3.6 : 2.8) - hyp(q, b)) * 1.6; // never a huddle
         if (kid && hyp(kid.pos, b) < 1.1) c += 4;
         if (inLane(b, 0.85)) c += 6;
@@ -174,7 +175,7 @@ export function update(dt, men) {
   key = k2;
   // walking a step or two inside the ring they hold does not set everyone moving
   if (mode === 'still') {
-    const far = men.some(o => hyp(slot(o).p, p) > (outside(nav.room(p)) ? 5.4 : 3.9)) || anchor.distanceTo(p) > (outside(nav.room(p)) ? 2.6 : 1.5);
+    const far = men.some(o => hyp(slot(o).p, p) > (outside(nav.room(p)) ? 5.4 : 3.9)) || anchor.distanceTo(p) > (outside(nav.room(p)) ? 2.8 : 2.2);
     if (still === 0 && far) {
       mode = 'move';
       order = men.slice().sort((x, y) => hyp(x.pos, p) - hyp(y.pos, p));
@@ -194,7 +195,7 @@ export function update(dt, men) {
       // he turned round: whoever stands in his line steps out of it, and the corners are shared out again after a big turn
       if (Math.abs(wrapAngle(P.yaw - yaw0)) > 1.2 && still > 1) {
         yaw0 = P.yaw;
-        settle(men);
+        settle(men, true);
       } else if (still > 0.4)
         for (const o of men) {
           const s = slot(o);

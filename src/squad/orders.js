@@ -1509,11 +1509,14 @@ function planPosts() {
   if (!men.length || (k === postKey && !far) || (G.time - postT < 7 && men.every(o => post.has(o)))) return;
   postKey = k;
   postT = G.time;
+  // whoever has a post near him keeps it: he looks into the next room, they do not all get up and change places for that
+  for (const [o, q] of post) if (!men.includes(o) || hyp(q.p, p) > 12 || Math.abs(q.p.y - p.y) > 1.6) post.delete(o);
   const W = nav.openings.filter(o => o.panel.kind === 'wall' && S.rooms.includes(o.rooms[0]) !== S.rooms.includes(o.rooms[1])),
     val = o => hyp(o.center, p) * 0.35 + (o.barricaded ? 3 : 0) + (o.outside ? 1 : 0) + (o.kind === 'window' ? 1 : 0);
   W.sort((x, y) => val(x) - val(y));
-  const taken = [p];
+  const taken = [p, ...[...post.values()].map(q => q.p)];
   men.forEach((o, i) => {
+    if (post.has(o)) return;
     let q = null,
       w = null;
     for (let j = 0; j < 4 && !q && W.length; j++) {
