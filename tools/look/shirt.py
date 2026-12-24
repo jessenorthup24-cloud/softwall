@@ -96,6 +96,7 @@ NARROW = .022  # the hostage's arms are nearer to the neck, src/dw/body/index.js
 JOINT[:, 0] -= NARROW
 NECK = np.array([.040, 1.497, .010])
 FLESH = [.050, .049, .046, .042, .040, .039, .036, .034]
+BENT = [.050, .050, .047, .037, .037, .040, .034, .030]  # raised and bent: a pointed elbow, the muscle below it, a thin wrist
 SLEEVE = [.053, .054, .053, .050, .048, .045, .041, .039]
 def limb(p, joints=(JOINT, JOINT * [-1, 1, 1]), thick=SLEEVE):
     """how far outside the arm, and how far down it"""
@@ -264,7 +265,7 @@ def carry(d, B, p):
     M = np.einsum('vb,bij->vij', d, B[:, :3])
     return np.einsum('vij,vj->vi', M[:, :, :3], p) + M[:, :, 3], M[:, :, :3]
 
-def body(B, p):
+def body(B, p, flesh):
     """how far outside the bare upper body in this pose"""
     mid = src[(dense[src][:, :6].sum(1) > .9) & (np.abs(pos[src, 0]) < .2)]
     inv = np.linalg.inv(B[:6])
@@ -282,9 +283,30 @@ def body(B, p):
         put = lambda b, x: B[b, :3, :3] @ x + B[b, :3, 3]
         o = (JOINT + [NARROW, 0, 0]) * m
         J.append(np.array([put(a, o[0]), put(f, o[1]), put(h, o[2])]))
-        n = put(c, NECK * m) * .5 + put(3, NECK * m) * .5
+        n = put(c, NECK * m) * .5 + put(3, NECK * m) * .5 + [0, .025 if flesh is BENT else 0, 0]
         F = join(F, stick(p, n, J[-1][0], .043, .046), .05)
-    return join(F, limb(p, J, FLESH)[0], .035)
+    if flesh is BENT:  # the crook of the arm is soft
+        arm = np.minimum(*(join(*(limb(p, [np.array(j[k:k + 2])], [np.interp(s + (k and np.linalg.norm(j[1] - j[0])), [0, .08, .16, .25, .30, .40, .47, .53], flesh) for s in [0, .08, .16, .25, .30, .40, .47, .53]])[0] for k in (0, 1)), .03) for j in J))
+        return join(F, arm, .035)
+    return join(F, limb(p, J, flesh)[0], .035)
+
+def pulled(x, B, sleeve):
+    """raised arms pull the shirt: soft folds run from each shoulder down across chest and back"""
+    out = np.zeros_like(x)
+    far = x - (B[3, :3, :3] @ [0, 1.30, ZC] + B[3, :3, 3])
+    n = far * [1, 0, 1]
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
+    for g, a in ((1, 7), (-1, 26)):
+        s = B[a, :3, :3] @ ((JOINT[0] + [NARROW, 0, 0]) * [g, 1, 1]) + B[a, :3, 3]
+        q = x - s
+        side = np.where(far[:, 2] > 0, 1, -1)
+        l = np.linalg.norm(q[:, :2], axis=1)
+        turn = np.arctan2(-q[:, 0] * g, -q[:, 1])  # 0 straight down, more towards the other side
+        wave = np.sin(turn * 9.5 + .9 * np.sin(l * 11 + side) + side * 2 + g) * .6 + np.sin(turn * 16 + 1.2 * np.sin(l * 8) - side + g * 2) * .4
+        ridge = np.clip(wave + .15, 0, 1) ** 1.3
+        amp = step(l, .09, .19) * (1 - step(l, .28, .46)) * step(turn, -.35, -.1) * (1 - step(turn, .75, 1.15)) * ~sleeve
+        out += n * (SOFT * ridge * amp)[:, None]
+    return out
 
 def cloth(V, I, d):
     n = len(V)
@@ -310,6 +332,11 @@ def cloth(V, I, d):
     band = np.maximum(band, .02 * step(along, .36, .46) * sleeve).astype(np.float32)  # friction: a sleeve does not slide back over its cuff
     out = []
     x = v = None
+    nE = len(E)
+    twice = np.vstack([con, E]).astype(np.int32)
+    mix = np.random.default_rng(1).permutation(len(twice))
+    f32 = lambda *k: np.concatenate(k).astype(np.float32)
+    all_ = lambda n, k: np.full(n, k)
     for name in POSES:  # from the hanging arms up behind the head, so that the shirt comes along as it would
         B = np.array(POSES[name]['m']).reshape(-1, 4, 4).transpose(0, 2, 1)
         want, M = carry(d, B, V + SHIFT(V, d))
@@ -319,14 +346,31 @@ def cloth(V, I, d):
         cell = .01
         dim = np.ceil((hi - lo) / cell).astype(np.int32) + 1
         g = np.stack(np.meshgrid(*(np.arange(k) for k in dim), indexing='ij'), -1).reshape(-1, 3) * cell + lo
-        G = body(B, g).astype(np.float32)
-        held = [con[order].copy(), ln[order].copy(), kin[order].copy(), kout[order].copy(), lo.astype(np.float32), want.astype(np.float32), np.array(POSES[name]['down'], np.float32)]
-        settle(n, ptr(x), ptr(band), ptr(held[5]), len(con), *(ptr(k) for k in held[:4]), ptr(G), ptr(dim), ptr(held[4]), ctypes.c_float(cell), ptr(held[6]),
-               ctypes.c_float(.004), STEPS if name in ('hang', 'up') else 110, 5, ptr(v))
-        if name.startswith('way'):
-            continue
-        was, x = x, x.copy()
-        x = x.astype(float)
+        G = body(B, g, FLESH if name == 'hang' else BENT).astype(np.float32)
+        aim, org, down, zero = want.astype(np.float32), lo.astype(np.float32), np.array(POSES[name]['down'], np.float32), np.zeros(3, np.float32)
+        def run(con, order, ln, kin, kout, grip, down, steps):
+            h = [k[order].copy() for k in (con, ln, kin, kout)]
+            settle(n, ptr(x), ptr(grip), ptr(aim), len(con), *(ptr(k) for k in h), ptr(G), ptr(dim), ptr(org), ctypes.c_float(cell), ptr(down),
+                   ctypes.c_float(.004), steps, 5, ptr(v))
+        if name == 'hang':
+            run(con, order, ln, kin, kout, band, down, STEPS)
+            # where it lies over itself, at elbow and armpit, it is drawn out once and settles again
+            run(twice, mix, f32(ln, all_(nE, 0)), f32(all_(nE, 0), all_(len(S), 0), all_(nE, .01)), f32(all_(nE, .95), all_(len(S), 0), all_(nE, .01)), band, down, 120)
+            now = np.linalg.norm(x[con[:, 0]] - x[con[:, 1]], axis=1)
+            run(con, order, f32(np.clip(now * 1.12, ln * .3, ln)), kin, kout, band, down, 700)
+        else:
+            # on the way up it is drawn smooth: where shoulder and elbow close, knitwear gives way instead of crumpling like paper
+            grip = np.maximum(np.where(band > .021, band, 0), .12 * step(along, .29, .36) * sleeve).astype(np.float32)  # the sleeve turns with the forearm in it
+            run(twice, mix, f32(ln, all_(nE, 0)), f32(all_(nE, 0), all_(len(S), 0), all_(nE, FILM)), f32(all_(nE, .95), all_(len(S), 0), all_(nE, FILM)), grip, down * .3, 110 if name != 'up' else 500)
+            if name != 'up':
+                continue
+            slack = np.where(sleeve, 1.09 + .03 * step(along, .28, .36), 1.12 - .12 * step(V[:, 1], 1.26, 1.38))  # nothing sags below the collar
+            now = np.linalg.norm(x[con[:, 0]] - x[con[:, 1]], axis=1)
+            own = f32(np.clip(now * slack[con].mean(1), ln * .3, ln * 1.02))
+            run(con, order, own, f32(all_(nE, .3), all_(len(S), .06)), f32(all_(nE, .95), all_(len(S), .04)), np.where(band > .9, grip, grip * .2).astype(np.float32), down, 900)
+        keep, x = x, x.astype(float)
+        if name == 'up':
+            x += pulled(x, B, sleeve)
         st = np.linalg.norm(x[E[:, 0]] - x[E[:, 1]], axis=1) / ln[:len(E)]
         print(name, 'stretch', np.percentile(st, [1, 10, 50, 90, 99]).round(2), 'pinned', int((band > .9).sum()), 'hem', x[V[:, 1] < 1.05].mean(0).round(2), want[V[:, 1] < 1.05].mean(0).round(2))
         f = np.cross(x[I[:, 1]] - x[I[:, 0]], x[I[:, 2]] - x[I[:, 0]])
@@ -347,11 +391,11 @@ def cloth(V, I, d):
         nr = np.einsum('vij,vj->vi', inv, N)
         out.append((rest, nr / np.linalg.norm(nr, axis=1, keepdims=True), a, x))
         print(name, 'off', np.round(np.linalg.norm(x - want, axis=1).max() * 100, 1), 'cm at most; still', np.round(np.abs(v).max(), 2), 'smallest', np.round(np.abs(np.linalg.det(M)).min(), 2))
-        x = was
+        x = keep
     return out
 
 SHIFT = lambda V, d: (d[:, [7, 8, 52, 53, 58, 66, 60, 61, 62]].sum(1) - d[:, [26, 27, 54, 55, 59, 67, 63, 64, 65]].sum(1))[:, None] * [NARROW, 0, 0]
-BEND, STEPS = .02, 1500
+BEND, STEPS, FILM, SOFT = .02, 1500, .015, .0085
 out, prev = [], {}
 for lod, cell in ((0, .013), (1, .031)):
     V, N, I = skin(cell)
@@ -368,11 +412,11 @@ for lod, cell in ((0, .013), (1, .031)):
         for rest, nr, a, _ in fine[1]:
             n2 = nr[near].mean(1)
             shape.append((V + (rest - fine[0])[near].mean(1), n2 / np.linalg.norm(n2, axis=1, keepdims=True), a[near].mean(1), None))
-    (P0, N0, hollow, _), (P1, N1, _, _) = shape
+    (P0, N0, hollow, _), (P1, N1, hollow1, _) = shape
     away, along = limb(V)
     sleeve = away < radial(V)
     trim = np.maximum(np.clip((V[:, 1] - 1.516) / .032, 0, 1) * ~sleeve, np.clip((along - .462) / .032, 0, 1) * sleeve)
-    dark = np.clip(.5 - hollow * 2.2, 0, 1)
+    dark, dark1 = (np.clip(.5 - h * 2.2, 0, 1) for h in (hollow, hollow1))
     b = bytearray(struct.pack('<HH', len(V), I.size))
     for p, n in ((P0, N0), (P1, N1)):
         b += np.round(p * 1e4).astype('<i2').tobytes() + np.round(n * 127).astype('i1').tobytes()
@@ -380,14 +424,14 @@ for lod, cell in ((0, .013), (1, .031)):
     J = np.argsort(-W, 1)[:, :4]
     X = np.round(np.take_along_axis(W, J, 1) * 255).astype(int)
     X[:, 0] += 255 - X.sum(1)
-    b += J.astype('u1').tobytes() + X.astype('u1').tobytes() + I.astype('<u2').tobytes()
+    b += J.astype('u1').tobytes() + X.astype('u1').tobytes() + I.astype('<u2').tobytes() + np.round(dark1 * 255).astype('u1').tobytes()
     out.append(base64.b64encode(bytes(b)).decode())
-    prev.update({f'P{lod}': P0, f'N{lod}': N0, f'U{lod}': P1, f'M{lod}': N1, f'W{lod}': W, f'I{lod}': I, f'D{lod}': dark, f'T{lod}': trim})
+    prev.update({f'P{lod}': P0, f'N{lod}': N0, f'U{lod}': P1, f'M{lod}': N1, f'W{lod}': W, f'I{lod}': I, f'D{lod}': dark, f'E{lod}': dark1, f'T{lod}': trim})
     print('lod', lod, len(V), 'points', len(I), 'triangles', len(b), 'bytes')
 (ROOT / 'src/body/shirt.js').write_text(
     '// The hostage\'s shirt, one piece of cloth. Written by tools/look/shirt.py.\n'
     '// Each level of detail: counts, then position (0.1 mm) and normal of every point with the arms hanging, the same with the arms up, how\n'
-    '// bright and whether it is collar or cuff, its bones and weights, the triangles.\n'
+    '// bright and whether it is collar or cuff, its bones and weights, the triangles, how bright with the arms up.\n'
     'export const SHIRT = [\n' + ''.join(f"  '{s}',\n" for s in out) + '];\n')
 if len(sys.argv) > 1:
     np.savez(sys.argv[1], **prev)

@@ -7,6 +7,8 @@ import { S } from '../dw/core/pose.js';
 import { bend, armTo, legTo, handQ } from '../dw/physics/reflex.js';
 const V = THREE.Vector3,
   dv = new V(),
+  hf = new THREE.Quaternion(),
+  cf = new THREE.Quaternion(),
   PI = Math.PI,
   OWN = { stumble: 1, falling: 1, down: 1, getup: 1, dead: 1 }, // the body decides where he is
   OUT = { falling: 1, down: 1, getup: 1 },
@@ -259,7 +261,7 @@ export function hands(c) {
   armTo(p, 'L', x, y, z, lx - fx * 0.3, -0.4, lz - fz * 0.3, 0.95, hq, w);
   p.fk();
 }
-/** the hostage: hands behind the head while held, over the head while it is loud, else they swing as they will */
+/** the hostage: hands behind the head while held and while it is loud, else they swing as they will */
 export function scared(c) {
   if (c.state !== 'up') return;
   const op = c.op,
@@ -267,21 +269,31 @@ export function scared(c) {
     want = op.held ? 1 : B?.fearT > G.time ? 0.85 : 0;
   c.fear = damp(c.fear || 0, want, want ? 7 : 4, 1 / 60);
   if (c.fear < 0.03) return;
-  const p = c.target,
-    w = smooth(c.fear),
-    yaw = c.root.yaw,
-    fx = Math.sin(yaw),
+  handsUp(c.target, c.root.yaw, smooth(c.fear), op.held);
+}
+/** hands behind the head, elbows out. tools/look/shirt.py settles the shirt in this pose too */
+export function handsUp(p, yaw, w, held) {
+  const fx = Math.sin(yaw),
     fz = Math.cos(yaw),
-    lx = fz,
-    lz = -fx,
-    h = S.J.head * 3,
-    low = op.held ? 0.03 : 0.12;
-  bend(p, S.J.neck, lx, 0, lz, 0.22 * w);
+    H = S.J.head,
+    C = S.J.chest * 4;
+  bend(p, S.J.neck, fz, 0, -fx, 0.22 * w);
+  hf.fromArray(p.wq, H * 4);
+  cf.fromArray(p.wq, C);
+  const dir = (q, x, y, z) => dv.set(x, y, z).applyQuaternion(q);
   for (const s of ['L', 'R']) {
     const g = s === 'L' ? 1 : -1;
-    bend(p, S.J['clav' + s], fx * g, 0, fz * g, (op.held ? 0.2 : 0.28) * w); // the shoulders go up with the arms
-    handQ(hq, s, -lx * g * 0.75 - fx * 0.2, 0.35, -lz * g * 0.75 - fz * 0.2, fx * 0.7, -0.5, fz * 0.7);
-    armTo(p, s, p.wp[h] + lx * g * 0.12 - fx * 0.07, p.wp[h + 1] + low, p.wp[h + 2] + lz * g * 0.12 - fz * 0.07, lx * g + fx * 0.3, -0.75, lz * g + fz * 0.3, 0.95, hq, w); // elbows hang
+    // nobody gets the hands up there without the shoulders: collar bone and shoulder blade rise and turn back with the arm
+    dir(cf, 0, 0, g);
+    bend(p, S.J['clav' + s], dv.x, dv.y, dv.z, 0.52 * w);
+    dir(cf, 0, g, 0);
+    bend(p, S.J['clav' + s], dv.x, dv.y, dv.z, 0.1 * w);
+    const [ax, ay, az] = dir(hf, -g * 0.9, 0.36, 0.1).toArray(), // the hands stay on the head wherever it turns
+      [bx, by, bz] = dir(hf, 0, -0.1, 1).toArray(),
+      [ex, ey, ez] = dir(cf, g, 0.3, -0.2).toArray(); // elbows out to the sides
+    handQ(hq, s, ax, ay, az, bx, by, bz);
+    dir(hf, g * 0.125, held ? 0.05 : 0.075, -0.085);
+    armTo(p, s, p.wp[H * 3] + dv.x, p.wp[H * 3 + 1] + dv.y, p.wp[H * 3 + 2] + dv.z, ex, ey, ez, 0.95, hq, w);
   }
   p.fk();
 }

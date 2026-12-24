@@ -210,7 +210,7 @@ export function addBare(d) {
       m = v.getUint16(2, true),
       first = M.length + n0,
       tris = 4 + n * 28,
-      up = { first, pos: new Float32Array(n * 3), nor: new Int8Array(n * 4) }, // the same points once the arms are up
+      up = { first, pos: new Float32Array(n * 3), nor: new Int8Array(n * 4), lit: b.subarray(tris + m * 2, tris + m * 2 + n) }, // the same points once the arms are up
       ix = [];
     for (let i = 0; i < n; i++) {
       const q = 4 + n * 20 + i * 4;
