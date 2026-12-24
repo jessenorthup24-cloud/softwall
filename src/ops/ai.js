@@ -2972,7 +2972,7 @@ export class Brain {
       this.burst = Math.max(1, Math.round((D < 5 ? R(6, 13) : D < 13 ? R(3, 6) : R(1.6, 3.6)) * this.sk.burst * (st.auto ? 1 : 0.5) * (n && busy(n) ? 1.6 : 1)));
     if (G.time < this.first) {
       o.aimY += R(-1, 1) * this.err * 0.7;
-      o.aimP += R(-0.4, 1) * this.err * 0.5;
+      o.aimP += R(-0.7, 0.6) * this.err * 0.5; // a hurried first shot goes wide, as often low as high
     }
     G.ops.shoot(o);
     o.ammo--;
@@ -2982,11 +2982,13 @@ export class Brain {
     this.burst--;
     const iv = 60 / (st.rpm || 600);
     this.nextShot = G.time + (st.auto ? iv : Math.max(iv, R(0.17, 0.3)));
-    this.recP += (st.recoilV || 0.01) * R(0.5, 0.85);
-    this.recY += (st.recoilH || 0.004) * R(-1, 1);
+    // the Gunsmith gives recoil in degrees per shot (src/arsenal/rules.js); the muzzle climbs by that much, not by that many radians
+    this.recP += (st.recoilV ?? 0.7) * DEG * R(0.5, 0.85);
+    this.recY += (st.recoilH ?? 0.23) * DEG * R(-1, 1);
     if (this.burst <= 0) this.pause = G.time + (R(0.13, 0.42) * (D > 10 ? 1.4 : 0.8) * (n && busy(n) ? 0.5 : 1)) / this.sk.burst;
   }
 }
+const DEG = Math.PI / 180;
 const busy = n => n.job === 'defuse'; // not for the man planting: the attack needs that chance, above all in the cellar
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
 const STILL = new Set(['hold', 'roam', 'order', 'angle', 'post', 'cover', 'check']); // watching one place, not walking: he notices sooner

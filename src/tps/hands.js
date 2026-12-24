@@ -61,8 +61,10 @@ export const hands = {
   origin(op, dir, out) {
     muzzleOf(op, m);
     a.copy(op.eye);
+    // the sights meet the line of the bullet at the man he is shooting at (his chest, not his boots), so up close the round
+    // goes where the eyes look instead of crossing that line somewhere behind him
     const T = op.brain?.target?.op || op.brain?.target,
-      L = clamp(T?.pos ? a.distanceTo(T.pos) : 9, 2.5, 40);
+      L = clamp(T?.pos ? Math.hypot(T.pos.x - a.x, T.pos.y + 1.2 - a.y, T.pos.z - a.z) : 9, 1.2, 40);
     b.copy(a).addScaledVector(dir, L).sub(m);
     const l = b.length();
     if (m.distanceToSquared(a) > 1.6 || l < 0.8) return out.copy(a);

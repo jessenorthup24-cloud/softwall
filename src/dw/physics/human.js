@@ -30,16 +30,31 @@ const deg = Math.PI / 180;
 /** muscles. f: tracking frequency Hz, z: damping ratio, T: torque limit Nm, I: carried inertia kg·m² (limb beyond the joint, straight), fr: limp friction Nm.
  *  flex:[min,max] about hinge axis (deg, + = flexion direction), side, twist: half ranges */
 export const MUSCLE = {
-  spine: { f: 5.5, z: 1, T: 420, I: 5.2, fr: 7, flex: [-28, 42], side: 26, tw: 34 },
-  chest: { f: 6, z: 1, T: 340, I: 3.2, fr: 6, flex: [-24, 36], side: 24, tw: 34 },
-  head: { f: 6, z: 0.9, T: 55, I: 0.22, fr: 1.6, flex: [-55, 58], side: 42, tw: 78 },
+  spine: { f: 5.5, z: 1, T: 420, I: 5.2, fr: 7, flex: [-22, 40], side: 20, tw: 34 },
+  chest: { f: 6, z: 1, T: 340, I: 3.2, fr: 6, flex: [-22, 30], side: 18, tw: 32 },
+  head: { f: 6, z: 0.9, T: 55, I: 0.22, fr: 1.6, flex: [-45, 45], side: 35, tw: 65 },
   clav: { f: 7, z: 1, T: 160, I: 0.9, fr: 3, flex: [-32, 32], side: 32, tw: 40 },
   arm: { f: 7.5, z: 0.9, T: 120, I: 0.55, fr: 2.2, flex: [-105, 105], side: 105, tw: 110 },
   forearm: { f: 9, z: 0.9, T: 85, I: 0.13, fr: 1.3, flex: [-52, 100], side: 16, tw: 95 },
   hand: { f: 10, z: 0.9, T: 32, I: 0.03, fr: 0.5, flex: [-80, 80], side: 45, tw: 115 },
-  thigh: { f: 8.5, z: 0.9, T: 420, I: 1.75, fr: 5, flex: [-19, 122], side: 44, tw: 50 },
-  shin: { f: 9, z: 0.85, T: 330, I: 0.34, fr: 3.4, flex: [-6, 148], side: 10, tw: 16 },
+  thigh: { f: 8.5, z: 0.9, T: 420, I: 1.75, fr: 5, flex: [-21, 122], side: 40, tw: 45 },
+  shin: { f: 9, z: 0.85, T: 330, I: 0.34, fr: 3.4, flex: [-5, 145], side: 10, tw: 12 },
   foot: { f: 10, z: 0.9, T: 210, I: 0.045, fr: 2, flex: [-48, 34], side: 26, tw: 26 },
+};
+/** a dead man's joints: no tone is left to stop a limb short of where the bone itself stops, so the soft end of every range goes.
+ *  half: half the bend range about the joint's centre (deg), side, tw: half ranges. Elbows and knees keep their hinge and lose their wobble;
+ *  the neck, the back and the shoulders stop lolling to the far end of what a living man can just reach. Only ever narrows MUSCLE. */
+export const LIMP = {
+  spine: { half: 26, side: 14, tw: 14 },
+  chest: { half: 24, side: 12, tw: 16 },
+  head: { half: 38, side: 28, tw: 42 },
+  clav: { half: 14, side: 14, tw: 10 },
+  arm: { half: 85, side: 80, tw: 60 },
+  forearm: { half: 74, side: 4, tw: 70 },
+  hand: { half: 60, side: 22, tw: 40 },
+  thigh: { half: 62, side: 26, tw: 28 },
+  shin: { half: 74, side: 3, tw: 6 },
+  foot: { half: 32, side: 16, tw: 10 },
 };
 const base = n => n.replace(/[LR]$/, '');
 const ARMI = BNAME.map(n => /^(clav|arm|forearm|hand)/.test(n));
@@ -650,7 +665,74 @@ export class Human {
     j.c.SetSwingMotorState(J.EMotorState_Off);
     j.c.SetTwistMotorState(J.EMotorState_Off);
     j.c.SetMaxFrictionTorque(this.base[i].fr * fr);
-    this.R[i].body.GetMotionProperties().SetAngularDamping(0.1);
+    this.R[i].body.GetMotionProperties().SetAngularDamping(0.3);
+  }
+  /** dead: the joints close in on LIMP and the solver works the limits harder, so a falling body cannot be wrung past them */
+  stiffen() {
+    if (this.lim) return;
+    this.lim = this.jt.map((j, i) => {
+      if (!j) return null;
+      j.c.SetNumVelocityStepsOverride(10);
+      j.c.SetNumPositionStepsOverride(4);
+      const m = MUSCLE[base(BNAME[i])],
+        l = LIMP[base(BNAME[i])];
+      return {
+        cur: [((m.flex[1] - m.flex[0]) / 2) * deg, m.side * deg, m.tw * deg],
+        to: [Math.min(l.half, (m.flex[1] - m.flex[0]) / 2) * deg, Math.min(l.side, m.side) * deg, Math.min(l.tw, m.tw) * deg],
+      };
+    });
+    this.limOpen = true;
+  }
+  /** every tick until they are there: a limit follows the limb in, and past that closes no faster than a slow ligament pull,
+   *  so a joint caught bent beyond the new range is eased back into it instead of flung */
+  narrow(dt) {
+    if (!this.limOpen) return;
+    const J = this.W.Jolt,
+      H = J.HEAPF32,
+      a = [0, 0, 0];
+    let open = false;
+    for (let i = 1; i < NB; i++) {
+      const j = this.jt[i],
+        L = this.lim[i];
+      if (!j || !L) continue;
+      const r = j.c.GetRotationInConstraintSpace(),
+        p = J.getPointer(r) >> 2;
+      let x = H[p],
+        y = H[p + 1],
+        z = H[p + 2],
+        w = H[p + 3];
+      if (w < 0) {
+        x = -x;
+        y = -y;
+        z = -z;
+        w = -w;
+      }
+      // swing-twist about the bone (constraint x): twist, then the swing about the normal (side) and about the hinge (bend)
+      const tl = Math.hypot(x, w) || 1,
+        tx = x / tl,
+        tw = w / tl,
+        sy = y * tw - z * tx,
+        sz = z * tw + y * tx,
+        sw = w * tw + x * tx;
+      a[0] = Math.abs(2 * Math.atan2(sz, sw));
+      a[1] = Math.abs(2 * Math.atan2(sy, sw));
+      a[2] = Math.abs(2 * Math.atan2(tx, tw));
+      for (let k = 0; k < 3; k++) {
+        const want = Math.max(L.to[k], Math.min(L.cur[k], Math.max(a[k] + 0.03, L.cur[k] - 0.45 * dt)));
+        if (want < L.cur[k] - 1e-4) {
+          L.cur[k] = want;
+          if (want < a[k]) this.W.bi.ActivateBody(this.R[i].body.GetID());
+          if (k === 0) j.c.SetNormalHalfConeAngle(want);
+          else if (k === 1) j.c.SetPlaneHalfConeAngle(want);
+          else {
+            j.c.SetTwistMinAngle(-want);
+            j.c.SetTwistMaxAngle(want);
+          }
+        }
+        if (L.cur[k] > L.to[k] + 1e-4) open = true;
+      }
+    }
+    this.limOpen = open;
   }
   /** simulated bodies → pose; joints without a body keep the target's locals */
   write(pose, target) {

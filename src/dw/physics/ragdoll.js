@@ -236,6 +236,7 @@ class Body {
   post(dt) {
     const { c, h } = this;
     h.read();
+    if (c.state === 'dead') h.narrow(dt);
     h.write(c.pose, this.st === 'up' && !this.over ? c.target : this.goal);
     if (c.state === 'dead' && !this.dying && this.t > 6 && !h.R[0].body.IsActive()) return;
     for (const t of G.world.thuds)
@@ -2495,6 +2496,7 @@ class Body {
     c.state = 'dead';
     emit('state', { char: c, from, to: 'dead' });
     emit('dead', { char: c, by, how });
+    h.stiffen();
     if (how === 'head') this.limpNow();
     else {
       this.dying = this.vol > 0.8 && this.volT === G.tick ? rr(0.6, 0.9) : rr(1.1, 2.4);
@@ -2526,7 +2528,8 @@ class Body {
     }
     for (const r of h.R) r.body.SetAllowSleeping(true);
     for (let i = 1; i < NB; i++)
-      h.jt[i].c.SetMaxFrictionTorque(h.base[i].fr * (/thigh|shin|foot/.test(BNAME[i]) ? 0.15 : /spine|chest/.test(BNAME[i]) ? 0.4 : 0.3));
+      h.jt[i].c.SetMaxFrictionTorque(h.base[i].fr * (/thigh|shin|foot/.test(BNAME[i]) ? 0.3 : /spine|chest/.test(BNAME[i]) ? 0.65 : 0.45));
+    h.stiffen();
     if (h.o[1] > this.gy + 0.7) {
       // standing: the knees unlock first, then everything stacks down on itself. Which way he folds is luck.
       const y = c.root.yaw,

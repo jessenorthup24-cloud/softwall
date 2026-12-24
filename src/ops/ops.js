@@ -53,8 +53,9 @@ const DEF = {
   pellets: 1,
   spreadHip: 0.035,
   spreadAds: 0.006,
-  recoilV: 0.012,
-  recoilH: 0.004,
+  recoilV: 0.7, // degrees per shot, like every build of the Gunsmith
+  recoilH: 0.23,
+  kick: 0.72,
   mag: 30,
   reload: 2.3,
   pen: 1,
