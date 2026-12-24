@@ -50,7 +50,7 @@ export class KillCam {
     if (k.bled) tag(vic.me ? 'You bled out' : 'Bled out');
     if (own) tag('Your own explosive');
     if (mate) tag('On your team');
-    el('p', 'skip', root).textContent = G.input?.touch ? 'Tap to skip' : 'Click to skip';
+    el('p', 'skip', root).textContent = G.input?.touch ? 'Tap to skip' : G.input?.device === 'pad' ? `Press ${G.pad.label('A')} to skip` : 'Click to skip';
     this.dot = el('i', 'dot', root);
     this.prog = el('i', 'pg', root);
     this.root = root;

@@ -1019,7 +1019,7 @@ function spectate(m, P) {
     txt(E.spw, s.stats?.name || G.arsenal.families?.[s.spec?.family]?.name || '');
     setIcon(E.spi, gunCls(s));
     tf(E.sph, `scaleX(${clamp(s.hp / (s.maxHp || 100), 0, 1).toFixed(2)})`);
-    txt(E.sps, (input.touch ? 'Tap' : 'Click') + ' to switch');
+    txt(E.sps, (input.touch ? 'Tap' : input.device === 'pad' ? keyHint('ok') : 'Click') + ' to switch');
   } else {
     txt(E.spn, P.killer ? nm(P.killer) + ' got you' : 'You are out');
     txt(E.spw, P.killer?.stats?.name || '');

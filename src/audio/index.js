@@ -737,6 +737,10 @@ export const audio = {
   },
   /** the wind outside and the hum of a room, for the same list */
   beds: () => [bank.get('s|windOut|0'), bank.get('s|roomTone|0')],
+  // is anything to be heard, or does the browser still wait for a first click?
+  get running() {
+    return ready && ctx.state === 'running';
+  },
   unlock() {
     if (!ready && !build()) return;
     if (ctx.state !== 'running') {

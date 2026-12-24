@@ -2,7 +2,8 @@
 // have a key, and the whole list while H or F1 is held. Mouse and keyboard, or a pad with its own names. Settings: all, minimal, off.
 import { G } from '../core/ctx.js';
 import { settings } from '../ui/settings.js';
-import { input, keyHint, PAD_KEYS, activeSlot } from '../ui/input.js';
+import { input, keyHint, activeSlot } from '../ui/input.js';
+import { pad } from '../ui/pad.js';
 const el = (c, p, h) => {
   const e = document.createElement('div');
   e.className = c;
@@ -27,13 +28,16 @@ function now() {
     M = G.match,
     k = keyHint,
     L = [],
+    second = n => (input.device === 'pad' ? 'HOLD ' : '') + k(n), // on a pad these sit behind another job
     add = (key, text, min) => key && L.push([key, text, !!min]);
   if (G.replay?.active || G.plan?.open || !(M.phase === 'prep' || M.phase === 'action')) return L;
   if (G.wheel?.open) {
     if (input.device === 'mouse') add('1 to 8', 'Pick an order');
+    if (input.device === 'pad') add('RIGHT STICK', 'Pick, let go to give it');
     add(k('orderWait'), 'Wait for my go');
-    if (input.device === 'mouse') add(k('orderWho'), 'Who');
-    add(input.device === 'pad' ? 'B' : 'ESC', 'Close');
+    add(k('orderWho'), 'Who');
+    if (input.device === 'pad') add(k('orderQuick'), 'The obvious one');
+    add(input.device === 'pad' ? k('back') : 'ESC', 'Close');
     return L;
   }
   if (P.view === 'drone') {
@@ -44,7 +48,7 @@ function now() {
     return L;
   }
   if (!P.alive) {
-    if (P.spectating) add(k('fire'), 'Next teammate', 1);
+    if (P.spectating) add(input.device === 'pad' ? k('ok') : k('fire'), 'Next teammate', 1);
     add(k('scores'), 'Scores');
     return L;
   }
@@ -72,7 +76,10 @@ function now() {
     const c = G.squad?.context?.();
     add('HOLD ' + k('orders'), c && c.kind !== 'none' && c.label ? 'Orders: ' + c.label : 'Orders');
   }
-  if (P.safe) return L;
+  if (P.safe) {
+    if (M.phase === 'prep' && input.device === 'pad') add(k('loadout'), 'Loadout');
+    return L;
+  }
   if (s && s.count > 0 && !s.armed)
     add(k('gadget'), G.input.held.gadget && THROW[s.id] ? 'Let go to throw' : THROW[s.id] || PLACE[s.id] || 'Use ' + s.name);
   if ((G.gadgets.slots || []).filter(q => q.count > 0).length > 1 && !aimd) add(k('gadgetNext'), 'Other gadget');
@@ -80,66 +87,67 @@ function now() {
     add(k('lean'), P.lean ? 'Stop leaning' : 'Lean');
     add(k('shoulder'), 'Other shoulder');
   }
+  if (M.phase === 'prep' && input.device === 'pad') add(k('loadout'), 'Loadout');
   if (P.crouch > 0.5) add(k('crouch'), 'Stand up');
-  if (modeT > 0 && (st.modes?.length || 0) > 1) add(k('mode'), 'Fire mode');
-  if (g.altAmmo > 0 && aimd) add(k('alt'), 'Launcher');
+  if (modeT > 0 && (st.modes?.length || 0) > 1) add(second('mode'), 'Fire mode');
+  if (g.altAmmo > 0 && aimd) add(second('alt'), 'Launcher');
   if (M.side === 'attack' && M.phase === 'action' && G.time - startT < 25 && G.gadgets.drone?.left > 0) add(k('drone'), 'Drone');
-  if (st.light && aimd) add(k('light'), 'Light');
+  if (st.light && aimd) add(second('light'), 'Light');
   return L;
 }
 const SHEET = [
   [
     'Move',
     [
-      ['WASD', 'Move', 'STICK'],
-      ['SHIFT', 'Sprint', 'L3'],
-      ['C', 'Crouch', 'B'],
-      ['SPACE', 'Jump, vault', 'A'],
-      ['Q E', 'Lean left, right', 'LEFT RIGHT'],
-      ['X', 'Other shoulder', 'L3 aiming'],
+      ['WASD', 'Move'],
+      ['SHIFT', 'Sprint'],
+      ['C', 'Crouch'],
+      ['SPACE', 'Jump, vault'],
+      ['Q E', 'Lean left, right'],
+      ['X', 'Other shoulder'],
     ],
   ],
   [
     'Shoot',
     [
-      ['LMB', 'Fire, hold to repeat', 'RT'],
-      ['RMB', 'Aim', 'LT'],
-      ['R', 'Reload', 'X'],
-      ['1 2', 'Swap gun, or scroll', 'Y'],
+      ['LMB', 'Fire, hold to repeat'],
+      ['RMB', 'Aim'],
+      ['R', 'Reload'],
+      ['1 2', 'Swap gun, or scroll'],
       ['B', 'Fire mode'],
       ['I', 'Launcher'],
       ['L', 'Light'],
-      ['V', 'Melee', 'R3'],
+      ['V', 'Melee'],
     ],
   ],
   [
     'Gear',
     [
-      ['F', 'Pick up, reinforce, plant, revive', 'X'],
-      ['G', 'Use gadget, set it off', 'LB'],
-      ['Z', 'Other gadget', 'RB tap'],
-      ['T', 'Drone', 'UP'],
+      ['F', 'Pick up, reinforce, plant, revive'],
+      ['G', 'Use gadget, set it off'],
+      ['Z', 'Other gadget'],
+      ['T', 'Drone'],
       ['K', 'Loadout, first 20 s'],
     ],
   ],
   [
     'Squad',
     [
-      ['HOLD Y', 'Orders wheel, or middle mouse', 'HOLD RB'],
+      ['HOLD Y', 'Orders wheel, or middle mouse'],
       ['3 to 9', 'Direct orders'],
       ['U', 'Who gets the order'],
-      ['O', 'Wait for my go', 'A in wheel'],
-      ['N', 'Go', 'DOWN'],
+      ['O', 'Wait for my go'],
+      ['N', 'Go'],
       ['J', 'Ping'],
     ],
   ],
   [
     'Screen',
     [
-      ['TAB', 'Scores', 'BACK'],
+      ['TAB', 'Scores'],
       ['M', 'Map'],
       ['H F1', 'This list'],
-      ['ESC', 'Pause', 'START'],
+      ['ESC', 'Pause'],
     ],
   ],
 ];
@@ -147,7 +155,7 @@ const kbd = s =>
   s
     .replace('/', ' ')
     .split(' ')
-    .map(x => (x === 'HOLD' ? '<em>Hold</em>' : /^[A-Z0-9]+$/.test(x) ? `<kbd>${x}</kbd>` : `<em>${x}</em>`))
+    .map(x => (x === 'HOLD' ? '<em>Hold</em>' : x === 'STICK' ? '<em>Stick</em>' : /^[^a-z]+$/.test(x) ? `<kbd>${x}</kbd>` : `<em>${x}</em>`))
     .join('');
 function build() {
   const H = document.getElementById('hud');
@@ -166,23 +174,71 @@ function build() {
   }
   return true;
 }
+// [mouse and keyboard, controller]
+const ROWS = {
+  viewer: [
+    [
+      ['SPACE', 'Pause'],
+      ['LEFT RIGHT', '3 seconds'],
+      ['&lt; &gt;', 'Last, next event'],
+      ['UP DOWN', 'Speed'],
+      ['TAB', 'Next man'],
+      ['1 2 3 4', 'Follow, helmet, eyes, free'],
+      ['R', 'Edit'],
+      ['ESC', 'Close'],
+    ],
+    [
+      ['A', 'Pause'],
+      ['LEFT RIGHT', '3 seconds'],
+      ['LT RT', 'Last, next kill'],
+      ['UP DOWN', 'Speed'],
+      ['LB RB', 'Man'],
+      ['Y', 'Camera'],
+      ['X', 'Edit'],
+      ['R3', 'Bodycam'],
+      ['VIEW', 'Hide'],
+    ],
+  ],
+  editor: [
+    [
+      ['Space', 'Play'],
+      ['C', 'Cut'],
+      ['I O', 'Start, end here'],
+      ['Del', 'Remove'],
+      ['Ctrl Z', 'Undo'],
+      ['&lt; &gt;', 'One frame'],
+      ['Tab', 'Next man'],
+      ['1 2 3 4', 'Camera'],
+      ['W A S D Q E', 'Fly'],
+    ],
+    [
+      ['Y', 'Play'],
+      ['LT RT', 'Run through'],
+      ['X', 'Cut'],
+      ['LB RB', 'Clip'],
+      ['VIEW', 'Undo'],
+      ['MENU', 'Export'],
+      ['Right stick', 'Camera'],
+      ['UP DOWN LEFT RIGHT', 'Buttons'],
+      ['B', 'Back'],
+    ],
+  ],
+};
+let rv = null; // the row that is up
+G.on('device', () => rv?.p.isConnected && keys.viewer(rv.p, rv.what));
 export const keys = {
   open: false,
   /** the whole list, while the key is down */
   sheet(on) {
-    on = !!on && input.device !== 'touch' && G.match.phase !== 'menu';
+    on = !!on && input.device === 'mouse' && G.match.phase !== 'menu';
     if (on === this.open) return;
     this.open = on;
     if (on) {
       sheet?.remove();
-      const pad = input.device === 'pad';
       sheet = el(
         't3sheet',
         document.getElementById('hud'),
-        SHEET.map(([h, r]) => {
-          const L = r.filter(x => !pad || x[2]);
-          return L.length ? `<section><h4>${h}</h4>${L.map(x => `<p><span>${kbd(pad ? x[2] : x[0])}</span>${x[1]}</p>`).join('')}</section>` : '';
-        }).join(''),
+        SHEET.map(([h, r]) => `<section><h4>${h}</h4>${r.map(x => `<p><span>${kbd(x[0])}</span>${x[1]}</p>`).join('')}</section>`).join(''),
       );
     } else {
       sheet?.remove();
@@ -190,34 +246,25 @@ export const keys = {
     }
   },
   now,
-  /** the replay's own row of keys, under its buttons */
-  viewer(p) {
+  /** the replay's own row of keys, under its buttons. what: viewer or editor */
+  viewer(p, what = 'viewer') {
+    rv = { p, what };
+    p.querySelector(':scope>.t3rv')?.remove();
     if (input.device === 'touch' || (settings.keyHints || 'all') === 'off') return;
-    const L =
-      input.device === 'pad'
-        ? []
-        : [
-            ['SPACE', 'Pause'],
-            ['LEFT RIGHT', '3 seconds'],
-            ['&lt; &gt;', 'Last, next event'],
-            ['UP DOWN', 'Speed'],
-            ['TAB', 'Next man'],
-            ['1 2 3 4', 'Follow, helmet, eyes, free'],
-            ['R', 'Edit'],
-            ['ESC', 'Close'],
-          ];
-    if (L.length)
-      el(
-        't3rv',
-        p,
-        L.map(
+    const c = input.device === 'pad' ? x => pad.label(x) : x => x;
+    el(
+      't3rv',
+      p,
+      ROWS[what][input.device === 'pad' ? 1 : 0]
+        .map(
           ([k, n]) =>
             `<span>${k
               .split(' ')
-              .map(x => `<kbd>${x}</kbd>`)
+              .map(x => (/^[A-Z][a-z]+$/.test(x) && input.device === 'pad' ? `<em>${x}</em>` : `<kbd>${c(x)}</kbd>`))
               .join('')}<b>${n}</b></span>`,
-        ).join(''),
-      );
+        )
+        .join(''),
+    );
   },
   update(dt) {
     if (!strip && !build()) return;
@@ -236,7 +283,7 @@ export const keys = {
     const L = show && !this.open ? now().filter(r => mode === 'all' || r[2]) : [];
     if (show && mode === 'all' && L.length && L.length < 6 && input.device === 'mouse' && G.player.alive && !G.wheel?.open)
       L.push(['HOLD H', 'All keys']);
-    const k = L.map(r => r[0] + r[1]).join('|') + mode;
+    const k = L.map(r => r[0] + r[1]).join('|') + mode + input.device;
     if (k !== last) {
       last = k;
       rows.forEach((e, i) => {
@@ -251,4 +298,3 @@ export const keys = {
     }
   },
 };
-void PAD_KEYS;

@@ -130,7 +130,8 @@ export class Viewer {
       this.body ? 'on' : '',
     );
     el('span', 'lb', bc).textContent = 'Bodycam';
-    const rims = ib(
+    this.bodycam = bc;
+    const rims = (this.outlines = ib(
       top,
       'op',
       'Outlines and names',
@@ -139,7 +140,7 @@ export class Viewer {
         b.classList.toggle('on', s.cast.rims);
       },
       s.cast.rims ? 'on' : '',
-    );
+    ));
     if (this.onEdit) {
       const b = btn(top, 'Edit', () => this.edit(), 'sm hot');
       b.setAttribute('aria-label', 'Edit this replay and save it as a video');
@@ -456,7 +457,7 @@ export class Viewer {
       const kx = (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0) + this.stick.x,
         kz = (K.has('KeyS') ? 1 : 0) - (K.has('KeyW') ? 1 : 0) + this.stick.y,
         ky = (K.has('KeyE') ? 1 : 0) - (K.has('KeyQ') ? 1 : 0) + this.lift,
-        sp = K.has('ShiftLeft') ? 9 : 4.6,
+        sp = K.has('ShiftLeft') || this.fast ? 9 : 4.6,
         cp = Math.cos(this.fp),
         c = Math.cos(this.fy),
         n = Math.sin(this.fy);
@@ -475,7 +476,7 @@ export class Viewer {
     if (this.mode === 'helmet') return void s.helmet(this.i);
     if (this.mode === 'eyes') return void s.eyes(this.i, G.player.baseFov);
     const want = a.yaw + this.ofs;
-    this.yaw = this.snap ? want : this.yaw + wrapAngle(want - this.yaw) * (this.ptr.size ? 1 : 1 - Math.exp(-7 * dt));
+    this.yaw = this.snap ? want : this.yaw + wrapAngle(want - this.yaw) * (this.ptr.size || this.hand ? 1 : 1 - Math.exp(-7 * dt));
     s.orbit(this.i, this.yaw, this.pitch, this.dist, this.snap);
   }
   show() {

@@ -418,7 +418,7 @@ function doVault(P, dt) {
     land.v -= 0.15;
   }
 }
-// ---- touch aim assist: slows the look near a visible enemy, with a light rotational pull while moving or firing
+// ---- aim assist for thumbs, on glass and on a stick: slows the look near a visible enemy, with a light rotational pull while moving or firing
 const aim = new V(),
   toT = new V(),
   head = new V();
@@ -427,7 +427,8 @@ let aaVis = false,
   aaOp = null;
 function aimAssist(dt, I) {
   const set = I.settings || {};
-  if (!I.touch || set.aimAssist === false || !G.ops.list) return 1;
+  const stick = I.device === 'pad';
+  if (!(I.touch ? set.aimAssist !== false : stick && set.padAssist !== false) || !G.ops.list) return 1;
   const P = player;
   aim.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
   let best = null,
@@ -467,7 +468,7 @@ function aimAssist(dt, I) {
       tp = Math.atan2(toT.y, Math.hypot(toT.x, toT.z));
     let dy = ty - P.viewYaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    const pull = (P.ads > 0.5 ? 2.6 : 1.4) * k * dt;
+    const pull = (P.ads > 0.5 ? 2.6 : 1.4) * (stick ? 0.6 : 1) * k * dt; // a stick needs less help than a thumb on glass
     P.yaw += dy * pull;
     P.pitch += (tp - P.viewPitch) * pull * 0.6;
   }

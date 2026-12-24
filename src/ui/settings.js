@@ -40,6 +40,12 @@ export const DEFAULTS = {
   gyro: false,
   gyroSens: 1,
   haptics: true,
+  padSens: 1, // controller: right stick
+  padAds: 0.6,
+  padDead: 0.12, // how far a stick moves before it counts
+  padAssist: true,
+  padNames: 'auto', // which names the button hints use: auto, xbox, ps
+  rumble: true,
   volume: 0.9,
   music: 0.55,
   fov: 74,
@@ -140,6 +146,7 @@ export function el(tag, cls, parent, html) {
   return e;
 }
 export function buzz(p) {
+  if (G.input?.device === 'pad') return void G.pad?.buzz(p);
   if (!settings.haptics || !G.input?.touch) return;
   try {
     navigator.vibrate?.(p);

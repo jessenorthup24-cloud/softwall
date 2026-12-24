@@ -692,6 +692,7 @@ function setLevel(l, flip) {
   }
 }
 function hint(t, bad) {
+  if (G.input?.device === 'pad') t = t.replace(/^Drag/, `Hold ${G.pad.label('A')} and drag`).replace('Tap the line', `Press ${G.pad.label('A')} on the line`);
   if (S.hintT !== t) {
     S.hintT = t;
     ctl.hint.textContent = t;
@@ -1002,6 +1003,7 @@ function list() {
       dirty |= 2;
     });
   }
+  caps(ctl.men, 'LB', 'RB');
   const any = S.men.some(m => m.plan.raw.length);
   ctl.undo.disabled = !S.hist.length;
   ctl.clr.disabled = !S.sel.plan.raw.length;
@@ -1026,6 +1028,36 @@ function tabs() {
 const ptr = new Map(),
   KEYS = {};
 let space = false;
+// Q and E: a floor down, up. Everything else is the button that carries the letter
+function does(k) {
+  if (k === 'Q' || k === 'E') {
+    const L = [...ctl.tabs.children],
+      b = L[L.findIndex(q => q._l === S.level) + (k === 'Q' ? 1 : -1)];
+    b?.click();
+  } else if (KEYS[k] && !KEYS[k].disabled && KEYS[k].style.display !== 'none') KEYS[k].click();
+  else return false;
+  return true;
+}
+// the letters on the buttons, or what the controller has for them
+const PADS = { Z: 'X', Enter: 'Y', K: 'VIEW' };
+function names() {
+  const p = G.input?.device === 'pad';
+  for (const k in KEYS) {
+    const e = KEYS[k].querySelector('kbd');
+    if (!e) continue;
+    e.textContent = p ? (PADS[k] ? G.pad.label(PADS[k]) : '') : k;
+    e.style.display = e.textContent ? '' : 'none';
+  }
+  if (S) {
+    caps(ctl.men, 'LB', 'RB');
+    caps(ctl.tabs, 'LT', 'RT');
+  }
+}
+// under a list: the two buttons of the controller that go through it
+function caps(at, a, b) {
+  at.querySelector('.pdc')?.remove();
+  if (G.input?.device === 'pad') el('div', 'pdc', at, `<kbd>${G.pad.label(a)}</kbd><kbd>${G.pad.label(b)}</kbd>`);
+}
 function keys(e) {
   if (!S || G.paused || G.menu?.blocking || G.brief?.loadoutOpen || e.ctrlKey !== (e.ctrlKey && e.code === 'KeyZ') || e.metaKey || e.altKey) return;
   const k = e.code === 'NumpadEnter' ? 'Enter' : e.code.replace(/^(Key|Digit)/, ''),
@@ -1036,12 +1068,7 @@ function keys(e) {
   else if (e.code === 'Space') space = true;
   else if (e.repeat) return;
   else if (m) m.click();
-  else if (k === 'Q' || k === 'E') {
-    const L = [...ctl.tabs.children],
-      b = L[L.findIndex(q => q._l === S.level) + (k === 'Q' ? 1 : -1)];
-    b?.click();
-  } else if (KEYS[k] && !KEYS[k].disabled && KEYS[k].style.display !== 'none') KEYS[k].click();
-  else return;
+  else if (!does(k)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }
@@ -1399,6 +1426,10 @@ export const board = {
     ink.addEventListener('pointerup', up);
     ink.addEventListener('pointercancel', up);
     root.addEventListener('contextmenu', e => e.preventDefault());
+    G.on('device', () => {
+      names();
+      if (S) idleHint();
+    });
     addEventListener('keydown', keys, true);
     addEventListener('keyup', e => e.code === 'Space' && (space = false), true);
     root.addEventListener('touchstart', e => e.target === ink && e.preventDefault(), { passive: false });
@@ -1430,6 +1461,7 @@ export const board = {
     S.home = S.level = levelAt(you.pos.y);
     S.saved = !!store.get(key(), null);
     S.mw = 0;
+    names();
     root.classList.add('on');
     root.parentNode.classList.add('planning');
     root.className = 'on ' + side;
@@ -1444,6 +1476,7 @@ export const board = {
         setLevel(l.id, true);
       });
     }
+    caps(ctl.tabs, 'LT', 'RT');
     ctl.gt.textContent = side === 'attack' ? 'Go' : 'Ready';
     ctl.go.disabled = false;
     ctl.none.firstChild.textContent = side === 'attack' ? 'Skip, follow me' : 'Skip the plan';
@@ -1497,6 +1530,41 @@ export const board = {
     if (dirty & 1) paintBg();
     if (dirty & 2) paintInk();
     dirty = 0;
+  },
+  // ---- for the controller's cursor
+  key: k => !!S && does(k),
+  man(d) {
+    const L = ctl.men.children;
+    L[(S.men.indexOf(S.sel) + d + S.men.length) % S.men.length]?.click();
+  },
+  zoom: (x, y, k) => S && zoomAt(x, y, S.zoom * k),
+  // the cursor pushes against the edge of a zoomed plan
+  push(x, y, dx, dy) {
+    if (!S || S.zoom <= 1.001) return;
+    const r = S.rect,
+      m = 30 * M.s,
+      px = (x < r.x0 + m && dx < 0) || (x > r.x1 - m && dx > 0) ? dx : 0,
+      py = (y < r.y0 + m && dy < 0) || (y > r.y1 - m && dy > 0) ? dy : 0;
+    if (!px && !py) return;
+    S.tx -= px;
+    S.ty -= py;
+    hold();
+    dirty = 3;
+  },
+  // everything on the board that can be taken hold of, the chosen man first
+  spots() {
+    const L = [];
+    if (!S) return L;
+    if (S.level === S.home) for (const m of [S.sel, ...S.men.filter(q => q !== S.sel)]) L.push([SX(m.at.x), SY(m.at.z)]);
+    for (const q of S.sel.plan.stops) {
+      if (q.l !== S.level) continue;
+      L.push([PX(q), PY(q)]);
+      if (!q.cross && AIMED[q.k] && q.aim) {
+        const k = knob(q);
+        L.push([SX(k[0]), SY(k[1])]);
+      }
+    }
+    return L;
   },
   // for tests: UI coordinates of a world point on the floor shown
   at: p => [PX(p), PY(p)],

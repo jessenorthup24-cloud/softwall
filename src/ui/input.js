@@ -3,7 +3,8 @@ import { settings, saveSettings, M, px, py, el, buzz } from './settings.js';
 import { icon, setIcon } from './icons.js';
 import '../fx/screen.js';
 import { gyro, startGyro, stopGyro, takeGyro, gateGyro, resumeGyro } from './gyro.js';
-/* Two-thumb touch, mouse + keyboard and gamepad, all feeding G.input. One layer receives every touch and routes it by pointer id:
+import { pad, B } from './pad.js';
+/* Two-thumb touch, mouse + keyboard and controller (pad.js reads it), all feeding G.input. One layer receives every touch and routes it by pointer id:
    nearest button wins, then the left 42% is the floating stick, the rest is look. Right-hand buttons can be dragged to look while held. */
 // layout units: 1 = 1 css px on an 844x390 phone. a: anchor side, x: distance from that side, y: distance from the bottom, r: radius
 export const BUTTONS = {
@@ -142,7 +143,7 @@ export const input = {
   update(dt) {
     clock += dt;
     takeGyro(this.gyro);
-    pad(dt);
+    padPlay();
     const H = this.held;
     if (!isPlay()) {
       if (ptr.size || fireSrc || keys.size || shoot.on) releaseAll();
@@ -177,10 +178,10 @@ export const input = {
         stick.className = 'stick';
       }
     }
-    if (padOn && this.device === 'pad') {
-      if (padS.mx || padS.my) {
-        x = padS.mx;
-        y = padS.my;
+    if (padS.on) {
+      if (pad.L.m) {
+        x = pad.L.x;
+        y = -pad.L.y;
       }
       sprint ||= padS.sprint;
     }
@@ -231,7 +232,7 @@ function releaseAll() {
     input.toggles.ads = false;
   }
   input.held.fire = input.held.action = false;
-  padS.fire = padS.action = padS.sprint = false;
+  padDrop();
   if (wheel) {
     wheel = null;
     G.hud.gadgetWheel?.(null);
@@ -240,13 +241,15 @@ function releaseAll() {
   for (const k in btnEl) btnEl[k].classList.remove('dn');
 }
 
-function setDevice(d) {
+export function setDevice(d) {
   if (input.device === d) return;
+  if (input.device === 'pad') padDrop();
   input.device = d;
   input.touch = d === 'touch';
   const c = document.documentElement.classList;
   c.toggle('touch', input.touch);
   c.toggle('desk', !input.touch);
+  c.toggle('pad', d === 'pad');
   G.emit('device', d);
 }
 
@@ -313,7 +316,7 @@ export function buildInput(root) {
       if (isPlay()) G.menu?.pause?.();
     }
   });
-  addEventListener('pointerdown', e => setDevice(e.pointerType === 'mouse' ? 'mouse' : 'touch'), true);
+  addEventListener('pointerdown', e => e.pointerId !== PAD_ID && setDevice(e.pointerType === 'mouse' ? 'mouse' : 'touch'), true);
   addEventListener(
     'pointermove',
     e => {
@@ -322,11 +325,12 @@ export function buildInput(root) {
     true,
   );
   desktop();
-  setDevice(
-    matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer:fine)').matches) ? 'touch' : 'mouse',
-  );
+  setDevice(ownDevice());
   if (settings.gyro) resumeGyro();
 }
+/** what he plays with when the controller is gone */
+export const ownDevice = () =>
+  matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer:fine)').matches) ? 'touch' : 'mouse';
 function geo(id) {
   const b = BUTTONS[id],
     c = settings.buttonLayout?.[id] || PRESETS[settings.layoutPreset]?.[id] || {},
@@ -1116,126 +1120,160 @@ function desktop() {
     if (e.code === 'Tab') G.hud.scoreboard?.(false);
   });
 }
-// ------------------------------------------------------------------ gamepad (standard mapping)
-let padOn = false;
-const padS = { mx: 0, my: 0, fire: false, action: false, sprint: false, ads: false, sb: false },
-  pb = [];
-addEventListener('gamepadconnected', () => {
-  padOn = true;
-});
-addEventListener('gamepaddisconnected', () => {
-  padOn = false;
-  padS.fire = padS.action = padS.sprint = false;
-  padS.mx = padS.my = 0;
-});
-function pad(dt) {
-  if (!padOn) return;
-  let g = null;
-  try {
-    for (const q of navigator.getGamepads())
-      if (q && q.connected && q.mapping === 'standard') {
-        g = q;
-        break;
-      }
-  } catch {
-    padOn = false;
-  }
-  if (!g) return;
-  const dz = (a, b) => {
-      const l = Math.hypot(a, b);
-      if (l < 0.16) return [0, 0];
-      const k = Math.min(1, (l - 0.16) / 0.8) / l;
-      return [a * k, b * k];
-    },
-    B = i => (g.buttons[i]?.value || 0) > 0.35,
-    E = i => {
-      const n = B(i),
-        was = pb[i];
-      pb[i] = n;
-      return n && !was;
-    },
-    [lx, ly] = dz(g.axes[0], g.axes[1]),
-    [rx, ry] = dz(g.axes[2], g.axes[3]);
-  padS.mx = lx;
-  padS.my = -ly;
-  if (lx || ly || rx || ry || g.buttons.some(b => b.pressed)) setDevice('pad');
-  if (input.device !== 'pad') {
-    padS.fire = padS.action = padS.sprint = false;
-    return;
-  }
-  if (!isPlay()) {
-    if (E(9) || E(1)) G.menu?.escape?.();
-    return;
-  }
-  const l = Math.hypot(rx, ry),
-    k = (0.35 + 0.65 * l * l) * 3.4 * settings.sens * dt * (1 + (settings.adsSens * 0.6 - 1) * (G.player.ads || 0)),
+// ------------------------------------------------------------------ controller, in the round. Everything outside of it is padui.js
+export const PAD_ID = 7331; // the pointer the pad's cursor on the whiteboard moves
+const padS = { on: false, fire: false, action: false, sprint: false, ads: false, scores: false, rb: 0, edge: 0 },
+  LONG = 0.35, // s: held this long, some buttons do their second job
+  TURN = 3.3, // radians a second at full stick
+  REST = 0.14; // s: X shorter than this reloads, longer it works on what is in front of him
+// let go of everything it holds
+function padDrop() {
+  const S = padS;
+  if (S.ads && settings.adsHold) input.toggles.ads = false;
+  if (S.scores) G.hud.scoreboard?.(false);
+  if (G.wheel?.mode === 'pad') G.wheel.close(true);
+  S.on = S.fire = S.action = S.sprint = S.ads = S.scores = false;
+  S.rb = S.edge = 0;
+  gHeld = false;
+}
+function padPlay() {
+  const S = padS,
+    P = G.player,
     T = input.toggles,
-    f = B(7),
-    a = B(6),
-    sb = B(8);
-  // right bumper: hold for the orders wheel, a short press is the other gadget
-  const rb = B(5),
     W = G.wheel;
-  if (rb !== padS.rb) {
-    padS.rb = rb;
-    if (rb) {
-      padS.rbT = performance.now();
-      W?.begin('pad');
-    } else if (performance.now() - padS.rbT < 200 && !(W?.held > padS.rbT)) {
-      W?.close(true);
-      input.press('gadgetNext');
-    } else W?.done();
+  if (!pad.play || input.device !== 'pad' || !isPlay()) {
+    if (S.on) padDrop();
+    return;
+  }
+  S.on = true;
+  S.fire = S.action = false;
+  const { hit, up, down, held } = pad;
+  if (hit(B.MENU)) return void G.menu?.pause?.();
+  // scores while it is held. In the first 20 seconds a short press opens the loadout instead
+  const prep = G.match.phase === 'prep',
+    sc = down(B.VIEW) && (!prep || held(B.VIEW) > 0.22);
+  if (sc !== S.scores) G.hud.scoreboard?.((S.scores = sc));
+  if (prep && up(B.VIEW) && !S.shown) G.brief?.openLoadout?.();
+  S.shown = sc;
+  if (!P.alive) {
+    if (hit(B.A) || hit(B.RT) || hit(B.RB)) input.press('fire'); // the next teammate
+    else if (hit(B.LB)) input.press('fire');
+    padLook(false);
+    return;
+  }
+  // right bumper: held it is the orders wheel, a short press is the other gadget
+  if (hit(B.RB)) S.rb = 1;
+  if (S.rb === 1 && down(B.RB) && (held(B.RB) > 0.13 || pad.R.m > 0.5)) S.rb = W?.begin('pad') ? 2 : 3;
+  if (S.rb === 2 && !W?.open) S.rb = 4; // closed again while he still holds it
+  if (up(B.RB) || (S.rb && !down(B.RB))) {
+    if (S.rb === 2) W.done();
+    else if (S.rb === 1 || S.rb === 3) input.press('gadgetNext');
+    S.rb = 0;
   }
   if (W?.mode === 'pad') {
-    W.stick(rx, ry);
-    if (E(14)) W.cycle(-1);
-    if (E(15)) W.cycle(1);
-    if (E(0)) W.toggleWait();
-    if (E(12)) W.special();
-    if (E(1)) W.close();
+    W.stick(pad.R.x, pad.R.y);
+    if (hit(B.LEFT)) W.cycle(-1);
+    if (hit(B.RIGHT)) W.cycle(1);
+    if (hit(B.A)) W.toggleWait();
+    if (hit(B.UP)) W.special();
+    if (hit(B.X)) {
+      W.close(true);
+      W.quick();
+    } else if (hit(B.B)) W.close();
     return;
   }
-  input.look.x -= rx * k;
-  input.look.y -= ry * k * 0.75 * (settings.invert ? -1 : 1);
-  if (f && !padS.fire) {
+  padLook(T.ads);
+  const drone = inDrone(),
+    safe = isSafe();
+  if (safe && (hit(B.LB) || hit(B.R3) || hit(B.Y) || (hit(B.X) && !G.prompt))) G.hud.safePulse?.();
+  // aim and fire, each on its own trigger
+  if (hit(B.RT)) {
     input.press('fire');
     fireLatch = 2;
+    S.sprint = false;
   }
-  padS.fire = f;
-  if (a !== padS.ads) {
-    padS.ads = a;
-    T.ads = a;
+  S.fire = down(B.RT);
+  if (settings.adsHold) {
+    const a = down(B.LT);
+    if (a !== S.ads) T.ads = S.ads = a;
+  } else if (hit(B.LT)) T.ads = !T.ads;
+  if (hit(B.LT)) S.sprint = false;
+  if (hit(B.A)) input.press('jump');
+  if (hit(B.B)) {
+    if (gHeld) gHeld = false; // changed his mind about the throw
+    else {
+      T.crouch = !T.crouch;
+      S.sprint = false;
+    }
   }
-  if (E(0)) input.press('jump');
-  if (E(1)) T.crouch = !T.crouch;
-  if (E(2)) input.press(G.prompt ? 'action' : 'reload');
-  padS.action = B(2) && !!G.prompt;
-  if (E(3)) input.press('swap');
-  const lb = B(4);
-  if (lb !== padS.lb) {
-    padS.lb = lb;
-    if (lb && G.gadgets.throwable?.()) gHeld = true;
-    else if (lb || gHeld) {
+  // X: work on what is in front of him while it is held, else reload
+  if (hit(B.X)) {
+    S.x = G.prompt ? 1 : 2;
+    if (S.x === 2) input.press('reload');
+  }
+  S.action = down(B.X) && !!G.prompt && held(B.X) > REST;
+  if (S.action) S.x = 2;
+  if (up(B.X)) {
+    if (S.x === 1) input.press(G.prompt?.kind === 'vault' ? 'action' : 'reload');
+    S.x = 0;
+  }
+  // Y: swap. Held, the launcher under the barrel, when there is one
+  if (G.gun.altAmmo == null) hit(B.Y) && input.press('swap');
+  else tapHold(B.Y, 'y', () => input.press('swap'), () => input.press('alt'));
+  // left bumper: use the gadget. Something to throw is aimed while it is held
+  if (hit(B.LB) && !safe) {
+    if (G.gadgets.throwable?.()) gHeld = S.lb = true;
+    else input.press('gadget');
+  }
+  if (up(B.LB)) {
+    if (gHeld) {
       gHeld = false;
       input.press('gadget');
     }
+    S.lb = false;
   }
-  if (E(13)) W?.go();
-  if (E(11)) input.press('melee');
-  if (E(10)) {
-    if (G.player.ads > 0.4) shoulder();
-    else padS.sprint = true;
+  if (hit(B.R3)) input.press('melee');
+  if (hit(B.L3)) {
+    if (P.ads > 0.4 || pad.L.m < 0.3) shoulder();
+    else {
+      S.sprint = true;
+      T.crouch = false;
+    }
   }
-  if (padS.my < 0.5) padS.sprint = false;
-  if (E(14)) input.leanDir = input.leanDir < 0 ? 0 : -1;
-  if (E(15)) input.leanDir = input.leanDir > 0 ? 0 : 1;
-  if (E(12)) input.press('drone');
-  if (E(9)) G.menu?.pause?.();
-  if (sb !== padS.sb) {
-    padS.sb = sb;
-    G.hud.scoreboard?.(sb);
+  if (settings.autoSprint && -pad.L.y > 0.96 && !T.ads && !T.crouch && !down(B.RT)) S.sprint = true;
+  if (-pad.L.y < 0.5) S.sprint = false;
+  if (hit(B.LEFT)) input.leanDir = input.leanDir < 0 ? 0 : -1;
+  if (hit(B.RIGHT)) input.leanDir = input.leanDir > 0 ? 0 : 1;
+  tapHold(B.UP, 'u', () => input.press('drone'), drone ? null : () => G.gun.toggleLight?.());
+  if (hit(B.DOWN) && W?.go()) S.d = 2;
+  else tapHold(B.DOWN, 'd', () => G.hud.ping?.(M.w / 2, M.h / 2), drone ? null : () => G.gun.cycleMode?.());
+}
+// one button, two jobs: the first when it is let go early, the second once it has been held
+function tapHold(b, k, tap, long) {
+  if (pad.hit(b)) padS[k] = 1;
+  if (padS[k] === 1 && long && pad.down(b) && pad.held(b) > LONG) {
+    padS[k] = 2;
+    long();
+  }
+  if (!pad.down(b)) {
+    if (padS[k] === 1 && pad.up(b)) tap();
+    padS[k] = 0;
   }
 }
+// the right stick: fine near the middle, quick at the edge, and quicker still when it is kept there
+function padLook(ads) {
+  const R = pad.R,
+    dt = pad.dt;
+  padS.edge = R.m > 0.97 && !ads ? Math.min(1, padS.edge + dt / 0.4) : 0;
+  if (!R.m) return;
+  const c = R.m * (0.35 + 0.65 * R.m * R.m),
+    aim = 1 + (settings.padAds * ((G.gun.zoom || 1) >= 2 ? settings.scopeSens : 1) - 1) * (G.player.ads || 0),
+    k = (c / R.m) * TURN * settings.padSens * aim * (1 + 0.6 * padS.edge) * dt;
+  input.look.x -= R.x * k;
+  input.look.y -= R.y * k * 0.72 * (settings.invert ? -1 : 1);
+}
+/** degrees a second with the stick all the way over, for the settings screen */
+export const padTurn = m => m * (0.35 + 0.65 * m * m) * TURN * settings.padSens * 57.296;
 // ------------------------------------------------------------------ gyro aim (off by default). gyro.js reads the sensor and says why when it cannot
 gateGyro(() => settings.gyro && isPlay() && !G.replay?.active && (settings.gyro !== 'ads' || input.toggles.ads));
 export async function enableGyro(v) {
@@ -1276,31 +1314,43 @@ export function shoulder() {
   G.cam3.swap();
   buzz(8);
 }
-export const PAD_KEYS = {
+// what does what on the controller, by the names in pad.js
+const PAD_KEYS = {
   action: 'X',
   gadget: 'LB',
   gadgetNext: 'RB',
   swap: 'Y',
   reload: 'X',
   drone: 'UP',
-  pause: 'START',
+  ping: 'DOWN',
+  pause: 'MENU',
   orders: 'RB',
   go: 'DOWN',
   orderWait: 'A',
+  orderWho: 'LEFT RIGHT',
+  orderQuick: 'X',
   crouch: 'B',
   jump: 'A',
   melee: 'R3',
   ads: 'LT',
   fire: 'RT',
-  lean: 'LEFT/RIGHT',
+  lean: 'LEFT RIGHT',
   shoulder: 'L3',
   sprint: 'L3',
-  scores: 'BACK',
+  scores: 'VIEW',
+  light: 'UP',
+  mode: 'DOWN',
+  alt: 'Y',
   move: 'STICK',
+  loadout: 'VIEW',
+  ok: 'A',
+  back: 'B',
 };
 export const keyHint = n =>
   input.device === 'pad'
-    ? PAD_KEYS[n]
+    ? PAD_KEYS[n]?.split(' ')
+        .map(x => pad.label(x))
+        .join(' ')
     : {
         action: 'F',
         gadget: 'G',

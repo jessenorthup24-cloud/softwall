@@ -1,6 +1,7 @@
 import { G } from '../core/ctx.js';
 import { el, measure, settings, M, px, py } from './settings.js';
-import { buildInput, input, place, goFullscreen } from './input.js';
+import { buildInput, input, place, goFullscreen, ownDevice } from './input.js';
+import { buildPadUI } from './padui.js';
 import { buildHud, hud } from './hud.js';
 import { buildMenu, menu } from './menu.js';
 import { setTier } from '../core/quality.js';
@@ -22,6 +23,7 @@ export function initUI() {
   buildInput(root);
   buildHud(root);
   buildMenu(root);
+  buildPadUI(root);
   const rot = el(
     'div',
     '',
@@ -36,7 +38,7 @@ export function initUI() {
   let wasP = false;
   const layout = () => {
     measure(root);
-    const p = M.portrait && !M.sideways && input.touch;
+    const p = M.portrait && !M.sideways && (input.touch || (input.device === 'pad' && ownDevice() === 'touch'));
     root.classList.toggle('portrait', p);
     if (p && !wasP && G.match.phase !== 'menu') menu.pause?.();
     wasP = p;

@@ -6,6 +6,7 @@ import { input, keyHint } from './input.js';
 const T = () => input.touch,
   A = () => (settings.layoutPreset === 'left' ? 'Right' : 'Left'),
   B = () => (settings.layoutPreset === 'left' ? 'left' : 'right'),
+  C = () => input.device === 'pad',
   k = n => keyHint(n) || '';
 // the orders wheel and the Go: input.js names the keys
 export const ordersKey = () => keyHint('orders') || keyHint('wheel') || 'V',
@@ -43,7 +44,7 @@ const STEPS = [
     ic: 'drone',
     when: () => G.player.view === 'drone',
     text: () =>
-      T() ? `${A()} thumb drives, ${B()} thumb looks. You stand still while you drive it.` : 'WASD drives, the mouse looks. You stand still while you drive it.',
+      T() ? `${A()} thumb drives, ${B()} thumb looks. You stand still while you drive it.` : C() ? 'Left stick drives, right stick looks. You stand still while you drive it.' : 'WASD drives, the mouse looks. You stand still while you drive it.',
     done: () => moved > 5,
   },
   {
@@ -64,14 +65,14 @@ const STEPS = [
     id: 'move',
     ic: 'move',
     when: () => live() && !G.player.safe,
-    text: () => (T() ? `${A()} thumb moves. Push past the ring to sprint.` : 'WASD moves, Shift sprints.'),
+    text: () => (T() ? `${A()} thumb moves. Push past the ring to sprint.` : C() ? `Left stick moves. Press it in (${k('sprint')}) to sprint.` : 'WASD moves, Shift sprints.'),
     done: () => moved > 4,
   },
   {
     id: 'look',
     ic: 'ads',
     when: () => live() && !G.player.safe && got.has('move'),
-    text: () => (T() ? `Drag the ${B()} side to look. Hold the bullet button to aim, then fire.` : 'Right mouse aims, left mouse fires.'),
+    text: () => (T() ? `Drag the ${B()} side to look. Hold the bullet button to aim, then fire.` : C() ? `Right stick looks. ${k('ads')} aims, ${k('fire')} fires.` : 'Right mouse aims, left mouse fires.'),
     done: () => looked > 2.5 && t > 1.5,
   },
   {

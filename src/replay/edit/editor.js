@@ -1,7 +1,6 @@
 // The replay editor: a round as a strip of clips. Cut, trim, reorder, give each clip its own camera, look and speed, then save it as a video.
 import { G, clamp } from '../../core/ctx.js';
 import { el, M, px, py } from '../../ui/settings.js';
-import { input } from '../../ui/input.js';
 import { icon, setIcon } from '../../ui/icons.js';
 import { btn, seg } from '../../ui/menu.js';
 import { Edit, MIN, RATES } from './model.js';
@@ -110,31 +109,7 @@ export class Editor {
     this.ruler = el('div', 'edr', this.inn);
     this.lane = el('div', 'edl', this.inn);
     this.head = el('i', 'edh', this.inn);
-    if (input.device === 'mouse')
-      el(
-        'div',
-        't3rv',
-        bt,
-        [
-          ['Space', 'Play'],
-          ['C', 'Cut'],
-          ['I O', 'Start, end here'],
-          ['Del', 'Remove'],
-          ['Ctrl Z', 'Undo'],
-          ['&lt; &gt;', 'One frame'],
-          ['Tab', 'Next man'],
-          ['1 2 3 4', 'Camera'],
-          ['W A S D Q E', 'Fly'],
-        ]
-          .map(
-            ([k, n]) =>
-              `<span>${k
-                .split(' ')
-                .map(x => `<kbd>${x}</kbd>`)
-                .join('')}<b>${n}</b></span>`,
-          )
-          .join(''),
-      );
+    G.keys?.viewer(bt, 'editor');
     this.box = new ExportBox(this);
     this.pointers();
   }
@@ -579,7 +554,7 @@ export class Editor {
       kz = on('KeyS') - on('KeyW') + this.stick[1],
       ky = on('KeyE') - on('KeyQ'),
       V = this.vel,
-      sp = K.has('ShiftLeft') ? 9 : 3.6,
+      sp = K.has('ShiftLeft') || this.fast ? 9 : 3.6,
       go = kx || ky || kz;
     if (!go && Math.hypot(...V) < 0.02) {
       if (this.moving) {
@@ -659,6 +634,15 @@ export class Editor {
       this.sync();
       this.strip();
     }
+  }
+  /** the clip before or after, from its start */
+  clip(d) {
+    const L = this.e.clips,
+      c = L[clamp(L.indexOf(this.e.cur) + d, 0, L.length - 1)];
+    if (!c) return;
+    click();
+    this.pick(c.id);
+    this.go(this.e.at(c));
   }
   undo(redo) {
     if (!(redo ? this.e.redo() : this.e.undo())) return;
@@ -826,8 +810,8 @@ export class Editor {
     if (this.time._t !== T) this.time.textContent = this.time._t = T;
     const hx = x * this.z;
     // keep the moment in sight
-    if ((this.playing || this.keys.size || this.drag?.kind === 'scrub') && (hx - this.scroll > this.tw - 40 || hx < this.scroll)) {
-      this.scroll = this.drag ? this.scroll + (hx < this.scroll ? -8 : 8) : hx - this.tw * 0.15;
+    if ((this.playing || this.keys.size || this.drag?.kind === 'scrub' || this.scrubbing) && (hx - this.scroll > this.tw - 40 || hx < this.scroll)) {
+      this.scroll = this.drag || this.scrubbing ? this.scroll + (hx < this.scroll ? -8 : 8) : hx - this.tw * 0.15;
       this.slide();
     }
     this.head.style.transform = `translateX(${hx.toFixed(1)}px)`;

@@ -5,7 +5,7 @@ import { el, M as UI } from '../ui/settings.js';
 import { icon } from '../ui/icons.js';
 import { chiefFace } from '../ui/art.js';
 import { drawPlan } from '../ui/plan.js';
-import { input } from '../ui/input.js';
+import { input, keyHint } from '../ui/input.js';
 import { CHIEF, facts, report, memory, call } from './report.js';
 import { edge } from './edge.js';
 import { field } from './field.js';
@@ -57,7 +57,7 @@ export const brief = {
     }
     if (kit && E.key._d !== input.device) {
       E.key._d = input.device;
-      E.key.textContent = input.touch ? '' : 'K';
+      E.key.textContent = input.touch ? '' : keyHint('loadout');
     }
     if (folding > 0 && (folding -= dt) <= 0) this.stop();
     if (prep && ++ticks % 30 === 1) ui.classList.toggle('chf-tight', (UI.w - UI.sl - UI.sr) / (10 * UI.s) < 73);

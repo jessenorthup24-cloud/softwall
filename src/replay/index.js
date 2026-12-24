@@ -22,6 +22,11 @@ export const replay = {
   get stage() {
     return show?.s || null;
   },
+  // the kill cam, viewer or editor itself, for the controller
+  get show() {
+    return show;
+  },
+  age: () => performance.now() - since,
   // other systems: record this Object3D (its transform) while it is in the scene
   track: rec.track,
   untrack: rec.untrack,

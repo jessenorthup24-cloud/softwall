@@ -119,7 +119,9 @@ export function createEngine(canvas) {
       requestAnimationFrame(loop);
       const real = (t - last) / 1000;
       last = t;
-      if (document.hidden || G.replay?.busy) return; // a replay being exported runs on its own clock
+      if (document.hidden) return;
+      G.pad?.frame?.(Math.min(real, 0.2)); // the controller: also while paused, in menus and during an export
+      if (G.replay?.busy) return; // a replay being exported runs on its own clock
       dynRes(Math.min(real, 0.2));
       let dt = Math.min(real, 0.05) * (G.timeScale ?? 1) * (G.slow ?? 1); // slow: the orders wheel is open
       if (G.paused) dt = 0;

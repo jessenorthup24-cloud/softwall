@@ -3,7 +3,8 @@ import { kitText } from '../body/dress.js';
 import { ENEMY, XH, el, M, settings, setSetting, saveSettings, store, DEFAULTS, px, py } from './settings.js';
 import { icon, setIcon } from './icons.js';
 import { gyroPanel } from './gyropanel.js';
-import { input, keyHint, enableGyro, gadgetIcon, goFullscreen, BUTTONS } from './input.js';
+import { input, keyHint, enableGyro, gadgetIcon, goFullscreen, padTurn } from './input.js';
+import { pad, canShake } from './pad.js';
 import { hud, drawBoard } from './hud.js';
 import { drawLogo } from './logo.js';
 import { lo, loadLoadouts, saveLoadouts, cfgOf, famName, famCls, gstats } from './loadouts.js';
@@ -154,6 +155,8 @@ export const menu = {
     }
   },
   relayout() {},
+  // the right stick on the strip in the settings. True: it was used
+  feel: null,
   onPhase(e) {
     if (e.phase === 'prep' || e.phase === 'action') {
       roundT = 0;
@@ -193,6 +196,8 @@ export function buildMenu(r) {
     if (e.code !== 'KeyR' || e.repeat || e.ctrlKey || e.metaKey || G.replay?.active || (cur !== 'roundend' && cur !== 'redeploy')) return;
     root.querySelector('.wr')?.click();
   });
+  G.on('device', () => S[cur]?.device?.());
+  G.on('pad', () => S[cur]?.device?.());
   document.addEventListener('pointerdown', () => G.audio.unlock?.(), true);
   document.addEventListener('keydown', () => G.audio.unlock?.(), true);
 }
@@ -226,6 +231,7 @@ S.title = {
     const w = $('div', 'ts', p);
     $('b', '', w).textContent = L().name || 'Marlowe Lane';
     $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege or hostage rescue`;
+    if (pad.blocked === 'page') $('span', 'np', w).textContent = 'Controllers only work in the web app: ' + WEB;
   },
 };
 // ------------------------------------------------------------------ setup
@@ -511,7 +517,7 @@ S.redeploy = {
 function watchBtn(p, at, c = 'sm') {
   const r = G.replay?.rounds?.at(-1);
   if (!r || r.round !== G.match.round) return;
-  const b = btn(at, input.device === 'mouse' ? 'Watch replay (R)' : 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
+  const b = btn(at, input.device === 'mouse' ? 'Watch replay (R)' : input.device === 'pad' ? `Watch replay (${pad.label('Y')})` : 'Watch replay', () => G.replay.watch(r), c + ' wr', 'play');
   void p;
   b.addEventListener('pointerenter', e => e.pointerType === 'mouse' && (held = performance.now()));
   b.addEventListener('pointerleave', e => e.pointerType === 'mouse' && (held = 0));
@@ -667,7 +673,7 @@ S.pause = {
         if (!q._a) {
           q._a = 1;
           q.classList.add('warn');
-          q.querySelector('span').textContent = 'Tap again to leave';
+          q.querySelector('span').textContent = input.touch ? 'Tap again to leave' : 'Press again to leave';
           return;
         }
         G.paused = false;
@@ -775,16 +781,19 @@ S.settings = {
       group = t => {
         $('h3', 'grp', body).textContent = t;
       };
-    const fill = () => {
+    const fill = keep => {
+      const at = body.scrollTop;
       body.innerHTML = '';
+      menu.feel = null;
       body.scrollTop = 0;
       const t = input.touch,
-        pad = input.device === 'pad',
+        stick = input.device === 'pad',
         rl = () => menu.relayout();
       if (this.tab === 'controls') {
         testPad(body);
         tog('Whiteboard at round start', 'whiteboard', 'Draw the plan first. Off: straight to the 20 seconds, everyone follows you');
-        if (t || pad) {
+        if (stick) controller();
+        else if (t) {
           slide('Look sensitivity', 'sens', 0.3, 2.5, 0.05);
           slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight');
         } else {
@@ -828,7 +837,10 @@ S.settings = {
           gyroPanel(body);
           slide('Gyro sensitivity', 'gyroSens', 0.25, 3, 0.05, pct, '100% turns the view as far as you turn the phone. Sights slow it by their zoom');
           tog('Vibration', 'haptics');
-        } else tog('Hold to aim', 'adsHold', 'Off makes right mouse a toggle');
+        } else tog('Hold to aim', 'adsHold', stick ? `Off makes ${pad.label('LT')} a toggle` : 'Off makes right mouse a toggle');
+        if (stick) tog('Auto sprint', 'autoSprint', 'Push the stick all the way to run');
+        else if (pad.on) controller();
+        else noPad();
         tog('Slow time for orders', 'orderSlow', 'The match runs slower while the orders wheel is open');
         tog('Invert vertical look', 'invert');
         const c = row('Tips', 'The first-match prompts');
@@ -932,10 +944,44 @@ S.settings = {
         'sm quiet',
       );
       void rl;
+      if (keep) body.scrollTop = at;
     };
+    const controller = () => {
+      group('Controller');
+      row(pad.name, 'Connected. ' + (canShake() ? 'It can vibrate.' : 'This browser can not make it vibrate.'));
+      slide('Stick sensitivity', 'padSens', 0.3, 2.5, 0.05, pct, 'Right stick');
+      slide('Stick sensitivity, aiming', 'padAds', 0.2, 1.5, 0.05, pct, 'On top of that, with the sights up');
+      slide('Dead zone', 'padDead', 0.04, 0.35, 0.01, pct, 'Raise it if the view drifts by itself');
+      tog('Aim assist on the stick', 'padAssist', 'Slows the view near an enemy you can see');
+      tog('Controller vibration', 'rumble', '', on => on && pad.buzz([44, 24, 26]));
+      choice(
+        'Button names',
+        'padNames',
+        [
+          ['auto', 'Auto'],
+          ['xbox', 'Xbox'],
+          ['ps', 'PlayStation'],
+        ],
+        'What the hints on screen call the buttons',
+      );
+      if (input.device !== 'pad') group('Everything else');
+    };
+    const noPad = () => {
+      if (!pad.blocked) return void row('Controller', 'None yet. Connect it by cable or Bluetooth and press a button on it');
+      const r = row(
+        'Controller',
+        pad.blocked === 'page' ? 'This page is not allowed to read controllers. The web app is: ' + WEB : 'This browser can not read controllers. Chrome and Edge can',
+      );
+      if (pad.blocked === 'page') btn(r, 'Open the web app', () => window.open('https://' + WEB, '_blank', 'noopener'), 'sm');
+    };
+    this.device = () => fill(true);
     fill();
   },
+  hide() {
+    menu.feel = null;
+  },
 };
+const WEB = 'jessenorthup24-cloud.github.io/softwall/';
 // drag here to feel the sensitivity: a strip of the street slides exactly as far as the view would turn
 function testPad(p) {
   const w = $('div', 'tp', p),
@@ -982,7 +1028,9 @@ function testPad(p) {
     };
   const K = (dx, dt) => (input.touch ? TOUCH_K * settings.sens * accelCurve(Math.abs(dx) / dt) : 0.0021 * settings.mouseSens) * 57.296;
   const idleText = () => {
-    o.textContent = input.touch
+    o.textContent = input.device === 'pad'
+      ? 'Right stick turns it. All the way over is ' + Math.round(padTurn(1)) + '° a second'
+      : input.touch
       ? 'Drag to test. A slow 3 cm swipe turns ' + Math.round(189 * TOUCH_K * settings.sens * 57.296) + '°'
       : 'Drag to test. 10 cm at 800 DPI turns ' + Math.round(3150 * 0.0021 * settings.mouseSens * 57.296) + '°';
   };
@@ -1019,6 +1067,14 @@ function testPad(p) {
   };
   c.addEventListener('pointerup', up);
   c.addEventListener('pointercancel', up);
+  menu.feel = (R, dt) => {
+    if (!c.isConnected || w.offsetTop + w.offsetHeight < p.scrollTop) return false; // scrolled away: the stick scrolls
+    if (R) {
+      a += (R.x / R.m) * padTurn(R.m) * dt;
+      draw();
+    }
+    return !!R && Math.abs(R.x) > Math.abs(R.y);
+  };
 }
 // ------------------------------------------------------------------ button layout editor
 S.editor = {
@@ -1095,6 +1151,32 @@ const KEYS = [
   ['Tab', 'Scores'],
   ['Hold H', 'All keys'],
 ];
+// the same for a controller, in the names of pad.js
+const PADKEYS = [
+  ['Left stick', 'Move'],
+  ['Right stick', 'Look'],
+  ['LT', 'Aim'],
+  ['RT', 'Fire'],
+  ['L3', 'Sprint'],
+  ['A', 'Jump, vault'],
+  ['B', 'Crouch'],
+  ['X', 'Reload'],
+  ['Hold X', 'Interact'],
+  ['Y', 'Swap gun'],
+  ['Hold Y', 'Launcher'],
+  ['LB', 'Gadget, hold to aim'],
+  ['RB', 'Other gadget'],
+  ['Hold RB', 'Orders, right stick'],
+  ['LEFT RIGHT', 'Lean'],
+  ['L3', 'Aiming: shoulder'],
+  ['R3', 'Melee'],
+  ['UP', 'Drone'],
+  ['Hold UP', 'Light'],
+  ['DOWN', 'Squad go, ping'],
+  ['Hold DOWN', 'Fire mode'],
+  ['VIEW', 'Scores, early: loadout'],
+  ['MENU', 'Pause'],
+];
 const CARDS = [
   ['thumbs', 'Two thumbs', 'Left thumb moves; push past the ring to sprint. Right thumb looks, and fire keeps looking while you hold it.'],
   ['start', 'Twenty seconds', 'Defenders get 20 seconds to close up the house. They run while attackers still plan; if you defend, they start when you leave the board. You can change your loadout until then.'],
@@ -1111,13 +1193,17 @@ S.how = {
   build(p) {
     head(p, 'How to play');
     const w = $('div', 'hw scroll', p);
+    this.device = () => {
+      p.innerHTML = '';
+      this.build(p);
+    };
     for (const [a, t, d] of CARDS) {
       const c = $('div', 'hcard', w);
       if (a === 'thumbs' && !input.touch) {
         c.classList.add('keys');
-        for (const [k, n] of KEYS) {
+        for (const [k, n] of input.device === 'pad' ? PADKEYS : KEYS) {
           const q = $('div', '', c);
-          $('kbd', '', q).textContent = typeof k === 'function' ? k() : k;
+          $('kbd', '', q).textContent = input.device === 'pad' ? k.replace(/[A-Z0-9]{1,5}(?![a-z])/g, x => pad.label(x)) : typeof k === 'function' ? k() : k;
           $('span', '', q).textContent = n;
         }
         continue;
