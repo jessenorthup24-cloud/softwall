@@ -224,7 +224,7 @@ export const player = {
     }
     // ---- stance
     const canStand = !blockedAbove(P);
-    const wantC = T.crouch || dn || LOW_WORK[P.busy] || (P.crouch > 0.5 && !canStand) ? 1 : 0;
+    const wantC = T.crouch || dn || vaulting || LOW_WORK[P.busy] || (P.crouch > 0.5 && !canStand) ? 1 : 0;
     P.crouch = damp(P.crouch, wantC, 13, dt);
     if (P.crouch < 0.004) P.crouch = 0;
     height = dn ? LOW : lerp(STAND, CROUCH, P.crouch);
@@ -273,6 +273,7 @@ export const player = {
       fallV = Math.min(fallV, P.vel.y);
       const y0 = P.pos.y;
       if (G.match.phase === 'prep') leash(P, dt);
+      if (P.grounded && !dn) G.room?.step(P.op, P.vel);
       const res = G.world.moveCapsule(P.pos, RADIUS, height, P.vel, dt, { step: dn ? 0.26 : 0.38 });
       {
         const dy = P.pos.y - y0;

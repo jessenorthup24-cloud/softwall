@@ -552,7 +552,8 @@ function step(me, dt) {
   if (canAds) readyT = Math.max(readyT, 0.5);
   me.zoom = g.st.zoom;
   // ---- what his body is told
-  it.aiming = canAds;
+  h.wish = !P.sprint && !P.safe && !P.busy && !working && !h.sw && !P.downed && (!!T.ads || fire || buf > 0); // room for the gun, please (src/body/room.js)
+  it.aiming = canAds || (h.shut && h.wish); // no room yet: it is the aimed gun that needs it
   it.ready = me.ready;
   it.fire = want && me.ready;
   it.reload = false;

@@ -2,15 +2,20 @@
 // door frame), so it is settled here, once, for everybody and every camera: how far a wall, a board or a pane makes him draw the gun in and lower or
 // raise it (h.tk, h.td: the aim, the trigger and the player's own view go by them), and at the end of every frame a last look at what is about to be
 // drawn, in which gun, elbows, head and feet are put back on his side of the wall.
+// One rule for holes, corners, sills, furniture and doorways alike: only what is in front of the forward hand may reach through something or past
+// it. Hands, arms and the rest of the gun need room of their own (Near.push, `arm`). If there is none he first makes some: a step back or aside when
+// he wants to shoot and could from there (h.give, taken by player.js and ops.js); if not, the gun goes down with the butt in his shoulder, or up,
+// and with no room at all across his chest (drawIn), all poses arms can do.
 import * as THREE from 'three';
 import { G, clamp, damp, smooth } from '../core/ctx.js';
 import { Near } from '../destruct/near.js';
 import { S, ik2 } from '../dw/core/pose.js';
-import { v3, q4, qv, qm, set3, cp, ax, nq } from '../dw/weapons/vq.js';
-import { ARM, armIK } from '../dw/weapons/arms.js';
+import { v3, q4, qv, qm, set3, cp, ax, nq, nl } from '../dw/weapons/vq.js';
+import { HAND } from '../dw/weapons/hand.js';
+import { ARM, armIK, reachable } from '../dw/weapons/arms.js';
 const EPS = 0.004,
   AWAY = 0.03, // how much further than needed he holds it off while he moves about
-  BACK = { long: 0.2, short: 0.43 }, // drawn in before it tips
+  PALM = 0.09, // from the wrist to the end of the hand along the gun
   LOW = { falling: 1, down: 1, crawl: 1, getup: 1, dead: 1 };
 const o3 = [0, 0, 0],
   bo = [0, 0, 0],
@@ -28,7 +33,7 @@ const o3 = [0, 0, 0],
   ONE = [1, 0, 0],
   FWD = [0, 0, 1],
   D = { d: 0, i: -1 };
-/** a gun as a row of balls in its own frame: x y z r. The first one is where the others hang on */
+/** a gun as a row of balls in its own frame: x y z r, and whether it is behind the end of the forward hand. The first one is where the others hang on */
 function balls(g) {
   const m = g.m;
   if (m.balls) return m.balls;
@@ -48,12 +53,22 @@ function balls(g) {
   if (b && T) for (const k of [0.15, 0.6]) L.push([0, b[0][1] * (1 - k) + b[1][1] * k + 0.012, (b[0][2] + b[1][2]) / 2, 0.016]);
   if (m.sight) L.push([0, m.sight[1] + 0.012, m.sight[2], 0.018]);
   L.push([0, m.bbox[1][1] - 0.014, m.sight?.[2] ?? 0, 0.012]);
-  // the hands on it
-  if (T) {
-    L.push([T.grip.p[0] * 0.5, T.grip.p[1] * 0.5 - 0.01, T.grip.p[2] * 0.5, 0.045]);
-    L.push([T.sup.p[0] * 0.45, T.sup.p[1] * 0.45, T.sup.p[2] + 0.05, 0.04]);
-  }
-  return (m.balls = L.map(x => Float32Array.from(x)));
+  // the hands on it: about the knuckles
+  if (T)
+    for (const [w, s] of [
+      [T.grip, 'R'],
+      [T.sup, 'L'],
+    ]) {
+      const F = qv(t0, w.q, HAND[s].F),
+        x = w.p[0] + F[0] * 0.085,
+        y = w.p[1] + F[1] * 0.085,
+        z = w.p[2] + F[2] * 0.085,
+        N = qv(t1, w.q, HAND[s].N);
+      L.push([x + N[0] * 0.012, y + N[1] * 0.012, z + N[2] * 0.012, 0.05]);
+    }
+  const front = T ? Math.max(T.grip.p[2] + PALM, T.sup.p[2] + PALM) : 0.1;
+  m.front = front;
+  return (m.balls = L.map(x => Float32Array.from([...x, x[2] < front ? 1 : 0])));
 }
 /** worst ball of the gun at p,q → D.d, D.i and bo (way out) */
 function worst(N, B, p, q, extra, skip) {
@@ -66,7 +81,7 @@ function worst(N, B, p, q, extra, skip) {
   for (let i = 0; i < B.length; i++) {
     const b = B[i];
     qv(t0, q, b);
-    const d = N.push(t0[0] + p[0], t0[1] + p[1], t0[2] + p[2], b[3] + extra, fx, fy, fz, o3, true, skip);
+    const d = N.push(t0[0] + p[0], t0[1] + p[1], t0[2] + p[2], b[3] + extra, fx, fy, fz, o3, true, skip, b[4] > 0);
     if (d > D.d) {
       D.d = d;
       D.i = i;
@@ -83,7 +98,7 @@ function worst(N, B, p, q, extra, skip) {
       qv(t0, q, B[i]);
       for (let k = 0; k < 3; k++) t0[k] += p[k];
       for (const f of ARMS) {
-        const d = N.push(t0[0] + (s[0] - t0[0]) * f, t0[1] + (s[1] - t0[1]) * f, t0[2] + (s[2] - t0[2]) * f, 0.035 + extra, N.x, N.y, N.z, o3, false, 1);
+        const d = N.push(t0[0] + (s[0] - t0[0]) * f, t0[1] + (s[1] - t0[1]) * f, t0[2] + (s[2] - t0[2]) * f, 0.035 + extra, N.x, N.y, N.z, o3, false, 1, true);
         if (d > D.d) {
           D.d = d;
           D.i = i;
@@ -140,20 +155,70 @@ function nudge(N, B, p, q, extra, skip, n, maxT, maxR) {
   return worst(N, B, p, q, extra, skip) < EPS * 2;
 }
 const barrel = q => (qv(t2, q, FWD), Math.asin(clamp(t2[1], -1, 1)));
-/** the gun drawn in by k (0..1) and then tipped, dir 1 down, -1 up */
+// ── how he holds it where there is little room. In the frame of the chest, like the stances in hold.js: right wrist, muzzle direction (left, up, forward), roll
+const CLOSE = {
+    // found by trying thousands of them on every gun for the least strain in both arms (all wrists, forearms and elbows inside what they can do)
+    long: [
+      [[-0.24, 1.26, 0.21], [0.92, -0.62, -0.1], 0.55], // across his chest, muzzle low on the left
+      [[-0.185, 1.035, 0.2], [0.96, 1, -0.05], 0.42], // muzzle high
+    ],
+    short: [
+      [[0.005, 1.32, 0.232], [0.19, -1.1, -0.3], -0.38],
+      [[-0.02, 1.2, 0.23], [0.2, 0.9, 0.25], 0],
+    ],
+    in: [[-0.043, 1.334, 0.25], [0, 0, 1], 0.15], // a handgun taken in to the chest, still on its line
+  },
+  Kd = { p: v3(), q: q4() },
+  Ku = { p: v3(), q: q4() },
+  Ki = { p: v3(), q: q4() },
+  cc = v3(),
+  butt = v3();
+/** those places for this man and gun as he stands in pose o. Before any drawIn() */
+function close(h, o) {
+  const j = S.J.chest,
+    C = h.long ? CLOSE.long : CLOSE.short,
+    q = o.wq.subarray(j * 4, j * 4 + 4);
+  set3(cc, o.wp[j * 3], o.wp[j * 3 + 1], o.wp[j * 3 + 2]);
+  h.carry(C[0], Kd.p, Kd.q, q, cc);
+  h.carry(C[1], Ku.p, Ku.q, q, cc);
+  if (!h.long) h.carry(CLOSE.in, Ki.p, Ki.q, q, cc);
+  const m = h.gun.m;
+  set3(butt, 0, m.butt?.[1] ?? 0, h.long ? h.pull_(m) : 0);
+}
+/** the gun held closer by k (0..1), dir 1 muzzle down, -1 up, between them on its way from one to the other. First the arms bend a little, then it turns about the shoulder it rests in, at last he
+ *  has it across his chest */
 export function drawIn(p, q, k, dir, long) {
   if (k <= 0) return;
-  const back = (long ? BACK.long : BACK.short) * smooth(clamp(k / 0.55, 0, 1)),
-    e = barrel(q);
-  for (let i = 0; i < 3; i++) p[i] -= t2[i] * back;
+  const e = barrel(q);
+  if (long) {
+    const b = (butt[2] < -0.24 ? 0.05 : 0.015) * smooth(clamp(k / 0.25, 0, 1)); // short stocks have the elbow bent as it is
+    for (let i = 0; i < 3; i++) p[i] -= t2[i] * b;
+  } else {
+    const b = smooth(clamp(k / 0.5, 0, 1));
+    for (let i = 0; i < 3; i++) p[i] += (Ki.p[i] - p[i]) * b;
+  }
   const a = tip(k, dir, e);
-  if (Math.abs(a) < 1e-4) return;
-  qv(t1, q, ONE);
-  ax(q0, t1[0], t1[1], t1[2], a);
-  qm(q, q0, q);
+  if (Math.abs(a) > 1e-4) {
+    qv(t0, q, butt);
+    for (let i = 0; i < 3; i++) p[i] += t0[i];
+    qv(t1, q, ONE);
+    ax(q0, t1[0], t1[1], t1[2], a);
+    qm(q, q0, q);
+    qv(t0, q, butt);
+    for (let i = 0; i < 3; i++) p[i] -= t0[i];
+  }
+  const c = smooth(clamp((k - 0.4) / 0.5, 0, 1));
+  if (c > 0) {
+    const u = (1 - dir) / 2;
+    nl(q0, Kd.q, Ku.q, u);
+    for (let i = 0; i < 3; i++) p[i] += (Kd.p[i] + (Ku.p[i] - Kd.p[i]) * u - p[i]) * c;
+    nl(q, q, q0, c);
+  }
 }
+/** as far as it is tipped with the butt in the shoulder (radians from level). Further than this wrists do not go: then it comes across the chest */
+export const TIP = 0.9;
 /** how far it is tipped at k, starting from a barrel at pitch e. Also what the player's own view does (src/tps/eyes.js) */
-export const tip = (k, dir, e) => dir * Math.max(0, dir > 0 ? 1.38 + e : 1.32 - e) * smooth(clamp((k - 0.22) / 0.78, 0, 1));
+export const tip = (k, dir, e) => ((1 + dir) * Math.max(0, TIP + e) - (1 - dir) * Math.max(0, TIP - e)) * 0.5 * smooth(clamp((k - 0.22) / 0.6, 0, 1));
 /** smallest k that gives it room, 1.x if there is none */
 function least(N, B, p, q, dir, long, extra, skip) {
   let lo = 0,
@@ -211,8 +276,10 @@ export const room = {
       low = LOW[c.state];
     if (!h.gun || !c.op || stow > 0.6 || low || h.slung) {
       h.tk = damp(h.tk, 0, 8, dt);
+      h.give = null;
       return;
     }
+    close(h, c.target);
     cp(keepP, p);
     cp(keepQ, q);
     const f = (h.off ||= [0, 0]), // held to the right, held higher
@@ -250,6 +317,7 @@ export const room = {
     }
     h.stay = Math.max(0, (h.stay || 0) - dt);
     let want = 0;
+    if (!(N.n || N.nb || N.A.length)) h.give = null;
     const yw = Math.atan2(t1[0], t1[2]),
       dy = Math.atan2(Math.sin(yw - (h.yw ?? yw)), Math.cos(yw - (h.yw ?? yw)));
     h.yw = yw;
@@ -280,11 +348,12 @@ export const room = {
         N.from(p2[0], p2[1], p2[2]);
         want = this.need(h, N, B, p2, q2, ex);
       }
+      this.make(h, N, B, p2, q2, ex, ok, rx, rz);
       // where it will be in a moment, walking or turning: a door frame should not have to throw it aside
       const vx = c.root.vx || 0,
         vz = c.root.vz || 0,
         turn = Math.abs(h.yr) > 0.5 ? h.yr * 0.1 : 0;
-      if (want < 0.95 && (vx * vx + vz * vz > 0.25 || turn)) {
+      if (want < 0.95 && ((vx * vx + vz * vz > 0.25 && !h.stop) || turn)) {
         const w = c.target.wp;
         ax(q0, 0, 1, 0, turn);
         set3(t1, p2[0] - w[0], 0, p2[2] - w[2]);
@@ -303,11 +372,97 @@ export const room = {
       h.stay = 0.09;
     } else if (h.stay <= 0 && !(want > h.tk - 0.08 && want > 0.05)) h.tk = damp(h.tk, want, want > 0 ? 6 : 7.5, dt);
     if (h.tk < 0.004) h.tk = 0;
-    drawIn(p, q, h.tk, h.td, h.long);
+    h.dd = damp(h.dd ?? 1, h.td || 1, h.tk > 0.05 ? 11 : 30, dt);
+    drawIn(p, q, h.tk, h.dd, h.long);
     if (!(Math.abs(p[0] + p[1] + p[2] + q[0] + q[3]) < 1e5)) {
       cp(p, keepP);
       cp(q, keepQ);
       h.tk = 0;
+    }
+  },
+  /** he wants to shoot and the gun has no room here: is there some a step back, or aside? Then he takes it (h.give: way in metres), and as long as he
+   *  aims he does not walk back into it (h.stop: no further that way). ok: it fits as it is */
+  make(h, N, B, p, q, ex, ok, rx, rz) {
+    const c = h.c,
+      op = c.op,
+      I = c.intent,
+      wish = h.up > 0.5 && !c.drive.air && (op.isPlayer ? h.wish : I.aiming || I.fire);
+    if (!wish) {
+      h.give = h.stop = null;
+      return;
+    }
+    if ((h.beat + op.id) % 3 || (I.aiming && h.ads < 0.85)) return; // the gun comes up first
+    // only where he could not walk on anyway: at a window, boards, a sofa, the end of a wall. In a doorway or on the stairs the gun gives way, not he
+    const X = op.pos.x + rz * 0.55,
+      Z = op.pos.z - rx * 0.55,
+      up = k => G.world.floorAt(op.pos.x + rz * k, op.pos.z - rx * k, op.pos.y + 0.75) - op.pos.y,
+      go = Math.hypot(op.vel.x, op.vel.z) > 0.6;
+    if ((up(0.55) < 0.6 && up(0.28) > 0.05 && up(0.55) > up(0.28) + 0.05) || !G.world.blocked(va.set(X, op.pos.y + 0.32, Z), 0.22, 0.9)) {
+      h.give = h.stop = null;
+      return;
+    }
+    const at = (a, b) => {
+        cp(p1, p);
+        cp(q1, q);
+        p1[0] += rx * a + rz * b;
+        p1[2] += rz * a - rx * b;
+        N.from(p1[0], p1[1], p1[2]);
+        return nudge(N, B, p1, q1, ex, 0, 4, 0.05, 0.12);
+      },
+      eye = op.eye,
+      sees = (a, b) => {
+        va.set(eye.x + rx * a + rz * b, eye.y, eye.z + rz * a - rx * b);
+        vb.set(I.exact ? I.exact[0] : I.aim[0], I.exact ? I.exact[1] : I.aim[1], I.exact ? I.exact[2] : I.aim[2]).sub(va);
+        // glass is no reason not to: he shoots it out from here
+        const w = G.world.raycast(va, vb.normalize(), 1.4, { bullet: true });
+        return !w || w.surface === 'glass';
+      };
+    if (ok) {
+      h.give = null;
+      h.stop = at(0, 0.04 + 0.11 * Math.max(0, (c.root.vx || 0) * rz - (c.root.vz || 0) * rx)) ? null : (h.stop ||= [0, 0]);
+      if (h.stop) {
+        h.stop[0] = rz;
+        h.stop[1] = -rx;
+      }
+      return;
+    }
+    let g = null;
+    for (const w of STEPS)
+      if ((!go || !w[0]) && at(w[0], w[1]) && sees(w[0], w[1])) {
+        g = w;
+        break;
+      }
+    h.stop = null;
+    if (!g) h.give = null;
+    else {
+      h.give ||= [0, 0];
+      h.give[0] = rx * g[0] + rz * g[1];
+      h.give[1] = rz * g[0] - rx * g[1];
+    }
+  },
+  /** his own feet: v is the way he is about to go this moment (m/s), room for the gun comes first while he aims */
+  step(op, v) {
+    const h = op.human?.hold;
+    if (!h) return;
+    const s = h.stop,
+      g = h.give;
+    if (s) {
+      const k = v.x * s[0] + v.z * s[1];
+      if (k > 0) {
+        v.x -= s[0] * k;
+        v.z -= s[1] * k;
+      }
+    }
+    if (g) {
+      const l = Math.hypot(g[0], g[1]) || 1,
+        x = g[0] / l,
+        z = g[1] / l,
+        w = Math.min(1.5, 0.35 + l * 7),
+        k = v.x * x + v.z * z;
+      if (k < w) {
+        v.x += x * (w - k);
+        v.z += z * (w - k);
+      }
     }
   },
   /** how far it has to come in at p,q, and which way it tips */
@@ -320,13 +475,11 @@ export const room = {
         bias = 0.22, // down is the habit, up only over something low
         a = want + (dir > 0 ? 0 : bias),
         b = other + (dir > 0 ? bias : 0);
-      if (hard ? other < want - 0.05 : b < a) {
+      if (hard ? other < want - 0.15 : b < a) {
         dir = -dir;
         want = other;
       }
     }
-    // a change of mind goes through the middle
-    if (dir !== h.td && h.tk > 0.12) return 0;
     h.td = dir;
     return Math.min(1, want);
   },
@@ -337,6 +490,7 @@ export const room = {
     if (h.slung) return;
     const N = this.at(c, c.out),
       B = balls(h.gun);
+    if (!low) close(h, c.out);
     const was = h.kx || 0;
     h.kx = was < 0.01 ? 0 : damp(was, 0, 9, dt);
     if (!(N.n || N.nb || N.A.length || N.earth)) return;
@@ -349,10 +503,11 @@ export const room = {
     N.from(p[0], p[1], p[2]);
     cp(t3, p);
     cp(qs, q);
+    const dd = h.dd ?? 1;
     const at = k => {
       cp(p, t3);
       cp(q, qs);
-      drawIn(p, q, k, h.td || 1, h.long);
+      drawIn(p, q, k, dd, h.long);
       return nudge(N, B, p, q, 0.002, 0, 6, 0.07, 0.2);
     };
     if (at(h.kx)) return;
@@ -362,11 +517,11 @@ export const room = {
     }
     cp(p, t3);
     cp(q, qs);
-    h.kx = Math.min(1, least(N, B, p, q, h.td || 1, h.long, 0.002, 0));
+    h.kx = Math.min(1, was + 0.3, least(N, B, p, q, dd, h.long, 0.002, 0));
     if (at(h.kx)) return;
     cp(p, t3);
     cp(q, qs);
-    drawIn(p, q, h.kx, h.td || 1, h.long);
+    drawIn(p, q, h.kx, dd, h.long);
     // whatever it takes. Furniture may have to give way to the wall
     if (!nudge(N, B, p, q, 0.004, 0, 26, 1, 3)) nudge(N, B, p, q, 0.004, 1, 14, 1, 3);
   },
@@ -470,7 +625,7 @@ export const room = {
       if (!held[s]) {
         for (let k = 0; k < 3; k++) {
           // wrist and knuckles
-          let d = N.push(t2[0], t2[1], t2[2], 0.042, N.x, N.y, N.z, o3, false, 1);
+          let d = N.push(t2[0], t2[1], t2[2], 0.042, N.x, N.y, N.z, o3, false, 1, true);
           const f = S.J['middle3' + s] * 3;
           cp(t0, o3);
           const e = N.push(w[f] + t2[0] - w[H], w[f + 1] + t2[1] - w[H + 1], w[f + 2] + t2[2] - w[H + 2], 0.03, N.x, N.y, N.z, o3, false, 1);
@@ -489,7 +644,7 @@ export const room = {
         c.elb && (c.elb[s] *= 0.8);
         continue;
       }
-      this.swing(c, o, N, s, a, F, H, t2, moved);
+      this.swing(c, o, N, s, a, F, H, t2);
     }
     for (let e = 0; e < 4; e++) {
       const s = SIDES[e & 1];
@@ -572,66 +727,32 @@ export const room = {
     );
   },
   tight(N, w, a, F, H, r1, r2) {
-    if (N.push(w[F], w[F + 1], w[F + 2], r1, N.x, N.y, N.z, o3, false, 1) > EPS) return true;
+    if (N.push(w[F], w[F + 1], w[F + 2], r1, N.x, N.y, N.z, o3, false, 1, true) > EPS) return true;
     for (const k of [0.33, 0.68])
-      if (N.push(w[F] + (w[H] - w[F]) * k, w[F + 1] + (w[H + 1] - w[F + 1]) * k, w[F + 2] + (w[H + 2] - w[F + 2]) * k, r2, N.x, N.y, N.z, o3, false, 1) > EPS) return true;
-    return N.push((w[F] + w[a]) / 2, (w[F + 1] + w[a + 1]) / 2, (w[F + 2] + w[a + 2]) / 2, r1, N.x, N.y, N.z, o3, false, 1) > EPS;
+      if (N.push(w[F] + (w[H] - w[F]) * k, w[F + 1] + (w[H + 1] - w[F + 1]) * k, w[F + 2] + (w[H + 2] - w[F + 2]) * k, r2, N.x, N.y, N.z, o3, false, 1, true) > EPS) return true;
+    return N.push((w[F] + w[a]) / 2, (w[F + 1] + w[a + 1]) / 2, (w[F + 2] + w[a + 2]) / 2, r1, N.x, N.y, N.z, o3, false, 1, true) > EPS;
   },
-  rim(N, w, a, to, x, y, z, ca, sa, cx, cy, cz, g) {
-    const cs = Math.cos(g),
-      sn = Math.sin(g),
-      ex = w[a] + x * ca + (t1[0] * cs + cx * sn) * sa,
-      ey = w[a + 1] + y * ca + (t1[1] * cs + cy * sn) * sa,
-      ez = w[a + 2] + z * ca + (t1[2] * cs + cz * sn) * sa;
-    return Math.max(
-      N.push(ex, ey, ez, 0.065, N.x, N.y, N.z, o3, false, 1),
-      N.push(ex + (to[0] - ex) * 0.4, ey + (to[1] - ey) * 0.4, ez + (to[2] - ez) * 0.4, 0.055, N.x, N.y, N.z, o3, false, 1),
-      N.push((ex + w[a]) / 2, (ey + w[a + 1]) / 2, (ez + w[a + 2]) / 2, 0.065, N.x, N.y, N.z, o3, false, 1),
-    );
-  },
-  /** the elbow round the line from shoulder to wrist until it is free, starting from where it was put last */
-  swing(c, o, N, s, a, F, H, to, moved) {
+  /** the elbow round the line from shoulder to wrist until it is free, where the joints still allow it, starting from where it was put last */
+  swing(c, o, N, s, a, F, H, to) {
     const w = o.wp,
-      M = (c.elb ||= { L: 0, R: 0 }),
-      base = [0, 0, 0],
-      A = ARM[s];
-    let x = to[0] - w[a],
-      y = to[1] - w[a + 1],
-      z = to[2] - w[a + 2];
-    const l = Math.hypot(x, y, z) || 1;
-    x /= l;
-    y /= l;
-    z /= l;
-    for (let i = 0; i < 3; i++) base[i] = w[F + i] - (w[a + i] + to[i]) / 2;
-    const h = cp(q1, o.wq.subarray((H / 3) * 4, (H / 3) * 4 + 4));
-    let bd = 9,
-      bk = 0;
-    // where would the elbow be? The circle it can move on
-    const r = Math.min(l, A.len * 0.995),
-      ca = clamp((A.l1 * A.l1 + r * r - A.l2 * A.l2) / (2 * A.l1 * r), -1, 1),
-      sa = Math.sqrt(1 - ca * ca) * A.l1;
-    const k = base[0] * x + base[1] * y + base[2] * z;
-    set3(t1, base[0] - k * x, base[1] - k * y, base[2] - k * z);
-    const pl = Math.hypot(t1[0], t1[1], t1[2]) || 1;
-    for (let i = 0; i < 3; i++) t1[i] /= pl;
-    const cx = y * t1[2] - z * t1[1],
-      cy = z * t1[0] - x * t1[2],
-      cz = x * t1[1] - y * t1[0];
-    for (let i = 0; i < 25; i++) {
-      const g = (i & 1 ? 1 : -1) * Math.ceil(i / 2) * 0.24;
-      let d = this.rim(N, w, a, to, x, y, z, ca * A.l1, sa, cx, cy, cz, g);
-      d += Math.abs(g - M[s]) * 0.004 + Math.abs(g) * 0.002;
-      if (d < bd) {
-        bd = d;
-        bk = g;
-      }
-    }
-    // round smoothly, unless that would leave it in the wall
-    M[s] = Math.abs(bk - M[s]) > 0.3 && bd < 0.02 && this.rim(N, w, a, to, x, y, z, ca * A.l1, sa, cx, cy, cz, (M[s] + bk) / 2) < 0.02 ? (M[s] + bk) / 2 : bk;
-    const cs = Math.cos(M[s]),
-      sn = Math.sin(M[s]);
-    set3(pole, t1[0] * cs + cx * sn, t1[1] * cs + cy * sn, t1[2] * cs + cz * sn);
-    void moved;
+      h = cp(q1, o.wq.subarray((H / 3) * 4, (H / 3) * 4 + 4));
+    for (let i = 0; i < 3; i++) pole[i] = w[F + i] - (w[a + i] + to[i]) / 2;
+    reachable(
+      o,
+      s,
+      to,
+      h,
+      pole,
+      (c.elb ||= { L: 0, R: 0 }),
+      (e, t) =>
+        30 *
+        Math.max(
+          N.push(e[0], e[1], e[2], 0.065, N.x, N.y, N.z, o3, false, 1, true),
+          N.push(e[0] + (t[0] - e[0]) * 0.4, e[1] + (t[1] - e[1]) * 0.4, e[2] + (t[2] - e[2]) * 0.4, 0.055, N.x, N.y, N.z, o3, false, 1, true),
+          N.push((e[0] + w[a]) / 2, (e[1] + w[a + 1]) / 2, (e[2] + w[a + 2]) / 2, 0.065, N.x, N.y, N.z, o3, false, 1, true),
+        ),
+      0.5,
+    );
     armIK(o, s, to, h, pole, 1);
   },
 };
@@ -639,11 +760,26 @@ const NIL = [0, 0];
 const va = new THREE.Vector3(),
   vb = new THREE.Vector3(),
   OFFS = [
-    [0, 0.09],
-    [-0.1, 0.03],
-    [0, 0.17],
-    [-0.16, 0.12],
-    [0.1, 0.06],
+    [0, 0.06],
+    [-0.08, 0.02],
+    [0, 0.12],
+    [-0.1, 0.08],
+    [0.07, 0.04],
+  ],
+  // right, forward: where he would step to
+  STEPS = [
+    [0, -0.08],
+    [0, -0.16],
+    [-0.1, 0],
+    [0.1, 0],
+    [0, -0.26],
+    [-0.1, -0.14],
+    [0.1, -0.14],
+    [-0.2, -0.05],
+    [0.2, -0.05],
+    [0, -0.4],
+    [0, -0.55],
+    [0, -0.75],
   ];
 const keepP = v3(),
   keepQ = q4();

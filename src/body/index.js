@@ -73,7 +73,7 @@ export const humans = {
     if (!headless) await loadBody();
     house.init();
     room.init();
-    D.room = room;
+    D.room = G.room = room;
     for (const n of ['shot', 'hit', 'impact', 'mech', 'reload', 'thud', 'foot', 'state', 'dead', 'drop', 'casing', 'eject', 'empty', 'pickup'])
       on(n, e => G.emit('dw:' + n, Object.assign({}, e, { op: (e?.char || e)?.op })));
     G.on('quality', () => {
@@ -445,6 +445,63 @@ export const humans = {
     D.world.render(al);
   },
 };
+// ---------------------------------------------------------------- where he stands
+const sp = new V(),
+  sv = new V(),
+  SO = { step: 0.22 }, // a stair behind him, not a crate
+  WORK = { revive: 1, plant: 1, defuse: 1 };
+/** An operator is the point he looks from. His body stands so that its eyes are there, and not its hips: a man with a gun at his shoulder leans into
+ *  it, and with the hips on the spot his head and arms were a foot further on than he could see from, through every corner and board. So he
+ *  stands that much further back, and leaning he steps out as far as his eyes do. As far as there is room behind him. → c.sx, c.sz */
+function stand(op, c, dt, now) {
+  if (c.sx === undefined) {
+    c.sx = c.sz = 0;
+    c.eh = [0, 0]; // his eyes from his hips: right, forward
+    c.sw = 0;
+    c.sf = 1;
+  }
+  const on = c.state === 'up' && !op.downed && !op.vault && !WORK[op.job] && !(op.isPlayer && G.player.vaulting) && op.grounded !== false;
+  c.sw = now ? 1 : damp(c.sw, on ? 1 : 0, on ? 7 : 12, dt);
+  const cy = Math.cos(op.yaw),
+    sy = Math.sin(op.yaw),
+    t = c.target;
+  if (on && c.hold && t.wp[1]) {
+    c.hold.eye(t, eyeP);
+    const x = eyeP[0] - c.root.x,
+      z = eyeP[2] - c.root.z;
+    if (x * x + z * z < 0.8) {
+      const k = now ? 1 : 1 - Math.exp(-9 * dt);
+      c.eh[0] += (x * cy - z * sy - c.eh[0]) * k;
+      c.eh[1] += (-x * sy - z * cy - c.eh[1]) * k;
+      // crouched behind something: no higher than he looks (extra() in states.js bends him down by that much)
+      if (op.crouch > 0.9 && !c.drive.air) c.ed = clamp((c.ed || 0) + (eyeP[1] - op.eye.y) * Math.min(1, 5 * dt), 0, 0.2);
+    }
+  }
+  if (c.sw < 0.01) {
+    c.sx = c.sz = 0;
+    return;
+  }
+  let x = (op.eye.x - op.pos.x - (cy * c.eh[0] - sy * c.eh[1])) * c.sw,
+    z = (op.eye.z - op.pos.z - (-sy * c.eh[0] - cy * c.eh[1])) * c.sw;
+  const l = Math.hypot(x, z);
+  if (l > 0.45) {
+    x *= 0.45 / l;
+    z *= 0.45 / l;
+  }
+  // on a stair the step behind him is higher or lower: there his hips stay nearly over his feet, or his legs run into it and he stumbles
+  const dh = Math.abs(G.world.floorAt(op.pos.x + x, op.pos.z + z, op.pos.y + 0.6) - op.pos.y),
+    sf = 1 - 0.8 * clamp((dh - 0.06) / 0.1, 0, 1);
+  c.sf = now ? sf : damp(c.sf, sf, sf < c.sf ? 14 : 5, dt);
+  x *= c.sf;
+  z *= c.sf;
+  // never through a wall behind him
+  sp.copy(op.pos);
+  sv.set(x, -0.01, z);
+  G.world.moveCapsule(sp, 0.24, op.crouch > 0.5 ? 1.0 : 1.6, sv, 1, SO);
+  c.sx = sp.x - op.pos.x;
+  c.sz = sp.z - op.pos.z;
+}
+const eyeP = [0, 0, 0];
 // ---------------------------------------------------------------- what the operator wants, in the body's words
 function intent(op, c, dt, now, ticks = 1) {
   const I = c.intent,
@@ -452,12 +509,15 @@ function intent(op, c, dt, now, ticks = 1) {
     r = c.root,
     P = op.isPlayer ? G.player : null;
   if (!op.alive) return;
-  let mx = op.pos.x - d.px,
-    mz = op.pos.z - d.pz;
+  stand(op, c, dt, now);
+  const X = op.pos.x + c.sx,
+    Z = op.pos.z + c.sz;
+  let mx = X - d.px,
+    mz = Z - d.pz;
   if (mx * mx + mz * mz > 1.6 || now) {
     // put somewhere else
-    r.x = d.x = op.pos.x;
-    r.z = d.z = op.pos.z;
+    r.x = d.x = X;
+    r.z = d.z = Z;
     r.y = op.pos.y;
     r.yaw = I.yaw = op.yaw + PI;
     c.anim.warp();
@@ -466,8 +526,8 @@ function intent(op, c, dt, now, ticks = 1) {
     d.vx = d.vz = 0;
     if (!c.body.light) c.body.fresh = true;
   }
-  d.px = d.x = op.pos.x;
-  d.pz = d.z = op.pos.z;
+  d.px = d.x = X;
+  d.pz = d.z = Z;
   const n = Math.max(1, ticks);
   d.dx = ticks ? mx / n + (d.rx || 0) / n : 0;
   d.dz = ticks ? mz / n + (d.rz || 0) / n : 0;
