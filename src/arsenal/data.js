@@ -1,6 +1,7 @@
 // Weapon families, slot labels, part modifiers and finishes. Pure data plus tiny helpers, no three.js.
 // action: auto-cycling 'bolt' (AR style, bolt hidden), 'slide', 'pump', 'boltgun', 'lever', 'break', 'revolver', 'belt'
 // kick: view recoil per shot in degrees (v up, h side), pattern = [h,v] multipliers repeated from shot 1.
+import { EXTRA } from './families/index.js';
 const P = (...a) => a;
 export const FAMILIES = {
   ar: {
@@ -469,6 +470,13 @@ export const FAMILIES = {
 export const PRIMARY = ['ar', 'ak', 'bullpup', 'br', 'smg', 'pdw', 'lmg', 'pump', 'breakaction', 'lever', 'sniper', 'amr'],
   SECONDARY = ['pistol', 'revolver'];
 // slot id -> label, order in the gunsmith. Several sockets can share one slot (choke_1+choke_2, optic+side_mount).
+// the later ones, each next to its like
+for (const id in EXTRA) {
+  const L = Object.entries(FAMILIES);
+  L.splice(L.findIndex(([k]) => k === EXTRA[id].after) + 1 || L.length, 0, [id, EXTRA[id].family]);
+  for (const [k] of L) delete FAMILIES[k];
+  Object.assign(FAMILIES, Object.fromEntries(L));
+}
 export const SLOTS = {
   optic: 'Optic',
   magnifier: 'Magnifier',
@@ -677,12 +685,13 @@ const LBL = {
   sway: ['Aim sway', 1],
   vis: ['Gun shake', 1],
 };
+const PRE = new RegExp('^(' + ['AR', 'AK', 'BR', 'AMR', 'LMG', 'SMG', 'PDW', 'Bullpup', 'Pistol', 'Revolver', 'Shotgun', 'BreakAction', 'Lever', 'Sniper', ...Object.values(EXTRA).map(x => x.prefix)].join('|') + ')_');
 export function partMods(id, fam) {
-  const m = R.find(r => r[0].test(id));
+  const m = (EXTRA[fam]?.rules || []).find(r => r[0].test(id)) || R.find(r => r[0].test(id));
   const d = { ...(m ? m[1] : {}) };
   if (d.mag === 0) d.mag = +(/_(\d+)(?!.*\d)/.exec(id)?.[1] || 0) || 0;
   if ((fam === 'ar' && /Standard_20/.test(id)) || (fam === 'bullpup' && /Standard_20/.test(id))) d.mag = 20;
-  if (!d.mag && /_Mag_|_Ammo_/.test(id) && fam !== 'pump' && fam !== 'breakaction' && fam !== 'lever') {
+  if (!d.mag && /_Mag_|_Ammo_/.test(id) && !FAMILIES[fam]?.tube && fam !== 'pump' && fam !== 'breakaction' && fam !== 'lever') {
     const n = /_(\d+)(?=_|$)/.exec(id);
     if (n) d.mag = +n[1];
   }
@@ -742,7 +751,7 @@ export const FINISHES = [
 ];
 export const pretty = id =>
   id
-    .replace(/^(AR|AK|BR|AMR|LMG|SMG|PDW|Bullpup|Pistol|Revolver|Shotgun|BreakAction|Lever|Sniper)_/, '')
+    .replace(PRE, '')
     .replace(
       /^(Base|Foregrip|FrontSight|FrontPost|Grip|Handguard|Magnifier|Mag|Muzzle|OffsetOptic|Optic|Piggyback|RailAccessory|Sight|Stock|Underbarrel|Barrel|Bipod|Handle|Mount|Rangefinder|Launcher|Buttpad|Ammo|Slide|Chassis|Light|Magwell|HeatShield|Pump|Saddle|Cylinder|Lever|Bolt|CheekPad|Forend|Trigger|Choke|SlingRing|TangSight)_/,
       (m, a) =>

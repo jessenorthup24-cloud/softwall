@@ -1,4 +1,5 @@
 // Which recording a gun uses, how loud it is next to the others, and how fast its bullet is.
+import { EXTRA } from '../arsenal/families/index.js';
 export const KINDS = {
   //       volume, muzzle velocity m/s, how it is worked, empty case
   c556: { vol: 0.9, v: 880, act: 'rifle', brass: 1 },
@@ -47,6 +48,7 @@ const NAME = {
   rev: 'mag',
   snub: 'mag',
 };
+for (const id in EXTRA) NAME[id] = EXTRA[id].sound;
 const CLS = { rifle: 'c556', dmr: 'c308', smg: 'smg9', lmg: 'lmg', shotgun: 'g12', sniper: 'c300', pistol: 'p9' };
 export function baseKind(id, s = {}) {
   if (NAME[id]) return NAME[id];

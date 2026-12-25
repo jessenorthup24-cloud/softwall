@@ -9,6 +9,7 @@ import { buildGun, handSockets, gunMaterial } from '../arsenal/build.js';
 import { loadFamily } from '../arsenal/assets.js';
 import { key, validate, stats } from '../arsenal/rules.js';
 import { STATS } from '../dw/weapons/stats.js';
+import { EXTRA } from '../arsenal/families/index.js';
 const V3 = THREE.Vector3,
   Q4 = THREE.Quaternion,
   M4 = THREE.Matrix4;
@@ -29,6 +30,9 @@ const REF = {
   amr: ['amr'],
   lmg: ['lmg'],
 };
+const HOME = {}; // gun of Deadweight -> the family whose preset it is
+for (const f in REF) for (const id of REF[f]) HOME[id] ??= f;
+for (const f in EXTRA) REF[f] = EXTRA[f].ref;
 const ACT = { bolt: 'gas', belt: 'gas', slide: 'slide', pump: 'pump', boltgun: 'bolt', lever: 'lever', break: 'break', revolver: 'revolver' };
 const BAR = { underhand: 1, forend: 1, afg: 1, c_clamp: 1, pump_wrap: 1 };
 let sock = null, // Deadweight's fitted sockets, by gun id
@@ -62,8 +66,9 @@ export function setSockets(json) {
   for (const f in REF)
     for (const id of REF[f]) {
       const e = sock[id],
-        p = G.arsenal.families[f].presets.find(x => x.id === e.preset);
-      if (p) (refs[f] ||= []).push({ id, e, f, h: handSockets(p.spec) });
+        home = HOME[id],
+        p = G.arsenal.families[home].presets.find(x => x.id === e.preset);
+      if (p) (refs[f] ||= []).push({ id, e, f, home, h: handSockets(p.spec) });
     }
 }
 const ang = (a, b) => qa.setFromRotationMatrix(a.M).angleTo(new Q4().setFromRotationMatrix(b.M));
@@ -169,17 +174,21 @@ function define(spec, U) {
   const M = model(U, O);
   m.parts = { ...e.parts };
   // hinges stay where Deadweight has them, whatever is carried in the hand turns about its own origin
-  for (const n in M.idx) if (!m.parts[n] || ['mag', 'cyl', 'crane'].includes(n)) m.parts[n] = M.pivot(n);
-  if (M.idx.mag && act !== 'pump') {
+  const own = r.home === fam; // a borrowed pose knows nothing about where this gun has its hinges
+  for (const n in M.idx) if (!own || !m.parts[n] || ['mag', 'cyl', 'crane'].includes(n)) m.parts[n] = M.pivot(n);
+  if (M.idx.mag && act !== 'pump' && !st.tube) {
     const b = box(U.boneIndex[M.idx.mag]);
     if (b) {
       const low = b[0][1] - (e.magBox?.[0][1] ?? b[0][1]);
       m.magBox = b;
-      if (e.M) m.M = { ...e.M, p: [e.M.p[0], e.M.p[1] + clamp(low * 0.7, -0.05, 0.07), e.M.p[2]] };
+      if (e.M) {
+        const at = own ? [0, 0, 0] : m.parts.mag.map((v, i) => v - e.parts.mag[i]);
+        m.M = { ...e.M, p: [e.M.p[0] + at[0], e.M.p[1] + (own ? 0 : at[1]) + clamp((low - at[1]) * 0.7, -0.05, 0.07), e.M.p[2] + at[2]] };
+      }
     }
   }
   // ---- numbers: Deadweight's weight and kick, bent by what is bolted on
-  const base = G.arsenal.families[fam].presets.find(p => p.id === e.preset),
+  const base = G.arsenal.families[r.home].presets.find(p => p.id === e.preset),
     b0 = stats(base.spec),
     mass = S.mass + (st.suppressed && !b0.suppressed ? 0.4 : 0) + (st.zoom >= 2.5 && b0.zoom < 2.5 ? 0.45 : 0) + Math.max(0, st.mag - b0.mag) * 0.012,
     rec = S.rec * clamp(st.recoilV / (b0.recoilV || 1), 0.55, 1.6);

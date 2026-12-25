@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { assets, rec, iconSheetUrl } from './assets.js';
 import { FAMILIES, SLOTS, slotOf, isRequired, partMods, prosCons, pretty, FINISHES } from './data.js';
 import { clamp } from '../core/ctx.js';
+import { EXTRA } from './families/index.js';
 const STATE = /_(Folded|Down|Upright|Flipped|Flipped_Left|Open|Irons_Up|NoFrontSight)$/,
   KEEPSTATE = /Stock/,
   BIGOPT = /^Optic_/;
@@ -18,6 +19,7 @@ export function buildFamilies() {
     const D = FAMILIES[f],
       M = assets.man.families[f],
       I = (info[f] = {});
+    if (!M) continue;
     for (const e of M.list) I[e.id] ||= e;
     const icon = id => {
       const r = M.icons.r[id];
@@ -46,6 +48,7 @@ export function buildFamilies() {
                 BreakAction_Base_OU: 'Over-under',
                 BreakAction_Base_SxS: 'Side-by-side',
                 LMG_Base_Closed: 'Belt-fed receiver',
+                ...EXTRA[f]?.bases,
               }[e.id] || (/NoRail/.test(e.id) ? 'Plain receiver' : /Rail/.test(e.id) ? 'Railed receiver' : 'Standard receiver'),
             icon: icon(e.id),
             provides: (rec(f, e.id).s || []).map(s => s.n),
@@ -101,7 +104,9 @@ export function buildFamilies() {
       const d =
         { ar: 1, ak: 1, br: 4, bullpup: 4, smg: 4, pdw: 4, lmg: 1, pump: 4, breakaction: 4, lever: 0, sniper: 4, amr: 3, pistol: 2, revolver: 2 }[
           f
-        ] || 0;
+        ] ||
+        EXTRA[f]?.first ||
+        0;
       F.presets.unshift(...F.presets.splice(d, 1));
     }
     for (const s in slots) {
@@ -241,11 +246,12 @@ function clash(spec) {
     if (p.stock) return ['chassis', 'stock'];
   }
   if (f === 'lever' && p.irons && p.mount && /Peep/.test(p.mount) && /Tang/.test(p.irons)) return ['mount', 'irons'];
-  if (p.barrel && (p.handguard || f === 'pump')) {
+  const tube = f === 'pump' || FAMILIES[f].tube;
+  if (p.barrel && (p.handguard || tube)) {
     const P = place(spec),
       z = minZ(P, 'barrel'),
-      h = minZ(P, f === 'pump' ? 'mag' : 'handguard');
-    if (h < z - (f === 'pump' ? 0.03 : -0.012)) return f === 'pump' ? ['mag', 'barrel'] : ['handguard', 'barrel'];
+      h = minZ(P, tube ? 'mag' : 'handguard');
+    if (h < z - (tube ? 0.03 : -0.012)) return tube ? ['mag', 'barrel'] : ['handguard', 'barrel'];
   }
   return null;
 }
@@ -528,7 +534,8 @@ export function stats(spec) {
     loud,
     laser,
     light,
-    single: ['pump', 'lever'].includes(D.action),
+    single: ['pump', 'lever'].includes(D.action) || !!D.tube, // loaded round by round
+    tube: !!D.tube,
   };
   if (spec.family === 'breakaction') s.mag = 2;
   const bar = (x, a, z) => clamp((x - a) / (z - a), 0.04, 1);
@@ -586,7 +593,14 @@ export function randomSpec(team = 'attack', role) {
         (team === 'attack'
           ? ['ar', 'ar', 'ak', 'ak', 'bullpup', 'bullpup', 'br', 'lmg', 'pump']
           : ['smg', 'smg', 'smg', 'pdw', 'pdw', 'pump', 'pump', 'ar', 'lever']);
-  let s = clone(pick(families[pick(pool)].presets).spec);
+  // the later guns draw tickets in the same hat
+  const hat = [...pool];
+  for (const id in EXTRA) {
+    const q = EXTRA[id].pool;
+    if (!families[id] || !q || role === id || families[role]) continue;
+    for (let i = role ? (q.role === role ? 1 : 0) : q[team] || 0; i > 0; i--) hat.push(id);
+  }
+  let s = clone(pick(families[pick(hat)].presets).spec);
   const F = families[s.family];
   for (const k of ['muzzle', 'underbarrel', 'rail_side', 'grip'])
     if (F.slots[k] && Math.random() < 0.4) s = apply(s, k, pick(F.slots[k].options).id).spec;

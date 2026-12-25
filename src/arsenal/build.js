@@ -5,6 +5,7 @@ import { geo, loadFamily } from './assets.js';
 import { place, stats, key } from './rules.js';
 import { FINISHES, FAMILIES } from './data.js';
 import { GLASS_GLSL } from './glass.js';
+import { EXTRA } from './families/index.js';
 export const MAXB = 14;
 const V3 = THREE.Vector3,
   M4 = THREE.Matrix4,
@@ -117,7 +118,7 @@ function assemble(spec, lod, cut = lod) {
           ? 'pump'
           : p.slot === 'bolt'
             ? 'bolt'
-            : p.slot === 'mag' && f === 'pump'
+            : p.slot === 'mag' && (f === 'pump' || D.tube)
               ? null
               : p.slot === 'barrel' && f === 'breakaction'
                 ? 'barrels'
@@ -330,6 +331,7 @@ const EJ = {
   pistol: [0.012, 0.012, -0.075],
   revolver: [0.02, 0.01, -0.03],
 };
+for (const id in EXTRA) EJ[id] = EXTRA[id].eject;
 export const geometryBudget = { lod0: {}, lod1: {}, drawCalls: { lod0: 1, lod1: 1, fpArms: 1, fpOverlay: 2 } };
 const heldC = new Map(), // geometry of guns in somebody's hands, shared by everybody who carries the same build
   lod1 = new Map(),

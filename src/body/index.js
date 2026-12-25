@@ -20,6 +20,7 @@ import { HumanRig, G_ } from './rig.js';
 import { castPose, ZONE } from './hits.js';
 import { dress } from './dress.js';
 import { room } from './room.js';
+import { EXTRA } from '../arsenal/families/index.js';
 import { mkStance, legs } from './crouch.js';
 import { goDown, getUp, follow, extra, hands, scared, kneel } from './states.js';
 const V = THREE.Vector3,
@@ -42,6 +43,7 @@ const GUNS = {
   pistol: ['duty', 'tac'],
   revolver: ['rev', 'snub'],
 };
+for (const id in EXTRA) GUNS[id] = EXTRA[id].ref;
 const a = new V(),
   b = new V(),
   hitOut = { t: 0, s: null, n: [0, 0, 0], surface: '' },

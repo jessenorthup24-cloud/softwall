@@ -12,6 +12,7 @@ import { store, HeldGun } from './guns.js';
 import { room, tip, TIP } from '../body/room.js';
 import { Reticle } from './sight.js';
 import { feelOf } from './feel.js';
+import { EXTRA } from '../arsenal/families/index.js';
 const V3 = THREE.Vector3,
   Q4 = THREE.Quaternion,
   D = Math.PI / 180,
@@ -44,6 +45,7 @@ const HIP = {
   pistol: [0.07, -0.114, -0.375, 0.03, 0.13, -0.04],
   revolver: [0.072, -0.116, -0.375, 0.03, 0.13, -0.04],
 };
+for (const id in EXTRA) HIP[id] = EXTRA[id].hip;
 // how each class punches: z back, y lift, r pitch, s side roll, f stiffness, d damping
 const PUNCH = {
   smg: { z: 0.72, y: 0.7, r: 0.72, s: 1.25, f: 1.35, d: 1.15 },
