@@ -1988,8 +1988,8 @@ class Body {
       for (const s of SIDES) {
         const g = SGN[s];
         setLocal(p, J['thigh' + s], 0.05, 0, g * (0.16 + 0.04 * wr * g));
-        setLocal(p, J['shin' + s], 0.12 + (s === worst ? 0.0 : 0.3 + 0.25 * wr), 0, 0);
-        setLocal(p, J['foot' + s], 0.5, 0, 0);
+        setLocal(p, J['shin' + s], this.pinned ? 0.08 : 0.12 + (s === worst ? 0.0 : 0.3 + 0.25 * wr), 0, 0);
+        setLocal(p, J['foot' + s], this.pinned ? 1.05 : 0.5, 0, 0);
       }
     } else {
       setLocal(p, J.spine, 0.2 * ease, 0, wr * 0.05);

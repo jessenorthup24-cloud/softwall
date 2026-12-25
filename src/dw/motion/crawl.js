@@ -268,7 +268,21 @@ export class Crawl {
       own(J.neck, -e * 0.45, 0, 0);
       own(J.head, -e * 0.4, 0, 0);
     }
-    for (const s of SIDES) setLocal(p, J['clav' + s], 0, 0, 0);
+    for (const s of SIDES) {
+      setLocal(p, J['clav' + s], 0, 0, 0);
+      // on his front the feet lie on their insteps, or he would stand on his toecaps
+      if (rho < 1) {
+        const f = J['foot' + s] * 4,
+          q = p.q;
+        qaxis(t, 12, 1, 0, 0, 1.08);
+        const k = 1 - rho,
+          g = q[f] * t[12] + q[f + 3] * t[15] < 0 ? -k : k;
+        let n = 0;
+        for (let e = 0; e < 4; e++) n += (q[f + e] = q[f + e] * rho + t[12 + e] * g) ** 2;
+        n = Math.sqrt(n) || 1;
+        for (let e = 0; e < 4; e++) q[f + e] /= n;
+      }
+    }
     p.fk();
     // back, neck and head share the way to where he looks; the rest is for the arm
     const lk = this.look,

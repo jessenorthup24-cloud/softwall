@@ -39,7 +39,7 @@ export const MUSCLE = {
   hand: { f: 10, z: 0.9, T: 32, I: 0.03, fr: 0.5, flex: [-80, 80], side: 45, tw: 115 },
   thigh: { f: 8.5, z: 0.9, T: 420, I: 1.75, fr: 5, flex: [-21, 122], side: 55, tw: 50 },
   shin: { f: 9, z: 0.85, T: 330, I: 0.34, fr: 3.4, flex: [-5, 145], side: 10, tw: 12 },
-  foot: { f: 10, z: 0.9, T: 210, I: 0.045, fr: 2, flex: [-48, 34], side: 26, tw: 26 },
+  foot: { f: 10, z: 0.9, T: 210, I: 0.045, fr: 2, flex: [-64, 34], side: 26, tw: 26 },
 };
 /** a dead man's joints: no tone is left to stop a limb short of where the bone itself stops, so the soft end of every range goes.
  *  half: half the bend range about the joint's centre (deg), side, tw: half ranges. Elbows and knees keep their hinge and lose their wobble;

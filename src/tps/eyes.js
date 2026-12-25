@@ -343,7 +343,7 @@ function own(k) {
   } else {
     if (k !== 'none') m.layers.enable(0);
     else m.layers.disable(0);
-    mask(m, k === 'sat' ? 1.25 : 1);
+    mask(m, k === 'sat' ? 1.4 : 1);
   }
   if (g) k === 'all' ? g.layers.enable(0) : g.layers.disable(0);
   if (t && t.parent !== (k === 'all' ? G.scene : G.vmScene)) (k === 'all' ? G.scene : G.vmScene).add(t);

@@ -61,7 +61,7 @@ export function litSkin(map, tex, bare) {
     uDress: { value: new THREE.Vector4(1, 1, 1, 0) },
     uPlain: { value: 0 }, // 1 = no uniform: shirt, trousers, skin and shoes in the colours of uWear
     uWear: { value: Array.from({ length: 4 }, () => new THREE.Color(1, 1, 1)) },
-    uPart: { value: 0 }, // the player's own body: 1 = from the waist down (what he sees of himself below), 1.25 = from the ribs down (sitting on the floor), 2 = only the arms (src/tps/eyes.js)
+    uPart: { value: 0 }, // the player's own body: 1 = from the waist down (what he sees of himself below), 1.4 = from the collar down (sitting on the floor), 2 = only the arms (src/tps/eyes.js)
     uGone: { value: 0 }, // 1 = dissolved, for a camera that is too close (src/tps/camera.js)
   };
   const det = !!tex.detail,
