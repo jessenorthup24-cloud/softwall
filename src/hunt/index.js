@@ -23,6 +23,7 @@ export const PULL = 4; // seconds one of them needs to switch the defuser off
 const SOLO = 0.75; // of everything, for a man who goes in alone
 const LOAD = { low: 0.8 }; // a slow phone has fewer bodies to move
 const QUIET = 75; // seconds without a shot before two of them go and see
+const ALONE = 18; // the same without the player: his men hold the bomb room by then, and nobody wants to watch them wait
 const LAST = 3; // so many left: they stop waiting and come
 const list = () => G.ops.list,
   ours = () => list().filter(o => o.team === 'attack' && standing(o)),
@@ -131,7 +132,7 @@ export const hunt = {
       this.few = true;
       G.emit('huntFew', { left: D.length });
     }
-    if (few || G.time - this.fightT > QUIET) {
+    if (few || G.time - this.fightT > (standing(G.player.op) ? QUIET : ALONE)) {
       const near = o => Math.min(...A.map(m => hyp(m.pos, o.pos) + Math.abs(m.pos.y - o.pos.y) * 2)),
         L = D.filter(o => !o.brain.press).sort((x, y) => near(x) - near(y));
       for (const o of few ? L : L.slice(0, 2)) {

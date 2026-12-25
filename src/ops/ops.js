@@ -28,7 +28,8 @@ export const RADIUS = 0.27,
   LOW = 0.6, // capsule height while downed
   TRADE = { attack: 0.62, defend: 0.54 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
 // a handful against a building full of them
-const HUNT = { attack: 1.1, defend: 0.35 };
+const HUNT = { attack: 1.1, defend: 0.35 },
+  RIDE = { attack: 0.85, defend: 0.42 }; // keeping the hostage alive until somebody comes: they are few, and wave after wave runs at them
 const drag = op => {
   const A = op.human?.anim?.act; // pull, rest, pull: src/dw/motion/crawl.js
   op.want.clampLength(0, A?.go ?? 0.3).multiplyScalar(A?.pull ?? 1);
@@ -247,7 +248,7 @@ export const ops = {
     const sh = h.shooter;
     if (sh && !sh.isPlayer && !h.blast) {
       if (op.civ) amt = Math.min(amt, 48);
-      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 2.6, 101) : Math.min(amt * (G.hunt?.on ? HUNT : TRADE)[sh.team], 48); // caught unawares: no trade at all
+      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 2.6, 101) : Math.min(amt * (G.hunt?.on ? HUNT : G.rescue?.stage === 'out' ? RIDE : TRADE)[sh.team], 48); // caught unawares: no trade at all
       else if (h.zone === 'head' && G.match.cfg?.difficulty !== 'elite') amt = Math.min(amt, G.match.cfg?.difficulty === 'recruit' ? 38 : 62);
     } // bots trade slowly with each other so the player decides fights; no cheap one-taps on the player below elite
 

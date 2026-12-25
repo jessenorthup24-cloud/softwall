@@ -11,6 +11,7 @@ import { learn, known, count, talk, tell, radius, where, placeName, holes, reset
 import { taken, mover, mayMove, sector, doorQueue } from './tactics.js';
 import { dig, inFight, rattled, late } from './dig.js';
 import { march, step as marchStep, run as marchRun } from './march.js';
+import * as stand from './stand.js';
 import { habitsTick, duckWindow, peekHole, through, holesNear, bare, flashOut, shield, away } from './habits.js';
 import { survey, surveyStep, resetPosts, gatesOf, eyeAt, angleTo, defence, repost, pickPost, overlook } from './posts.js';
 const V = THREE.Vector3,
@@ -127,6 +128,7 @@ export function aiReset() {
   T.attack = T.defend = null;
   resetKnow();
   resetPosts();
+  stand.reset();
 }
 const canFight = o => (G.match.canFight ? G.match.canFight(o) !== false : !(G.match.phase === 'prep' && o.team === 'attack'));
 const say = {
@@ -330,6 +332,8 @@ const bound = o => !!o.orders && !o.orders.done && !(/^(follow|post)$/.test(o.or
 const follows = o => !!o.orders && !o.orders.done && (o.orders.id === 'follow' || !!o.orders.T?.me) && standing(G.player?.op);
 const LEASH = { follow: 8, task: 3.5, post: 6 };
 function leashOf(o) {
+  const L = o.brain instanceof Brain && stand.leash(o.brain);
+  if (L) return L;
   if (!bound(o)) return null;
   if (follows(o)) return { p: G.player.pos, r: LEASH.follow };
   return { p: o.orders.T?.d?.(o)?.p || o.pos, r: o.orders.id === 'post' ? LEASH.post : LEASH.task };
@@ -1215,7 +1219,7 @@ export class Brain {
         this.part = rnd() < this.sk.head ? 'head' : 'chest';
         this.burst = 0;
         const fresh = G.time - (this.seenAny || -9) > 1.2;
-        this.fireAt = G.time + (fresh ? this.sk.tell * R(0.85, 1.2) * (this.arrived && sw < 0.3 ? 0.8 : 1) : 0.08) + (G.time - (this.wokeT ?? -9) < 0.3 ? R(0.35, 0.7) : 0); // he was thinking of something else
+        this.fireAt = G.time + (fresh ? this.sk.tell * R(0.85, 1.2) * (this.arrived && sw < 0.3 ? (stand.holding(o) ? 0.6 : 0.8) : 1) : 0.08) + (G.time - (this.wokeT ?? -9) < 0.3 ? R(0.35, 0.7) : 0); // he was thinking of something else
         if (fresh) {
           this.first = G.time + this.sk.tell + 0.5;
           this.err *= 1.35;
@@ -1278,7 +1282,7 @@ export class Brain {
       // it is over: he stays about where he is and makes that his post
       const q = this.postOf(),
         N = this.nest;
-      if (q && N.there && hyp(N.pos, q.pos) > 2.7 && inSite(N.pos)) {
+      if (q && !q.stand && N.there && hyp(N.pos, q.pos) > 2.7 && inSite(N.pos)) {
         const g = sector(o);
         P.posts.set(o, { ...q, g: g && g.kind !== 'window' ? g : q.g, pos: N.pos.clone(), low: N.low, nest: undefined, role: 'anchor', until: 1e9 });
       }
@@ -1286,12 +1290,15 @@ export class Brain {
       this.moverT = 0;
     }
     // one of ours is in a fight on his own next door: get a line on that man too. One goes, the others stay where they are
-    const hot = !this.dug && !late(o) && this.fightNear();
+    // Where a place is held each has his own way in to look after
+    const post = stand.holding(o),
+      hot = !post && !this.dug && !late(o) && this.fightNear();
     if (hot) add('assist', 0.96, hot, 'as' + hot.op.id);
     if (this.sus && !con && now - this.sus.t < 5 && this.sus.pos.distanceTo(o.pos) < 9 && !(o.team === 'attack' && this.sus.kind === 'blast')) add('check', o.team === 'defend' && M.plant.state !== 'planted' && G.hunt?.stage !== 'hold' ? 0.74 : 0.6, this.sus, 'sus' + this.sus.t.toFixed(1));
     // he only hears somebody: feet still, eyes and gun on where it comes from
     if (G.job && o.team === 'defend' && con?.snd && now - con.t < 5 && !this.press && con.pos.distanceTo(o.pos) < 18) add('check', G.hunt?.stage === 'hold' || G.rescue?.stage === 'out' ? 0.4 : 0.74, con, 'ear' + con.op.id);
-    if (!G.squad?.goal?.(this, add)) o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M); // orders come first
+    if (post && stand.goal(this, add)) void 0; // each to his place
+    else if (!G.squad?.goal?.(this, add)) o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M); // orders come first
     this.choose(opt);
   }
   // a fact about an enemy that a teammate near him is fighting all by himself right now
@@ -1356,6 +1363,8 @@ export class Brain {
   }
   // the post he holds, if he holds one
   postOf() {
+    const q = stand.postOf(this);
+    if (q) return q;
     return this.op.team === 'defend' && !bound(this.op) ? T.defend?.posts?.get(this.op) || null : null;
   }
   say(kind, p) {
@@ -1579,6 +1588,8 @@ export class Brain {
     if (k === 'revive') return G.downed.run(this, g, dt);
     if (k === 'order') return G.squad.run(this, dt);
     if (k === 'dig') return dig(this, dt, leashOf(o));
+    if (k === 'stand') return stand.run(this, dt);
+    if (k === 'deny' && g.data) return stand.deny(this);
     if (k === 'march') return marchRun(this, dt, g.data.march);
     if ((G.hunt?.on || G.sandbox?.on) && /^(calm|guard|press|pull|set|sweep)$/.test(k)) return G.job.run(this, k, dt);
     if (k === 'calm' || k === 'chase' || k === 'cut' || k === 'free' || k === 'lead') return G.rescue.run(this, k, dt);
@@ -2903,10 +2914,10 @@ const busy = n => n.job === 'defuse'; // not for the man planting: the attack ne
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
 const QUEUE = new Set(['assist', 'retake', 'post', 'stage', 'plant', 'hold', 'escort', 'chase', 'cut', 'free', 'press', 'pull', 'set', 'sweep', 'guard']); // goals that wait their turn at a doorway
 // seconds a man stays with what he has decided, if it is worth at least the bother of starting it
-const HOLD = { idle: 0, calm: 0, dig: 0, flee: 0, order: 0, plant: 0, defuse: 0, free: 0, check: 1.2, deny: 1.5, assist: 2, revive: 2, hold: 1.5, guard: 2.5, retake: 3, press: 3, sweep: 2.5, chase: 2.5, cut: 3, post: 3, march: 2, stage: 2, stack: 2 },
+const HOLD = { stand: 0, idle: 0, calm: 0, dig: 0, flee: 0, order: 0, plant: 0, defuse: 0, free: 0, check: 1.2, deny: 1.5, assist: 2, revive: 2, hold: 1.5, guard: 2.5, retake: 3, press: 3, sweep: 2.5, chase: 2.5, cut: 3, post: 3, march: 2, stage: 2, stack: 2 },
   URGENT = 0.95, // a score that never waits: an enemy, a grenade, somebody on the device
   ORDERS = new Set(['order', 'revive']);
-const STILL = new Set(['hold', 'guard', 'order', 'dig', 'post', 'march', 'check']); // watching one place, not walking: he notices sooner
+const STILL = new Set(['hold', 'stand', 'guard', 'order', 'dig', 'post', 'march', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
 let gt = 0,
   heatT = 0;
@@ -2946,6 +2957,7 @@ export function aiTick(dt) {
     }
   }
   habitsTick(dt, team('defend'), team('defend').actT || G.time);
+  stand.tick(dt);
   for (const o of live()) if (o.brain && o.alive) o.brain.frame(dt);
 }
 // for src/squad: drop the current team plan so it is made again around the men who have orders

@@ -243,7 +243,7 @@ function issue(id, { ctx, group, go = 'now' } = {}) {
   // stack up, on my go: line up now, go in on the call
   if (k === 'stack' && go === 'wait' && !check('breach', L, c)) k = 'breach';
   if (k === 'follow' || k === 'regroup') {
-    for (const o of L) orders.assign(o, { id: 'follow', st: 'follow', label: 'Following' });
+    for (const o of L) orders.assign(o, { id: 'follow', st: 'follow', label: 'Following', told: G.time });
   } else {
     const w = orders.give(k, L, c, { sub, wait: go === 'wait' && !['hold', 'cover', 'move', 'stack'].includes(k) });
     if (w) return refuse(id, g, c, w, who);

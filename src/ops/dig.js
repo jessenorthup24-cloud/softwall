@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { G, standing, wrapAngle } from '../core/ctx.js';
 import { nav } from './nav.js';
 import { angleTo, eyeAt } from './posts.js';
+import { holding, run as toPost } from './stand.js';
 import { seek, claim, hides, peeksFrom, eyesOf, taken, mayMove, coveringFor, sector } from './tactics.js';
 const V = THREE.Vector3,
   rnd = Math.random,
@@ -19,10 +20,10 @@ export const why = {}; // reason -> how often somebody left his place for it (te
 const note = k => (why[k] = (why[k] || 0) + 1);
 const attack = o => o.team === 'attack';
 // the clock wants them forward: attackers late in the round, defenders once the device is down
-const push = o => (attack(o) ? G.match.plant.state !== 'planted' : G.match.plant.state === 'planted');
+const push = o => !holding(o) && (attack(o) ? G.match.plant.state !== 'planted' : G.match.plant.state === 'planted');
 export const late = o => {
   const M = G.match;
-  if (G.job) return false;
+  if (G.job || holding(o)) return false;
   return attack(o) ? M.plant.state !== 'planted' && M.time < 32 : M.plant.state === 'planted' && (M.plant.timer ?? 40) < 17;
 };
 // ---------------------------------------------------------------- in a fight or not
@@ -107,6 +108,13 @@ function place(B, con, leash) {
       N.open = 0;
     } else if (B.target && aimedAt(B.target, o) && (N.open = (N.open || 0) + 1) > 1) N.broke = 'round'; // seen there and shot at, not merely thought about
   }
+  // he holds a place and they are in the room: changing cover now is how he gets shot in the back. He stays and answers
+  if (N?.broke && N.there && holding(o) && con.pos.distanceTo(o.pos) < (N.broke === 'round' ? 8 : 4.5) && now - con.t < 2) {
+    N.broke = null;
+    N.hits = 1;
+    N.open = 0;
+    if (N.ph === 'in') N.t = Math.min(N.t, 0.1);
+  }
   if (N && !N.broke) return N;
   if (now < (B.nestT || 0)) return N && N.broke !== 'hit' ? N : null;
   B.nestT = now + 0.9;
@@ -122,6 +130,14 @@ function place(B, con, leash) {
     if (q && hyp(q.pos, o.pos) < 3.5) {
       const P = postNest(q);
       if (P) first.push(P.pos);
+    }
+  }
+  if (!N && q?.stand && hyp(q.pos, o.pos) < (B.target ? 2.4 : 5) && !(now < (B.badT || 0) && hyp(B.badV, q.pos) < 1.6)) {
+    // the place he was given: he knows it, and it was chosen for the way they are coming
+    const E = [eyeOf(con.pos, new V())];
+    if (hides(q.nest.pos, E[0])) {
+      const w = peeksFrom(q.nest.pos, E, taken(o));
+      return take(B, { pos: q.nest.pos.clone(), post: true, low: w.peeks.length ? w.low : q.nest.low, peeks: w.peeks.length ? w.peeks : q.nest.peeks.slice() }, con);
     }
   }
   const c = seek(B, con, {
@@ -182,6 +198,7 @@ export function dig(B, dt, leash) {
     B.tryNade(con);
     B.trySupp(con);
   }
+  if (!N && !n && holding(o)) return toPost(B, dt); // nothing here to get behind: on to his place, or stay in it
   if (!N || (n && D < 2.4)) return stand(B, n, D, onMe, dt);
   // ---- on the way: across no more open floor than there is, and a man who has not noticed is shot first
   if (!N.there) {
@@ -213,7 +230,8 @@ export function dig(B, dt, leash) {
     } else N.seen = Math.max(0, N.seen - dt);
     if (B.reloadT > 0.15 || B.supp > 0.95 || o.duckT > now) return;
     if (!n && step(B, N, con, age, leash, dt)) return;
-    N.t -= dt * (front ? 3 : 1);
+    // steps close by, and it is his way in: up before they are through it, not after
+    N.t -= dt * (front || (!n && age < 1.8 && hyp(con.pos, o.pos) < 7 && holding(o)) ? 3 : 1);
     if (N.t > 0) return;
     if (!N.peeks.length) {
       // out of sight and no edge to look round: watch the way in for the others
