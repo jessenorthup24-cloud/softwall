@@ -239,6 +239,29 @@ function burst(p) {
     G.audio.play('smoke', { pos });
   }
 }
+// the same flight without a grenade: where will it lie when it goes off?
+const dv = new V();
+function fly(p, v, time) {
+  for (let t = 0, dt = 1 / 30; t < time; t += dt) {
+    v.y -= 11 * dt;
+    let left = dt;
+    for (let k = 0; k < 2 && left > 1e-4; k++) {
+      const sp = v.length();
+      if (sp < 0.05) return p;
+      dv.copy(v).divideScalar(sp);
+      const h = G.world.raycast(p, dv, sp * left + 0.05, { ignoreGlass: true });
+      if (!h || h.dist > sp * left + 0.05) {
+        p.addScaledVector(v, left);
+        break;
+      }
+      p.copy(h.point).addScaledVector(h.normal, 0.045);
+      left *= clamp(1 - h.dist / (sp * left + 0.001), 0, 0.9);
+      v.addScaledVector(h.normal, -1.42 * v.dot(h.normal)).multiplyScalar(0.66);
+      if (h.normal.y > 0.7 && v.length() < 0.5) return p;
+    }
+  }
+  return p;
+}
 const AX = new V(1, 0.3, 0).normalize();
 function updateProj(dt) {
   for (let i = proj.length - 1; i >= 0; i--) {
@@ -851,6 +874,44 @@ export const gadgets = {
     else droneView(true);
     if (drone.mesh) drone.mesh.visible = P.view !== 'drone';
   },
+  /** a throw from him that ends near `target` and hurts nobody of his: velocity, or null. Tries it straight, flatter, higher and off the frame of a door */
+  plan(kind, op, target) {
+    const F = defs[kind].fuse ?? 2.4,
+      from = op.eye,
+      hot = kind === 'flash' ? 2.6 : 5.6,
+      d = b.copy(target).sub(from).clone(),
+      h = Math.hypot(d.x, d.z) || 0.1,
+      sx = -d.z / h,
+      sz = d.x / h,
+      e = new V();
+    let best = null,
+      bs = 2.2;
+    for (const [k, side] of [
+      [1, 0],
+      [0.75, 0],
+      [1.3, 0],
+      [1, 0.9],
+      [1, -0.9],
+      [0.8, 1.7],
+      [0.8, -1.7],
+    ]) {
+      const T = clamp((h / 9) * k, 0.3, 1.4),
+        v = new V((d.x + sx * side) / T, d.y / T + 0.5 * 11 * T, (d.z + sz * side) / T);
+      fly(e.copy(from), v.clone(), F);
+      const self = e.distanceTo(from),
+        miss = Math.hypot(e.x - target.x, e.z - target.z) + Math.abs(e.y - target.y) * 1.2;
+      if (self < hot) continue;
+      if (kind === 'flash' && !G.world.los(a.copy(e).setY(e.y + 0.4), c.copy(target).setY(target.y + 1.3))) continue;
+      if (G.ops.list.some(m => m !== op && m.team === op.team && m.alive && m.pos.distanceTo(e) < (kind === 'flash' ? (m.isPlayer ? 4 : 1.5) : hot) && G.world.los(a.copy(e).setY(e.y + 0.4), m.eye))) continue;
+      const s = 4.5 - miss - Math.abs(side) * 0.2;
+      if (s > bs) {
+        bs = s;
+        best = v;
+      }
+      if (side === 0 && miss < 1.2) break; // good enough
+    }
+    return best;
+  },
   aiUse(op, kind, p = {}) {
     if (!standing(op) || !op.gear || !(op.gear[kind] > 0)) return false;
     if (kind === 'breach') {
@@ -908,7 +969,7 @@ export const gadgets = {
         d = t.clone().sub(o),
         h = Math.hypot(d.x, d.z),
         T = clamp(h / 9, 0.35, 1.3);
-      const v = new V(d.x / T, d.y / T + 0.5 * 11 * T, d.z / T);
+      const v = p.vel || new V(d.x / T, d.y / T + 0.5 * 11 * T, d.z / T);
       throwIt(kind, o, v, op);
       if (kind === 'c4')
         after(T + 6 + Math.random() * 6, () => {

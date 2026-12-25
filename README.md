@@ -62,6 +62,13 @@ Both squads run on the same brain (`src/ops/ai.js`): it sees, hears and remember
 
 None of this knows the house: it reads rooms, doors and cover from the map.
 
+What he decides he sees through for a moment (`HOLD` and `Brain.choose` in `src/ops/ai.js`), unless he is hit, sees somebody, a grenade lands or an order comes
+(`shaken`, `URGENT`). Habits both sides have, in `src/ops/habits.js`: keeping off open windows while somebody may be outside, one board out to look through, a warning
+before a flashbang. `G.gadgets.plan` flies a throw in advance and refuses one that would come back at him or his own. How a team opens a way in (board by board, charge,
+boots, or round another way) is `wayIn` and `squadUpdate`, from the clock and from who they believe is behind it.
+
+**To see all that:** F3, or Settings, "Show what bots think" (`src/ui/brains.js`): action, how long he is bound to it, the three best scores, what each side believes.
+
 ### What takes their senses
 - **A light in the eyes** (`src/lamps/bots.js`, `Brain.dazzled`): he flinches, turns his face away or ducks, fires late and wide at where it comes from. By day too.
 - **A flashbang** (`flashAt` in `src/game/gadgets.js`): blind and deaf for up to four seconds, then a blur for two more. With his back to it, or round a corner, less.

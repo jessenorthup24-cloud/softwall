@@ -988,6 +988,7 @@ S.settings = {
         if (t) slide('Button opacity', 'opacity', 0.25, 1, 0.05, pct, '', () => input.place());
         tog('Kill cam', 'killCam', 'How you died, seen by whoever did it. Tap to skip');
         tog('Show frame rate', 'showFps');
+        tog('Show what bots think', 'brains', 'Their action, its timer and what they weighed up, seen through walls. F3 on a keyboard. For tuning, not for playing');
         if (document.documentElement.requestFullscreen) btn(row('Full screen'), 'Go full screen', goFullscreen, 'sm');
       }
       btn(

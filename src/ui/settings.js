@@ -56,6 +56,7 @@ export const DEFAULTS = {
   reduceMotion: false,
   gunShake: 1, // how much a shot shakes the picture, 0: not at all. Recoil itself stays
   showFps: false,
+  brains: false, // src/ui/brains.js: what bots think, over their heads
   scopeSens: 1,
   tapFire: false,
   layoutPreset: 'thumbs',

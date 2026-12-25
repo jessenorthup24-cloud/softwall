@@ -98,6 +98,7 @@ async function main() {
   await opt('../replay/index.js', async m => {
     await m.init();
   });
+  const { brains } = await import('../ui/brains.js');
   const S = (name, get) => G.systems.push({ name, update: dt => get()?.update?.(dt) });
   S('input', () => G.input);
   S('match', () => G.match);
@@ -116,6 +117,7 @@ async function main() {
   S('light', () => G.light);
   S('audio', () => G.audio);
   S('hud', () => G.hud);
+  S('brains', () => brains);
   S('downed', () => (G.match.phase === 'menu' ? null : G.downed));
   S('rescue', () => (G.match.phase === 'menu' ? null : G.rescue));
   S('squad', () => (G.match.phase === 'menu' ? null : G.squad));

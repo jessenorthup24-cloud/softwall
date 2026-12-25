@@ -3527,6 +3527,15 @@ export const world = {
     smashBarr(o, null, 99, 0, 0.6);
     return true;
   },
+  /** one board out, the one at height y: a hole to look through. -> height of its middle, or null */
+  peekHole(id, y, dir) {
+    const o = opens.get(id?.id ?? id),
+      b = o?.barr;
+    if (!b?.on || b.left < Math.max(3, b.N - 2)) return null;
+    const i = Math.max(0, Math.min(b.N - 1, Math.floor(((y - o.p.O[1] - o.v0) / o.h) * b.N)));
+    if (b.hp[i] > 0) breakBoard(o, i, dir, 1.2);
+    return o.p.O[1] + o.v0 + ((i + 0.5) / b.N) * o.h;
+  },
   isBarricaded: id => !!opens.get(id)?.barr?.on,
   isReinforced: id => !!byId.get(id)?.steel?.on,
   // damage a part or drop a prop from outside code

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { G, standing, wrapAngle } from '../core/ctx.js';
 import { nav } from './nav.js';
+import { shows, outside } from './habits.js';
 import { holes } from './know.js';
 const V = THREE.Vector3,
   rnd = Math.random,
@@ -136,6 +137,7 @@ export function pickPost(g, rooms, o = {}) {
         rnd() * 1.5 -
         (s.used > G.time - 40 ? 1.2 : 0);
       for (const id of s.sees.keys()) if (id !== g.id) sc -= id.startsWith('win_') ? 0.35 : 0.5; // every other way in is a way to be shot
+      if (o.team === 'defend' && (outside() || G.match.phase === 'prep')) sc -= 1.1 * shows(s, r, g); // seen from the garden
       if (o.cross) {
         const w = Math.abs(wrapAngle(v.y - o.cross.y));
         sc += w > 0.7 && w < 2.4 ? 1.8 : w < 0.35 ? -1.5 : 0;
