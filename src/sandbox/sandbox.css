@@ -36,7 +36,7 @@
 .sw.on i{background:var(--or)}.sw.on i:after{transform:translateX(1.6rem);background:var(--paper)}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.4rem}
 #ui .acts .hot{background:var(--or);color:var(--ink);font-weight:800}
-.sbline{position:absolute;left:50%;bottom:calc(var(--sb) + 9rem);transform:translateX(-50%);display:none;align-items:center;gap:.8rem;padding:.55rem 1.4rem .6rem 1rem;background:var(--glass);transition:opacity .4s;white-space:nowrap;max-width:46vw}
+.sbline{position:absolute;left:50%;bottom:calc(var(--sb) + 13rem);transform:translateX(-50%);display:none;align-items:center;gap:.8rem;padding:.55rem 1.4rem .6rem 1rem;background:var(--glass);transition:opacity .4s;white-space:nowrap;max-width:46vw}
 .sbline.on{display:flex}.sbline.dim{opacity:.55}
 .sbline b{font-size:var(--t3);font-weight:800}.sbline span{font-size:var(--t1);font-weight:600;color:var(--paper2);overflow:hidden;text-overflow:ellipsis}
 .sbchips{position:absolute;top:calc(var(--st) + 1.2rem);left:50%;transform:translateX(-50%);display:flex;gap:.6rem}

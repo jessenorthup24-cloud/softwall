@@ -253,8 +253,8 @@ export function tug(H) {
   for (const t of ties.slice()) {
     if (lost(t)) continue;
     if (t.kind === 'balloon') {
-      // one carries about 22 kilos, so a chair floats off and a man needs four
-      const F = 22 * T.GRAV * Math.max(0.35, people.gravity());
+      // one carries about 22 kilos: a chair floats off, a man needs four
+      const F = 22 * T.GRAV * Math.max(0.35, people.gravity()) * clamp(1.6 - t.p.y / 11, 0, 1); // up there the air is too thin: they stop above the roof
       if (t.thing) t.thing.push(b.set(0, F * H, 0), spot(t, a));
       else {
         const k = ties.filter(o => o.op === t.op && o.kind === 'balloon').length;

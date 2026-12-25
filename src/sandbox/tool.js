@@ -428,6 +428,7 @@ export const tool = {
   },
   hurl() {
     const h = this.held;
+    if (!h) return;
     this.let(h);
     P.forward(a);
     this.kick = 1;
