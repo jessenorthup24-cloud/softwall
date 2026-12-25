@@ -172,8 +172,36 @@ function heat(team, p, rad, maxAge) {
   for (const k of contactsOf(team).values()) if (standing(k.op) && G.time - k.t < maxAge && k.pos.distanceTo(p) < rad) n++;
   return n;
 }
+/* Whoever put him down is still about. The enemy a man has to deal with before he may kneel beside n, or null: one he can see, the shooter for as long as
+   nobody has looked where he was, or somebody seen near the body a moment ago. `clr` is what has been looked at since: shooter -> how old that news was */
+const SHOOTER = 14, // seconds the man who did it counts as being there
+  LATE = 3; // seconds to spare below which somebody goes in regardless, as long as he sees nobody
+function threat(B, n) {
+  const o = B.op,
+    d = n.dn,
+    now = G.time;
+  if (standing(B.target)) return { op: B.target, seen: true, k: B.mem.get(B.target) };
+  let best = null,
+    bt = -99;
+  for (const k of B.mem.values()) {
+    if (!standing(k.op) || k.op.team === o.team || k.op.stunT > 0.5) continue;
+    if ((d.clr?.get(k.op) ?? -99) >= k.t) continue;
+    const age = now - k.t,
+      did = k.op === d.by0,
+      near = Math.abs(k.pos.y - n.pos.y) < 2.2 ? flat(k.pos, n.pos) : 99;
+    if (did ? age > SHOOTER || near > 22 : k.snd ? age > 3 || near > 6 : age > 7 || near > 14) continue;
+    if (k.t + (did ? 20 : 0) > bt) {
+      bt = k.t + (did ? 20 : 0);
+      best = { op: k.op, seen: false, k };
+    }
+  }
+  return best;
+}
+// one of ours has that man in hand: he sees him, or is dug in against him
+const held = (o, foe) => list().some(m => m !== o && !m.isPlayer && m.team === o.team && standing(m) && (m.brain?.target === foe || (m.brain?.dug && m.brain.digOn?.op === foe)));
 export const downed = {
   RULES,
+  threat,
   // ops.damage asks this when somebody's health runs out. True: he goes down instead of dying.
   take(op, h, dealt) {
     if (h.finish || h.fall || G.match.phase !== 'action') return false;
@@ -305,7 +333,8 @@ export const downed = {
     const od = o.orders && !o.orders.done ? o.orders : null; // drawn orders outrank this, unless it is close and quiet
     if (M.phase !== 'action' || o.stunT > 0 || od?.a?.ph || od?.st === 'plant') return;
     let best = null,
-      bu = 0.3;
+      bu = 0.3,
+      first = null; // who has to go before anybody is picked up
     for (const n of list()) {
       if (!n.downed || n.team !== o.team || n === o) continue;
       const d = n.dn,
@@ -316,7 +345,18 @@ export const downed = {
       if (!mine && d.claim && standing(d.claim) && G.time - d.claimT < 0.6 && D > d.claimD - 4) continue;
       if (D > (n.isPlayer ? 26 : 17) + (call ? 14 : 0) || G.time < (d.skip?.get(o.id) || 0)) continue;
       if (d.by !== o && n.bleed < D / (3.6 * PACE) + 0.6) continue;
-      let u = (n.isPlayer ? 0.98 : 0.85) + (call ? 0.14 : 0) + (mine ? 0.1 : 0) - D * 0.013;
+      const th = d.by === o && d.prog > 0.7 ? null : threat(B, n);
+      let urge = 0;
+      if (th) {
+        if (th.seen) continue; // he looks at him: that is a fight, not a rescue
+        const spare = n.bleed - D / (3.6 * PACE) - RULES.revive;
+        if (spare < LATE) urge = 0.45; // now or never
+        else if (!held(o, th.op) || G.world.los(a.copy(th.k.pos).setY(th.k.pos.y + 1.5), low(n, b))) {
+          if (!first || n.isPlayer) first = { th, n };
+          continue;
+        }
+      }
+      let u = urge + (n.isPlayer ? 0.98 : 0.85) + (call ? 0.14 : 0) + (mine ? 0.1 : 0) - D * 0.013;
       u -= heat(o.team, n.pos, 9, 2.5) * 0.16 + heat(o.team, n.pos, 13, 6) * 0.05;
       if (G.time < d.hotT) u -= 0.4;
       if (od) {
@@ -342,7 +382,49 @@ export const downed = {
         best = n;
       }
     }
-    if (best) add('revive', bu, best, 'rv' + best.id);
+    if (best) return add('revive', bu, best, 'rv' + best.id);
+    if (first && !B.target) this.clear(B, add, first.th.k, first.n);
+  },
+  /** the shooter first: to a place with a line on where he was, a look, and only then to the man on the floor */
+  clear(B, add, k, n) {
+    const o = B.op,
+      now = G.time,
+      key = 'as' + k.op.id,
+      on = B.goal?.k === 'assist' && B.goal.key === key,
+      C = (B.clr ||= {});
+    if (C.op !== k.op || C.n !== n) Object.assign(C, { op: k.op, n, p: null, next: 0, at: 0, t0: now, push: false });
+    if (!on && now > C.next && !C.push) {
+      C.next = now + 0.8;
+      C.p = B.lineOn(k, n);
+      if (C.p) B.helpP = C.p;
+    }
+    // there, weapon on the place, and nobody: it is clear. The same when there is no way to get a line on it from close by
+    const looks = on ? B.arrived : !C.p;
+    if (!looks) C.at = 0;
+    else if (!(C.at ||= now) || now - C.at > (C.push ? 1.1 : on ? 1.6 : 2)) {
+      // nothing to be seen from here. With time left he goes over there, gun up, and looks behind it: whoever did this did not vanish
+      const c = !C.push && n.bleed - (flat(o.pos, k.pos) + flat(k.pos, n.pos)) / (2.4 * PACE) - RULES.revive > 7 ? nav.cell(k.pos, 2, true) : -1;
+      if (c >= 0 && flat(nav.pos(c, a), o.pos) > 1.8 && Math.abs(a.y - o.pos.y) < 1.6) {
+        C.push = true;
+        C.at = 0;
+        C.t0 = now;
+        C.p = a.clone();
+        B.helpP = C.p;
+        B.goal = null; // the same goal, another place
+        B.pushT = now + 9;
+        add('assist', 1.15, k, key);
+        return;
+      }
+      (n.dn.clr ||= new Map()).set(k.op, k.t);
+      C.op = null;
+      B.pushT = 0;
+      B.rethink = 0;
+      G.emit('bark', { op: B.op, kind: 'clear', text: n.isPlayer ? 'Clear, coming to you' : 'Clear, going to ' + n.name });
+      return;
+    }
+    if (now - C.t0 > 9) return void (n.dn.clr ||= new Map()).set(k.op, k.t);
+    if (C.p || on) add('assist', 1.15, k, key);
+    else add('check', 1.12, k, 'cl' + k.op.id);
   },
   run(B, g, dt) {
     const o = B.op,
@@ -362,6 +444,12 @@ export const downed = {
     d.claim = o;
     d.claimT = G.time;
     d.claimD = D;
+    // somebody shows himself: up and at him, unless it takes only a moment more
+    if (standing(B.target) && !(d.by === o && d.prog > 0.7)) {
+      o.job = null;
+      B.rethink = 0;
+      return;
+    }
     // break off when shot at the body, and let nobody walk into the same bullets straight after
     if (d.by === o && B.hurtT > d.start) {
       d.hotT = G.time + 4;

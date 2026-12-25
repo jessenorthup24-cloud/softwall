@@ -276,7 +276,15 @@ const fell = x => {
     if (!(q instanceof Brain) || m === o || !standing(m) || m.team !== o.team || m.civ) continue;
     const D = m.pos.distanceTo(o.pos),
       saw = D < 14 && (!q.calm || D < 2.5 || Math.abs(wrapAngle(Math.atan2(-(o.pos.x - m.pos.x), -(o.pos.z - m.pos.z)) - m.aimY)) < 1.15) && sees(m.eye, a.set(o.pos.x, o.pos.y + 0.8, o.pos.z));
-    if (!saw && D > 6) continue; // nobody saw it: he is missed when somebody finds him
+    if (!saw && D > 6) {
+      // nobody saw it: he is missed when somebody finds him. A man who is only down can still say where it came from
+      if (o.downed && s && s !== o && s.team !== o.team && !q.calm && D < 26) {
+        const er = 1.4 + o.pos.distanceTo(s.pos) * 0.12;
+        learn(q, s, a.set(s.pos.x + R(-er, er), s.pos.y, s.pos.z + R(-er, er)), { err: er, conf: 0.7, src: 'call', by: o });
+        q.rethink = Math.min(q.rethink, R(0.3, 0.7));
+      }
+      continue;
+    }
     if (q.calm) {
       // at ease, and it was not in front of him: he heard somebody drop
       if (!saw) {
@@ -1633,9 +1641,10 @@ export class Brain {
     if (k === 'assist') {
       const n = g.data;
       s.p ||= this.helpP?.clone() || o.pos.clone();
-      this.move(s.p, hyp(o.pos, s.p) > 5 ? 4.2 : 3, { danger: 1.2, loose: 0.3 });
+      const slow = G.time < (this.pushT || 0); // going up to where somebody may be waiting (G.downed.clear)
+      this.move(s.p, slow ? 2.4 : hyp(o.pos, s.p) > 5 ? 4.2 : 3, { danger: slow ? 0.3 : 1.2, loose: 0.3 });
       this.moverT = this.arrived ? 0 : G.time + 0.3;
-      this.careful = false;
+      this.careful = slow;
       this.watch = angleTo(o.eye, n.pos, (s.w ||= new V())) || s.w.copy(n.pos).setY(n.pos.y + 1.2);
       return;
     }

@@ -67,6 +67,9 @@ What he decides he sees through for a moment (`HOLD` and `Brain.choose` in `src/
 before a flashbang. `G.gadgets.plan` flies a throw in advance and refuses one that would come back at him or his own. How a team opens a way in (board by board, charge,
 boots, or round another way) is `wayIn` and `squadUpdate`, from the clock and from who they believe is behind it.
 
+**Somebody is down** (`src/game/downed.js`): whoever did it is still there. `threat` says who has to be dealt with first, `clear` sends a man to a place with a line on where he was,
+then up to it, and only then to the body. He skips that when one of ours has the shooter in hand, or when there are only seconds left and he sees nobody.
+
 **To see all that:** F3, or Settings, "Show what bots think" (`src/ui/brains.js`): action, how long he is bound to it, the three best scores, what each side believes.
 
 ### What takes their senses

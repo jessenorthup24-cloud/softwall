@@ -1606,7 +1606,9 @@ export function goal(B, add) {
   if (od.id === 'post' && (m.phase === 'prep' || m.plant.state === 'planted' || m.busyPlanting?.() || !lead())) return false;
   if (od.id === 'follow' && !me()?.alive) return false;
   if (od.id === 'revive' && od.T) {
-    add('revive', 1.25, od.T.who, 'rv' + od.T.who.id);
+    // told to: he goes, past everything but a man he can see. That one first
+    const th = od.T.who.downed && G.downed.threat(B, od.T.who);
+    add('revive', th?.seen && !(od.T.who.dn.by === o && od.T.who.dn.prog > 0.7) ? 0.8 : 1.25, od.T.who, 'rv' + od.T.who.id);
     return true;
   }
   add('order', od.u ?? 0.9, null);
