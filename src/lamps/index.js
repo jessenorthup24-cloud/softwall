@@ -120,37 +120,43 @@ function build() {
     ),
     40,
   );
-  // ---- the haze in a beam: walked through in steps, each asks the lamp's own picture whether light gets there
-  const R = Math.tan(0.3),
-    cone = new THREE.ConeGeometry(R, 1, 24, 1, false).rotateX(-Math.PI / 2).translate(0, 0, 0.5); // tip at 0, opens to +z
+  // ---- the haze in a beam. Sheets one behind the other, each a step deeper into it. Every pixel of a sheet asks the lamp's own picture whether light gets
+  // to its place in the air, and lies at the depth of that place: a wall in front of it hides it, wherever the camera stands
+  const sheets = new THREE.PlaneGeometry(2, 2),
+    cos = Math.cos(0.3);
   for (let i = 0; i < MAX_SPOT; i++) {
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = sheets.index;
+    g.attributes.position = sheets.attributes.position;
+    g.boundingSphere = new THREE.Sphere(new V(), 1e4);
     const m = airMat(
-      'varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-      `varying vec3 vW; uniform float uK, uLen, uFrom; ${LIT_GLSL} ${AIR}
+      `uniform vec4 uBox; flat varying float vI; varying vec3 vR; uniform mat4 uUnP;
+      void main(){ vI=float(gl_InstanceID); vec2 p=mix(uBox.xy,uBox.zw,position.xy*.5+.5); vec4 e=uUnP*vec4(p,.5,1.); vR=(e.xyz/e.w)/-(e.z/e.w); gl_Position=vec4(p,0.,1.); }`,
+      `flat varying float vI; varying vec3 vR; uniform float uK, uLen, uFrom; uniform vec2 uZ; uniform mat4 uCam, uEye, uProj; ${LIT_GLSL} ${AIR}
       void main(){
       #ifdef TORCH
-        vec3 ro=cameraPosition, rd=normalize(vW-ro), A=uTorP[SLOT].xyz, D=uTorD[SLOT]; const float c2=${(Math.cos(0.3) ** 2).toFixed(5)};
-        // where this look enters and leaves the cone
-        vec3 co=ro-A; float dv=dot(rd,D), cv=dot(co,D), a=dv*dv-c2, b=2.*(dv*cv-c2*dot(rd,co)), c=cv*cv-c2*dot(co,co), h=b*b-4.*a*c; if(h<0.) discard; h=sqrt(h);
-        float t0=(-b-h)/(2.*a), t1=(-b+h)/(2.*a); if(t0>t1){ float t=t0; t0=t1; t1=t; }
-        bool in0=c>0.&&cv>0.; float z0=cv+dv*t0, z1=cv+dv*t1; float cap=dv>1e-4?(uLen-cv)/dv:(dv<-1e-4?(uLen-cv)/dv:1e5);
-        float s,e; if(in0){ s=0.; e=1e5; if(t0>0.&&z0>0.) e=min(e,t0); if(t1>0.&&z1>0.) e=min(e,t1); if(dv>0.&&cap>0.) e=min(e,cap); }
-        else { s=1e5; e=-1.; if(t0>0.&&z0>0.&&z0<uLen) { s=min(s,t0); e=max(e,t0); } if(t1>0.&&z1>0.&&z1<uLen){ s=min(s,t1); e=max(e,t1); } if(cap>0.){ vec3 q=co+rd*cap; if(dot(q,q)*c2<uLen*uLen){ s=min(s,cap); e=max(e,cap); } } }
-        s=max(s,uFrom); e=min(e,s+16.); if(e<=s) discard; float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-        // steps of equal angle as the lamp sees them: close together where the light is
-        float tc=-dot(co,rd), H=length(co+rd*tc)+.12, ta=atan((s-tc)/H), tb=atan((e-tc)/H), st=(tb-ta)/float(STEPS);
-        float sum=0.; for(int i=0;i<STEPS;i++){ float u=H*tan(ta+st*(float(i)+j)); vec3 p=ro+rd*(tc+u), d; float k=torAt(SLOT,p,d); if(k<.0004) continue; k*=(H*H+u*u)/H; vec4 sh=uTorM[SLOT]*vec4(p,1.); vec3 q=sh.xyz/sh.w; k*=texture(uTorMap,q)*smoothstep(${Math.cos(0.3).toFixed(5)},${Math.cos(0.13).toFixed(5)},dot(-d,D));
-          float ph=.30+1.9*pow(max(0.,.5-.5*dot(d,-rd)),6.); float sm=smokeAt(p); sum+=k*ph*(uDust*(.45+.9*aN(p*1.7+vec3(uTime*.11,uTime*.07,0.)))+sm*1.3*(.5+aN(p*2.6-uTime*.2))); }
-        gl_FragColor=vec4(tone(uTorC[SLOT]*sum*st*uK),1.);
+        // equal angles as the lamp sees them: the sheets are close together where the light is. x: a place in depth, 0..1
+        vec3 A=uTorP[SLOT].xyz, D=uTorD[SLOT]; float n=float(STEPS), j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+vI*.618);
+        vec3 ca=(uEye*vec4(A,1.)).xyz; float R=length(vR), zc=dot(ca,vR)/(R*R), H=length(ca-vR*zc)/R+.12/R;
+        float ta=atan((uZ.x-zc)/H), tb=atan((uZ.y-zc)/H), st=(tb-ta)/n, u=H*tan(ta+st*(vI+j)), z=zc+u; if(z<.02) discard;
+        vec3 v=vR*z; if(z*R<uFrom) discard; vec3 p=(uCam*vec4(v,1.)).xyz, l=p-A; float al=dot(l,D); if(al<=0.||al>uLen||al*al<dot(l,l)*${(cos ** 2).toFixed(5)}) discard;
+        vec3 d; float k=torAt(SLOT,p,d); if(k<.0004) discard; vec4 sh=uTorM[SLOT]*vec4(p,1.); vec3 q=sh.xyz/sh.w; k*=texture(uTorMap,q)*smoothstep(${cos.toFixed(5)},${Math.cos(0.13).toFixed(5)},dot(-d,D)); if(k<.0002) discard;
+        vec3 rd=normalize(p-cameraPosition); float ph=.30+1.9*pow(max(0.,.5-.5*dot(d,-rd)),6.), sm=smokeAt(p);
+        k*=ph*(uDust*(.45+.9*aN(p*1.7+vec3(uTime*.11,uTime*.07,0.)))+sm*1.3*(.5+aN(p*2.6-uTime*.2)))*(H*H+u*u)/H*R*smoothstep(uLen,uLen*.75,al);
+        vec4 c=uProj*vec4(v,1.); gl_FragDepth=clamp(c.z/c.w*.5+.5,0.,1.);
+        vec3 L=uTorC[SLOT]*k*st*uK; gl_FragColor=vec4(tone(L*n)/n,1.);
       #else
         discard;
       #endif
       }`,
-      { uK: { value: 1 }, uLen: { value: 12 }, uFrom: { value: 0 } },
+      { uK: { value: 1 }, uLen: { value: 12 }, uFrom: { value: 0 }, uBox: { value: new THREE.Vector4(-1, -1, 1, 1) }, uZ: { value: new THREE.Vector2(0.05, 12) }, uCam: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uUnP: { value: new THREE.Matrix4() } },
     );
     m.defines.SLOT = i;
     m.defines.PCF = 0;
-    cones.push(mesh(cone, m, 29));
+    const o = mesh(g, m, 29);
+    // the glass of a sight looks at it through another camera
+    o.onBeforeRender = (r, sc, cam) => sheet(o, cam);
+    cones.push(o);
   }
   quality();
 }
@@ -160,8 +166,51 @@ function quality() {
     if (G.q.torches && o.material.defines.SLOT < G.q.torches) e.TORCH = G.q.torches;
     else delete e.TORCH;
     e.STEPS = G.q.haze || 6;
+    o.geometry.instanceCount = e.STEPS;
     o.material.needsUpdate = true;
   }
+}
+// how much of the picture and which depths a beam takes up for this camera
+const CV = new THREE.Vector4();
+function sheet(o, cam) {
+  const l = o.userData.l,
+    u = o.material.uniforms;
+  if (!l) return;
+  u.uCam.value.copy(cam.matrixWorld);
+  u.uEye.value.copy(cam.matrixWorldInverse);
+  u.uProj.value.copy(cam.projectionMatrix);
+  u.uUnP.value.copy(cam.projectionMatrixInverse);
+  const len = u.uLen.value,
+    R = len * 0.31;
+  let x0 = 1,
+    x1 = -1,
+    y0 = 1,
+    y1 = -1,
+    z0 = 1e9,
+    z1 = 0,
+    behind = false;
+  a.set(Math.abs(l.dir.y) < 0.9 ? 0 : 1, Math.abs(l.dir.y) < 0.9 ? 1 : 0, 0).cross(l.dir).normalize();
+  b.crossVectors(l.dir, a);
+  for (let i = 0; i < 9; i++) {
+    c.copy(l.pos);
+    if (i) c.addScaledVector(l.dir, len).addScaledVector(a, Math.sin(i * 0.7854) * R * 1.09).addScaledVector(b, Math.cos(i * 0.7854) * R * 1.09);
+    CV.set(c.x, c.y, c.z, 1).applyMatrix4(cam.matrixWorldInverse);
+    const z = -CV.z;
+    z0 = Math.min(z0, z);
+    z1 = Math.max(z1, z);
+    if (z < 0.05) behind = true;
+    else {
+      CV.applyMatrix4(cam.projectionMatrix);
+      x0 = Math.min(x0, CV.x / CV.w);
+      x1 = Math.max(x1, CV.x / CV.w);
+      y0 = Math.min(y0, CV.y / CV.w);
+      y1 = Math.max(y1, CV.y / CV.w);
+    }
+  }
+  if (behind) u.uBox.value.set(-1, -1, 1, 1);
+  else u.uBox.value.set(Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1));
+  u.uZ.value.set(Math.max(0.03, z0), Math.max(0.06, z1));
+  o.material.uniformsNeedUpdate = true;
 }
 // the same shape of beam as in the shader, for the glare
 const shape = x => {
@@ -199,6 +248,7 @@ function gun(e, dt) {
   s.dir.set(0, 0, 1).applyQuaternion(e.q);
   if (e.own) mine(s, e, dt);
   // the beam must not begin on the far side of what the gun leans on
+  else back(e.p, s.pos);
   s.skip = e.skip || null;
   s.col = st.light >= 1.2 ? WHITE : (s.col2 ||= WHITE.map(v => v * DIM));
   if (s.k >= 0.01) {
@@ -207,6 +257,13 @@ function gun(e, dt) {
   }
   if (las) laser(s, e, dt);
 }
+// a lamp that has got through a wall comes back to this side of it
+function back(from, p) {
+  const L = b.copy(p).sub(from).length();
+  if (L < 0.03) return;
+  const w = G.world.raycast(from, b.divideScalar(L), L + 0.03, RAY);
+  if (w) p.copy(from).addScaledVector(b, Math.max(0, w.dist - 0.03));
+}
 // the player's own: his gun is steadied by his aim, and the thread starts where he sees his gun
 function mine(s, e, dt) {
   const P = G.player,
@@ -214,9 +271,17 @@ function mine(s, e, dt) {
     X = G.aim?.exact,
     ok = X && h.up > 0.5 && !h.shut && !h.rl && !h.sw && !P.busy && !P.safe && !P.sprint && P.view === 'player';
   steady = damp(steady, ok ? 1 : 0, ok ? 9 : 14, dt);
+  // what he sees is a gun held up in front of his eyes: his light starts at the glass he sees there and goes where that gun points
+  const L0 = e.m.lamp || e.m.muzzle;
+  if (G.eyes?.on && G.eyes.point(L0, c)) {
+    s.pos.copy(c);
+    if (G.eyes.point([L0[0], L0[1], L0[2] + 0.5], d)) s.dir.copy(d).sub(c).normalize();
+    back(G.camera.position, s.pos);
+  }
+  s.reach = 15;
   if (X && steady > 0.001) {
     a.copy(X).sub(s.pos);
-    const L = a.length();
+    const L = (s.reach = Math.max(1, a.length()));
     if (L > 0.4 && a.dot(s.dir) > 0) {
       a.divideScalar(L);
       // a hand is never quite still, less so on the move
@@ -230,31 +295,39 @@ function mine(s, e, dt) {
   s.seen = !!G.eyes?.on && !!G.eyes.point(e.m.laser || e.m.lamp || e.m.muzzle, s.eye);
 }
 const RAY = { bullet: true, ignoreGlass: true };
+const beam = new V();
 function laser(s, e, dt) {
   const from = c.fromArray(e.m.laser || e.m.lamp || e.m.muzzle).applyQuaternion(e.q).add(e.p),
-    w = G.world.raycast(from, s.dir, FAR, RAY),
+    dir = beam.copy(s.dir);
+  if (s.own && s.seen) {
+    // it starts beside the light and meets the beam where he aims
+    from.copy(s.eye);
+    back(G.camera.position, from);
+    dir.multiplyScalar(s.reach).add(s.pos).sub(from).normalize();
+  } else if (!s.own) back(e.p, from);
+  const w = G.world.raycast(from, dir, FAR, RAY),
     // what stands in front of the wall
-    h = G.ops.raycast && e.live !== false ? G.ops.raycast(from, s.dir, w ? w.dist : FAR, e.op) : e.people?.(from, s.dir, w ? w.dist : FAR);
+    h = G.ops.raycast && e.live !== false ? G.ops.raycast(from, dir, w ? w.dist : FAR, e.op) : e.people?.(from, dir, w ? w.dist : FAR);
   let L = w ? w.dist : FAR;
   if (h) {
     L = h.dist;
     s.n.copy(h.normal);
   } else if (w) s.n.copy(w.normal);
-  s.end.copy(from).addScaledVector(s.dir, L);
+  s.end.copy(from).addScaledVector(dir, L);
   // smoke swallows it
   let thick = 0;
   for (const u of smokeU.value)
     if (u.w > 0) {
       a.set(u.x, u.y, u.z).sub(from);
-      const t = clamp(a.dot(s.dir), 0, L);
-      thick += Math.sqrt(Math.max(0, (u.w * 0.75) ** 2 - a.addScaledVector(s.dir, -t).lengthSq())) * 2;
+      const t = clamp(a.dot(dir), 0, L);
+      thick += Math.sqrt(Math.max(0, (u.w * 0.75) ** 2 - a.addScaledVector(dir, -t).lengthSq())) * 2;
     }
   const k = Math.exp(-thick * 0.8);
   if (nb < LASERS) {
     const A = beams.geometry.attributes.iA.array,
       B = beams.geometry.attributes.iB.array,
       o = nb++ * 4,
-      f = s.own && s.seen ? s.eye : from;
+      f = from;
     A[o] = f.x;
     A[o + 1] = f.y;
     A[o + 2] = f.z;
@@ -280,7 +353,7 @@ function laser(s, e, dt) {
     // right in the eye
     a.copy(G.camera.position).sub(from);
     const D2 = a.length(),
-      x = a.divideScalar(D2).dot(s.dir);
+      x = a.divideScalar(D2).dot(dir);
     if (x > 0.985 && sight(s, from, dt) > 0.1) flare(from, 0.02 + D2 * 0.05, 0.25, s.see * clamp((x - 0.985) / 0.0148, 0, 1) ** 3 * 1.4, 60, s.seed, [2.2, 0.12, 0.08]);
   }
 }
@@ -362,7 +435,6 @@ function end(dt) {
   up(dots, nd);
   up(flares, nf);
   // ---- haze
-  const C = G.camera.position;
   for (const s of spots.slots) {
     const o = cones[s.i],
       l = s.src,
@@ -371,16 +443,9 @@ function end(dt) {
     if (!l) continue;
     if (s.last <= -9) o.visible = false;
     const len = Math.min(l.range, 15);
-    q2.setFromUnitVectors(a.set(0, 0, 1), l.dir);
-    o.matrix.compose(l.pos, q2, a.set(len, len, len));
-    o.matrixWorldNeedsUpdate = true;
-    a.copy(C).sub(l.pos);
-    const z = a.dot(l.dir),
-      inside = z > -0.35 && z < len + 0.1 && a.lengthSq() * 0.905 < (z + 0.35) ** 2 + 0.05;
-    M.side = inside ? THREE.BackSide : THREE.FrontSide;
-    M.depthTest = !inside;
+    o.userData.l = l;
     M.uniforms.uLen.value = len;
-    M.uniforms.uFrom.value = l.own ? 0.45 : 0.05;
+    M.uniforms.uFrom.value = l.own ? 0.25 : 0.05;
     M.uniforms.uK.value = l.own ? 0.3 : 0.6;
   }
   // ---- light that comes back from what the player's own lamp hits: without it the rest of a dark room stays black

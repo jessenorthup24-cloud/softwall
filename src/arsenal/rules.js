@@ -255,6 +255,39 @@ function clash(spec) {
   }
   return null;
 }
+// The pistol's kit covers the rail under its barrel and brings rails of its own. A grip, a side light or a big sight asks for the kit; a light that hung under
+// the pistol moves to the side of the kit, and back again when the kit comes off
+const KIT = 'Pistol_Chassis_PDW',
+  TO_KIT = { Pistol_Light_Weapon: 'RailAccessory_Compact_Light', Pistol_Light_Laser: 'RailAccessory_Light_Laser_Combo', Pistol_Light_Laser_Compact: 'RailAccessory_Light_Laser_Combo' },
+  OFF_KIT = { RailAccessory_Compact_Light: 'Pistol_Light_Weapon', RailAccessory_Rifle_Light: 'Pistol_Light_Weapon', RailAccessory_Light_Laser_Combo: 'Pistol_Light_Laser', RailAccessory_Laser_Box: 'Pistol_Light_Laser_Compact' };
+function kitRules(s, keep, note) {
+  const p = s.parts;
+  if (keep && !p.chassis && p[keep] && (keep === 'underbarrel' || keep === 'rail_side' || (keep === 'optic' && BIGOPT.test(p.optic)))) {
+    p.chassis = KIT;
+    note('chassis', KIT);
+  }
+  if (p.chassis && keep === 'stock' && p.stock) {
+    delete p.chassis;
+    note('chassis', null);
+  }
+  if (p.chassis) {
+    if (p.stock) {
+      delete p.stock;
+      note('stock', null);
+    }
+    if (p.rail) {
+      const to = TO_KIT[p.rail];
+      if (to && (!p.rail_side || keep === 'rail')) {
+        p.rail_side = to;
+        note('rail_side', to);
+      }
+      delete p.rail;
+    }
+  } else if (p.rail_side) {
+    p.rail ||= OFF_KIT[p.rail_side];
+    delete p.rail_side;
+  }
+}
 const clone = s => ({ family: s.family, base: s.base, parts: { ...s.parts }, finish: s.finish });
 // keep = slot the user just changed: everything else bends around it
 export function validate(spec, keep = null, log = null) {
@@ -269,6 +302,7 @@ export function validate(spec, keep = null, log = null) {
     if (F.slots[k].required && !s.parts[k])
       s.parts[k] = (F.slots[k].options.some(o => o.id === def.parts[k]) && def.parts[k]) || F.slots[k].options[0].id;
   const note = (a, b) => log && log.push([a, b]);
+  if (f === 'pistol') kitRules(s, keep, note);
   const sticky = new Set([keep]);
   for (let guard = 0; guard < 12; guard++) {
     const c = clash(s);
@@ -431,6 +465,7 @@ export function canFit(spec, slot) {
   const F = families[spec?.family];
   if (!F?.slots[slot]) return false;
   if (spec.parts[slot]) return true;
+  if (spec.family === 'pistol' && spec.parts.chassis && (slot === 'rail' || slot === 'stock')) return false; // the kit covers those
   const P = place(spec),
     S = F.slots[slot];
   if (S.options.some(o => P.av.some(a => !a.used && o.mounts.includes(a.n)))) return true;
