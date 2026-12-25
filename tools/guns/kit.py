@@ -23,6 +23,9 @@ MAT = dict(
     park=_m((17, 18, 16), (27, 28, 26), (43, 45, 41), (63, 66, 60), (90, 94, 85)),         # parkerised, a little green: barrels, stamped receivers
     olive=_m((30, 33, 24), (43, 47, 33), (66, 71, 50), (92, 98, 70), (120, 126, 94)),      # olive polymer
     fde=_m((74, 60, 42), (104, 86, 60), (143, 121, 88), (172, 149, 112), (199, 178, 141)), # flat dark earth
+    blue=_m((10, 12, 16), (17, 20, 27), (28, 33, 43), (50, 57, 72), (92, 102, 124)),        # blue-black polished steel
+    worn=_m((21, 20, 20), (35, 34, 33), (55, 54, 53), (90, 88, 86), (138, 135, 130)),        # sheet steel, a little warm, its edges rubbed bright
+    black=_m((9, 11, 14), (14, 16, 21), (23, 27, 34), (43, 49, 59), (64, 71, 83)),            # matt black moulding: a little cold, or the warm light of the house makes it brown
     wood=_m((36, 19, 10), (58, 31, 16), (94, 52, 25), (130, 75, 37), (164, 103, 56)),
     bore=_m((6, 6, 7), (8, 8, 9), (12, 12, 13), (18, 18, 20), (26, 26, 28)),               # the inside of holes
     brass=_m((96, 62, 20), (140, 92, 30), (184, 130, 46), (222, 172, 78), (246, 210, 130)),
@@ -61,9 +64,10 @@ class Face:
 class Solid:
     """a closed shape. `faces` are its flat polygons, corners counter-clockwise seen from outside. The paint calls below go on its faces that look to `side`"""
 
-    def __init__(s, part, mat, cls='metal', gloss=None, noise=.030, edge=1.0):
+    def __init__(s, part, mat, cls='metal', gloss=None, noise=.030, edge=1.0, along=None):
         s.part, s.mat, s.cls, s.grp, s.noise, s.edge = part, mat, CLS[cls], part.cur, noise, edge
         s.gloss = int((.5 if gloss is None else gloss) * 255)
+        s.along = along  # (dz, dy): the pixels of its sides run that way. For arms and bars that lie at an angle, whose edges would be stairs otherwise
         s.faces, s.ops = [], []
 
     # ---- paint. Places are in metres in gun space: on R and L (z, y), on T and B (z, x), on F and K (x, y). tone 0..4 of the solid's own material, or (r,g,b), or a material name
@@ -98,10 +102,9 @@ class Solid:
     def hole(s, side, u0, v0, u1, v1):
         """really open: nothing is drawn there. Whoever looks in sees what is behind; put something behind it"""
         s.ops.append((side, 'hole', (u0, v0, u1, v1))); return s
-    def vents(s, side, u0, u1, n, fill=.6, margin=1, shift=0):
-        """a row of n openings really cut through every long strip that looks to `side`, for perforated shrouds built from flat strips. fill: how much of the
-        pitch is open, margin: pixels of metal left on both long edges of a strip, shift: moves the row by that part of a pitch"""
-        s.ops.append((side, 'vents', (u0, u1, n, fill, margin, shift))); return s
+    def round_hole(s, side, u, v, r):
+        """really open and round, with an even dark rim"""
+        s.ops.append((side, 'round', (u, v, r))); return s
     def paint(s, fn, side='*'):
         """fn(img, U, V, face) draws by itself: img h*w*3 uint8, U V the gun-space place of every pixel on this side"""
         s.ops.append((side, 'fn', (fn,))); return s
@@ -282,6 +285,8 @@ def _tone(solid, t):
 def paint(face, name):
     """-> (tile h*w*4 uint8, uv of the corners in pixels of the tile)"""
     r, u, side = _axes(face.n); s = face.solid
+    if s.along and side in 'RL':
+        q = np.array([0., s.along[1], s.along[0]]); q = q - face.n * np.dot(q, face.n); q /= np.linalg.norm(q); r = q if q @ r > 0 else -q; u = np.cross(face.n, r)
     a, b = face.p @ r, face.p @ u
     x0, y0 = math.floor(a.min() / PX + 1e-6), math.floor(b.min() / PX + 1e-6)
     w, h = max(1, math.ceil(a.max() / PX - 1e-6) - x0), max(1, math.ceil(b.max() / PX - 1e-6) - y0)
@@ -328,11 +333,9 @@ def _op(img, alpha, U, V, r, up, side, s, kind, A, rng, x0, y0, h):
         out = ~ok; out[ok] = ~m[y2[ok], x2[ok]]; q[ys[out], xs[out]] = True; return q
     if kind == 'rect': m = _box(U, V, *A[:4]); img[m] = C(A[4])
     elif kind == 'hole': alpha[_box(U, V, *A[:4])] = 0
-    elif kind == 'vents':
-        u0, u1, n, fill, mg, sh = A; H, W = U.shape; u0, u1 = sorted((u0, u1)); w = (u1 - u0) / n; k = (U - u0) / w - sh
-        m = (k >= 0) & (k < n) & (np.abs(k - np.floor(k) - .5) < fill / 2); m[:mg] = m[H - mg:] = False
-        if H - 2 * mg >= 3: m &= ~(rim(m, 1, 0) | rim(m, -1, 0)) | (np.arange(H)[:, None] > mg) & (np.arange(H)[:, None] < H - mg - 1)  # round ends
-        alpha[m] = 0; lo = np.zeros_like(m); lo[1:] = m[:-1] & ~m[1:]; img[lo] = C(3); up_ = np.zeros_like(m); up_[:-1] = m[1:] & ~m[:-1]; img[up_] = C(1)
+    elif kind == 'round':
+        cu, cv = ((math.floor(c / PX + 1e-6) + .5) * PX for c in A[:2])          # its middle in the middle of a pixel, or it is not round
+        d = np.hypot(U - cu, V - cv); img[d < A[2] + PX * .95] = C(1); alpha[d < A[2]] = 0
     elif kind == 'frame':
         m = _box(U, V, *A[:4]); hi, lo = A[4], A[5]
         img[rim(m, 0, 1) | rim(m, -1, 0)] = C(lo); img[rim(m, 0, -1) | rim(m, 1, 0)] = C(hi)

@@ -4,7 +4,7 @@ A gun is a model script here (`tools/guns/<id>.py`), a fact sheet (`src/arsenal/
 
     python3 tools/guns/<id>.py                     # writes assets/guns/<id>.bin.json, .png, _icons.png and its entry in manifest.json
     python3 -m http.server 8123                    # once, in the repo
-    python3 tools/guns/look.py <id> shop out.png   # then look at it. Also: slot:<slot>, hand, body, check
+    python3 tools/guns/look.py <id> shop out.png   # then look at it. Also: slot:<slot>, hand, moves, body, check
 
 `kit.py` has the shapes and the paint; read its docstrings. Never edit the generated files.
 

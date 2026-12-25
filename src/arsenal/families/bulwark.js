@@ -6,11 +6,13 @@ export const bulwark = {
   prefix: 'Bulwark',
   ref: ['pump', 'field'],
   hip: [0.112, -0.166, -0.335, 0.055, 0.11, -0.09],
-  eject: [0.021, 0.003, -0.142],
+  eject: [0.021, -0.003, -0.14],
   sound: 'g12',
   first: 0,
+  hand: 'ar', // family that lends the right hand: a grip straight behind the trigger, as on a rifle
+  reach: 0.055, // how much further out the left hand holds than on the ref guns
   bolt: 0.06, // how far the bolt goes back in its port, whichever way it is worked
-  stroke: 0.07, // and the forend
+  stroke: 0.08, // and the forend, back over the bare part of the shroud
   bases: { Bulwark_Base_NoRail: 'Plain receiver', Bulwark_Base_Rail: 'Railed receiver' },
   pool: { role: 'shotgun', attack: 1, defend: 2 },
   family: {
@@ -53,27 +55,26 @@ export const bulwark = {
   },
   rules: [
     // barrels, shrouds
-    [/Barrel_Short_15/, { range: -16, ads: -10, hip: -6, move: 3, v: 6, j: 8, choke: 12 }],
-    [/Barrel_Standard_19/, {}],
-    [/Barrel_Long_22/, { range: 20, choke: -10, v: -6, j: -6, ads: 8, move: -2 }],
-    [/HeatShield_Full/, { vis: -10, melee: 1, ads: 2 }],
-    [/HeatShield_Carbine/, { vis: -8, melee: 1, ads: 1 }],
-    [/HeatShield_Half/, { vis: -5, melee: 1 }],
+    [/Barrel_Short/, { range: -14, ads: -9, hip: -6, move: 3, v: 6, j: 8, choke: 10 }],
+    [/Barrel_Standard/, {}],
+    [/Barrel_Long/, { range: 20, choke: -10, v: -6, j: -6, ads: 8, move: -2 }],
+    [/HeatShield_Slotted/, { vis: -10, melee: 1, ads: 2 }],
+    [/HeatShield_Perforated/, { vis: -8, melee: 1, ads: 1 }],
+    [/HeatShield_Cutaway/, { vis: -4, ads: -2, move: 1 }],
     // magazine tubes
     [/Mag_Tube_5/, { mag: 5, ads: -7, move: 3 }],
     [/Mag_Tube_8/, { mag: 8 }],
     [/Mag_Tube_10/, { mag: 10, ads: 7, move: -3, v: -3 }],
     // forends
     [/Forend_Ribbed/, { v: -5, h: -6 }],
-    [/Forend_Rail/, { v: -4, ads: 2 }],
-    [/Forend_Vertical_Grip/, { v: -18, j: -12, ads: 5 }],
-    [/Forend_Angled_Fore/, { h: -18, j: -14, ads: -4 }],
-    // stocks
-    [/Stock_Fixed/, { v: -12, h: -8, j: -18, sway: -15, ads: 7, move: -2 }],
-    [/Stock_Top_Folder$/, { v: -2, ads: -3, move: 1 }],
+    [/Forend_Side_Rail/, { v: -4, h: -4, ads: 1 }],
+    [/Light_Cap_Clamp/, { light: 1.2, ads: 2 }],
+    // the stock goes nowhere, it is only folded or not. Folded: quick, and it kicks. Unfolded: held down, slower to bring up
+    [/Stock_Folded/, { ads: -8, move: 3, v: 10, h: 8, j: 12, hip: -3 }],
+    [/Stock_Unfolded/, { ads: 7, move: -2, v: -12, h: -10, j: -18, sway: -18 }],
     // sights
     [/FrontSight_Fiber_Rod/, { ads: -4 }],
     [/FrontSight_Big_Dot/, { ads: -3, hip: -2 }],
-    [/Sight_Open_Notch/, { ads: -3, adsS: 4 }],
+    [/Sight_Open_Notch/, { ads: -3 }],
   ],
 };
