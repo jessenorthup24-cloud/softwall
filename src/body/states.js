@@ -34,7 +34,7 @@ export function goDown(op, h, wake) {
       k = h?.blast ? 1.6 : 1,
       d = h?.dir && h.dir.lengthSq() > 1e-6 ? h.dir : null,
       l = d ? Math.hypot(d.x, d.z) || 1 : 1;
-    b.goDown((d ? (d.x / l) * k : 0) + (v?.x || 0) * 0.42, (d ? (d.z / l) * k : 0) + (v?.z || 0) * 0.42);
+    b.goDown((d ? (d.x / l) * k : 0) + (v?.x || 0) * 0.3, (d ? (d.z / l) * k : 0) + (v?.z || 0) * 0.3);
   }
 }
 export function getUp(op) {

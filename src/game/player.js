@@ -418,12 +418,13 @@ export const player = {
     const lw = P.low * P.low * (3 - 2 * P.low),
       crawl = dn ? (act?.mov ?? 0) * lw * still() : 0, // his chest comes up with every pull and goes down again
       heave = act?.pull ? (act.pull - 0.35) / 1.55 : 0,
-      rock = act?.ph != null ? Math.sin(act.ph * 2 * Math.PI) : 0;
-    P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L + (P.sat = act?.hand ? damp(P.sat || 0, act.back, 9, dt) : 0) * 0.27, lw) + land.x * (1 - lw * 0.7) + P.stepOff + (heave * 0.055 - 0.035) * crawl - (0.5 + 0.5 * Math.cos(2 * bobT)) * 0.034 * P.bob * still() * (1 - lw);
+      rock = act?.ph != null ? Math.sin(act.ph * 2 * Math.PI) : 0,
+      over = act?.over ? Math.sin(Math.PI * clamp((act.back - 0.08) / 0.7, 0, 1)) * lw * (0.35 + 0.65 * still()) : 0; // half way over: his cheek is on the floor
+    P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L + (P.sat = act?.hand ? damp(P.sat || 0, act.back, 9, dt) : 0) * 0.27, lw) + land.x * (1 - lw * 0.7) + P.stepOff + (heave * 0.055 - 0.035) * crawl - over * 0.2 - (0.5 + 0.5 * Math.cos(2 * bobT)) * 0.034 * P.bob * still() * (1 - lw);
     P.eye.addScaledVector(r, rock * 0.03 * crawl + P.lean * 0.42 + Math.sin(bobT) * 0.019 * P.bob * still());
     P.eye.addScaledVector(f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), nod.x * still()); // the head is the last to start and the last to stop
     P.eye.y -= Math.abs(P.lean) * 0.07;
-    P.roll = roll.x * (0.4 + 0.6 * still()) + Math.sin(bobT + 0.5) * 0.0042 * P.bob * still() + lw * 0.06 + rock * 0.045 * crawl + Math.sin(P.low * Math.PI) * 0.09;
+    P.roll = roll.x * (0.4 + 0.6 * still()) + Math.sin(bobT + 0.5) * 0.0042 * P.bob * still() + lw * 0.06 + rock * 0.045 * crawl + (P.over = damp(P.over || 0, over * (act?.dir || 1) * 0.6, 14, dt)) + Math.sin(P.low * Math.PI) * 0.09;
     if (P.op) copyOp(P);
   },
   /** a camera of its own (drone). Everything with a body in it is src/tps/camera.js */

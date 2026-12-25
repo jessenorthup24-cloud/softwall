@@ -1789,8 +1789,10 @@ class Body {
     for (const s of SIDES) {
       const wk = 1 - this.leg[s],
         g = SGN[s];
-      setLocal(p, J['thigh' + s], -(br * (0.62 - 0.5 * limpen) + back * 1.05), 0, g * 0.1);
-      setLocal(p, J['shin' + s], br * (0.75 - 0.55 * limpen) + back * 1.1, 0, 0);
+      // sitting down backwards the hips fold; once his back is on its way to the floor the legs stay where they are, and do not fly up after it
+      const fold = back * (1 - 0.72 * smooth(0.45, 1.05, b.tilt));
+      setLocal(p, J['thigh' + s], -(br * (0.62 - 0.5 * limpen) + fold * 1.05), 0, g * 0.1);
+      setLocal(p, J['shin' + s], br * (0.75 - 0.55 * limpen) + (0.35 * fold + 0.65 * back) * 0.95, 0, 0);
       setLocal(p, J['foot' + s], 0.1, 0, 0);
     }
     if (this.kneel) this.kneeling(p, dt, fx, fz, lx, lz);
@@ -1998,6 +2000,13 @@ class Body {
       for (const s of SIDES) {
         const g = SGN[s],
           bad = hurt && s === worst;
+        if (this.pinned) {
+          // about to sit up (src/dw/motion/crawl.js): long legs, no bridge
+          setLocal(p, J['thigh' + s], 0.04, 0, g * 0.14);
+          setLocal(p, J['shin' + s], 0.12, 0, 0);
+          setLocal(p, J['foot' + s], 0.25, 0, 0);
+          continue;
+        }
         const t = J['thigh' + s] * 3,
           LL = S.len[J['thigh' + s]] + S.len[J['shin' + s]],
           gone = this.leg[s] < 0.3,
@@ -2110,7 +2119,12 @@ class Body {
       ch = S.J.chest * 4;
     qrot(TV, 0, p.wq, ch, 1, 0, 0);
     qrot(TV, 3, p.wq, ch, 0, 0, 1);
-    const [lx, ly, lz, nx, ny, nz] = TV; // his left, his front
+    const [lx, ly, lz, nx, ny, nz] = TV, // his left, his front
+      // onto his front his hands are out before his chest gets there, or he would land on them
+      tuck = (A.want ? smooth(0, 0.22, A.back) : smooth(0.24, 0.5, A.back)) * (1 - smooth(0.76, 1, A.back)), // rolling over: both hands on his chest
+      cx = w[S.J.chest * 3],
+      cy = w[S.J.chest * 3 + 1],
+      cz = w[S.J.chest * 3 + 2];
     for (const s of SIDES) {
       const g = SGN[s],
         H = A.hand[s],
@@ -2131,8 +2145,24 @@ class Body {
         dx = fx + lx * g * 0.2;
         dy = 0.12;
         dz = fz + lz * g * 0.2;
+        if (tuck > 0) {
+          // the muzzle goes from over his head, past his front, to over his boots
+          const a = Math.PI * smooth(0.12, 0.72, A.back);
+          dx = ax * Math.cos(a) + nx * Math.sin(a);
+          dy = ny * Math.sin(a) + 0.12;
+          dz = az * Math.cos(a) + nz * Math.sin(a);
+        }
       }
       const q = this.gunQ(s, dx, dy, dz);
+      const tx = cx + nx * 0.2 + lx * g * 0.07 - ax * (g > 0 ? 0.14 : 0.04),
+        ty = cy + ny * 0.2 + ly * g * 0.07,
+        tz = cz + nz * 0.2 + lz * g * 0.07 - az * (g > 0 ? 0.14 : 0.04);
+      if (tuck > 0.98) {
+        if (!q) handQ(q4, s, -lx * g, -ly * g, -lz * g, -nx, -ny, -nz);
+        armTo(p, s, tx, ty, tz, lx * g - ax * 0.4, ly * g - 0.2, lz * g - az * 0.4, 0.93, q || q4);
+        if (s === 'R') this.groundAim = false;
+        continue;
+      }
       if (!q) {
         // an empty hand: flat on the floor while it holds, trailing its fingers on the way there. Elbow out on his front, behind him on his seat
         const o = 0.32 * g * (1 - B),
@@ -2146,6 +2176,11 @@ class Body {
           p.fk();
           handQ(q4, s, -lx * g - 0.25 * ax, -ly * g - 0.25, -lz * g - 0.25 * az, -nx, -ny, -nz);
           armTo(p, s, w[j] + nx * r + lx * g * 0.1, w[j + 1] + ny * r + ly * g * 0.1, w[j + 2] + nz * r + lz * g * 0.1, lx * g, -0.45, lz * g, 0.96, q4, k);
+        }
+        if (tuck > 0) {
+          p.fk();
+          handQ(q4, s, -lx * g, -ly * g, -lz * g, -nx, -ny, -nz);
+          armTo(p, s, tx, ty, tz, lx * g - ax * 0.4, ly * g - 0.2, lz * g - az * 0.4, 0.93, q4, tuck);
         }
         continue;
       }
@@ -2168,6 +2203,10 @@ class Body {
         0.93,
         q,
       );
+      if (tuck > 0) {
+        p.fk();
+        armTo(p, s, tx, ty, tz, lx * g - ax * 0.4, ly * g - 0.2, lz * g - az * 0.4, 0.93, q, tuck);
+      }
     }
     p.fk();
   }
@@ -2242,6 +2281,8 @@ class Body {
       this.from.p.set(p.p);
       p.blend(this.from, smooth(0, 1, this.blend));
       p.fk();
+      const A = c.anim.act;
+      if (A?.settle) A.settle(dt, A.back, p);
     }
     this.crawlArms(p);
     h.goals(p);
@@ -2481,10 +2522,12 @@ class Body {
     const l = Math.hypot(x, z),
       y = this.c.root.yaw;
     this.thrown = null;
-    if (l < 0.3) return;
+    if (l < 0.3 || (x * Math.sin(y) + z * Math.cos(y)) / l > 0.45) {
+      if (l >= 0.3) this.kneel = true; // forward: over his knees
+      return;
+    }
     x /= l;
     z /= l;
-    if (x * Math.sin(y) + z * Math.cos(y) > 0.45) return; // forward: over his knees, as the legs do by themselves
     this.kneel = false;
     this.thrown = { x, z, y, k: Math.min(1.3, l) };
   }

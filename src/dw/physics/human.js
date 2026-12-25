@@ -32,12 +32,12 @@ const deg = Math.PI / 180;
 export const MUSCLE = {
   spine: { f: 5.5, z: 1, T: 420, I: 5.2, fr: 7, flex: [-22, 40], side: 20, tw: 34 },
   chest: { f: 6, z: 1, T: 340, I: 3.2, fr: 6, flex: [-22, 30], side: 18, tw: 32 },
-  head: { f: 6, z: 0.9, T: 55, I: 0.22, fr: 1.6, flex: [-45, 45], side: 35, tw: 65 },
+  head: { f: 6, z: 0.9, T: 55, I: 0.22, fr: 1.6, flex: [-62, 48], side: 35, tw: 65 },
   clav: { f: 7, z: 1, T: 160, I: 0.9, fr: 3, flex: [-32, 32], side: 32, tw: 40 },
   arm: { f: 7.5, z: 0.9, T: 120, I: 0.55, fr: 2.2, flex: [-105, 105], side: 105, tw: 110 },
   forearm: { f: 9, z: 0.9, T: 85, I: 0.13, fr: 1.3, flex: [-52, 100], side: 16, tw: 95 },
   hand: { f: 10, z: 0.9, T: 32, I: 0.03, fr: 0.5, flex: [-80, 80], side: 45, tw: 115 },
-  thigh: { f: 8.5, z: 0.9, T: 420, I: 1.75, fr: 5, flex: [-21, 122], side: 40, tw: 45 },
+  thigh: { f: 8.5, z: 0.9, T: 420, I: 1.75, fr: 5, flex: [-21, 122], side: 55, tw: 50 },
   shin: { f: 9, z: 0.85, T: 330, I: 0.34, fr: 3.4, flex: [-5, 145], side: 10, tw: 12 },
   foot: { f: 10, z: 0.9, T: 210, I: 0.045, fr: 2, flex: [-48, 34], side: 26, tw: 26 },
 };

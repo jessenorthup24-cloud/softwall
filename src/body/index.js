@@ -111,6 +111,7 @@ export const humans = {
     const yaw = op.yaw + PI,
       c = new Character({ player: op.isPlayer, x: op.pos.x, y: op.pos.y, z: op.pos.z, yaw, seed: op.id * 7 + 3 });
     c.op = op;
+    c.floorAt = (x, z, y) => G.world.floorAt(x, z, y);
     c.dress = dress(op);
     c.parent = op.root;
     c.target.p[0] += op.pos.x;

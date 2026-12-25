@@ -341,9 +341,9 @@ function own(k) {
     m.layers.enable(0);
     mask(m, 0);
   } else {
-    if (k === 'legs') m.layers.enable(0);
+    if (k !== 'none') m.layers.enable(0);
     else m.layers.disable(0);
-    mask(m, 1);
+    mask(m, k === 'sat' ? 1.25 : 1);
   }
   if (g) k === 'all' ? g.layers.enable(0) : g.layers.disable(0);
   if (t && t.parent !== (k === 'all' ? G.scene : G.vmScene)) (k === 'all' ? G.scene : G.vmScene).add(t);
@@ -886,11 +886,11 @@ export const eyes = {
     const P = G.player,
       h = P.op.human,
       A = h.anim.act,
-      sat = P.downed && A?.hand && A.back > 0.94 && !A.half, // on his back his legs are right in front of him
+      sat = P.downed && A?.hand && A.back > 0.94, // on his back his legs are right in front of him
       up = h.state === 'up' && P.low < 0.05 && !P.vaulting,
       C = G.camera;
-    own((showing = sat || (up && P.viewPitch < -0.45) ? 'legs' : 'none'));
-    if (showing !== 'legs') return void (h.view.dirty = false);
+    own((showing = sat ? 'sat' : up && P.viewPitch < -0.45 ? 'legs' : 'none'));
+    if (showing === 'none') return void (h.view.dirty = false);
     const o = h.out,
       J = S.J;
     L.copy(o);

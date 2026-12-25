@@ -61,7 +61,7 @@ export function litSkin(map, tex, bare) {
     uDress: { value: new THREE.Vector4(1, 1, 1, 0) },
     uPlain: { value: 0 }, // 1 = no uniform: shirt, trousers, skin and shoes in the colours of uWear
     uWear: { value: Array.from({ length: 4 }, () => new THREE.Color(1, 1, 1)) },
-    uPart: { value: 0 }, // the player's own body: 1 = from the waist down (what he sees of himself below), 2 = only the arms (src/tps/eyes.js)
+    uPart: { value: 0 }, // the player's own body: 1 = from the waist down (what he sees of himself below), 1.25 = from the ribs down (sitting on the floor), 2 = only the arms (src/tps/eyes.js)
     uGone: { value: 0 }, // 1 = dissolved, for a camera that is too close (src/tps/camera.js)
   };
   const det = !!tex.detail,
@@ -81,7 +81,7 @@ export function litSkin(map, tex, bare) {
         vec3 a=cross(q1,n), b=cross(n,q0), T=a*s0.x+b*s1.x, B=a*s0.y+b*s1.y; float d=max(dot(T,T),dot(B,B)), k=d==0.?0.:inversesqrt(d);
         return normalize(T*k*mp.x+B*k*mp.y+n*mp.z); }${bare ? HEAD : ''}`,
     fragAlbedo: `
-      if (uPart > .5) { bool sl = abs(vBind.x) > .205 && vBind.y > .95; if (uPart > 1.5 ? !sl : sl || vBind.y > 1.07 + .02*step(1.5, vMat)) discard; }
+      if (uPart > .5) { bool sl = abs(vBind.x) > .205 && vBind.y > .95; if (uPart > 1.5 ? !sl : sl || vBind.y > 1.07 + (uPart - 1.)*1.12 + .02*step(1.5, vMat)) discard; }
       if (uGone > 0. && bay4(gl_FragCoord.xy) < uGone) discard;
       vec3 dpx=dFdx(vW), dpy=dFdy(vW); vec2 dux=dFdx(vUv), duy=dFdy(vUv);
       gBlood = blood();
