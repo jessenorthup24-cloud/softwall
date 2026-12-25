@@ -11,6 +11,7 @@ import { makeView } from '../dw/body/index.js';
 import { store, HeldGun } from './guns.js';
 import { room, tip, TIP } from '../body/room.js';
 import { Reticle } from './sight.js';
+import { glass } from './glass.js';
 import { feelOf } from './feel.js';
 import { EXTRA } from '../arsenal/families/index.js';
 const V3 = THREE.Vector3,
@@ -92,7 +93,7 @@ const relief = (s, cls) =>
         ? 0.43
         : s.far || Math.max(s.iron === 'ring' ? 0.16 : 0.24, (s.back || 0) - s.pos.z + 0.05)
     : s.zoom >= 2.2
-      ? s.r[0] / 0.235
+      ? s.r[0] / 0.205
       : cls === 'pistol'
         ? 0.34
         : s.zoom > 1.6
@@ -247,6 +248,8 @@ export const eyes = {
       W = new Pose();
       L = new Pose();
       ret = new Reticle();
+      glass.init();
+      glass.out = ret.u.uPic;
       ret.mesh.renderOrder = 20;
       G.vmScene.add(ret.mesh);
     }
@@ -449,8 +452,7 @@ export const eyes = {
     G.vmCamera.fov = (2 * Math.atan(Math.tan((vf * D) / 2) * tall)) / D;
     G.vmCamera.updateProjectionMatrix();
     cam.copy(C.quaternion);
-    const g = held.object,
-      sc = G.cam3.scope;
+    const g = held.object;
     b.copy(held.U.grip).applyQuaternion(qa);
     b.subVectors(a, b); // where the gun's own origin is
     qc.copy(qa).multiply(HALF);
@@ -460,14 +462,14 @@ export const eyes = {
     qb.toArray(rq);
     g.position.copy(b).applyQuaternion(cam).add(C.position);
     g.quaternion.copy(cam).multiply(qc);
-    g.visible = workE < 0.9 && sc < 0.6;
+    g.visible = workE < 0.9;
     held.U.mat.uniforms.uGlow.value.copy(h.model?.U.mat.uniforms.uGlow.value || held.U.mat.uniforms.uGlow.value);
     h.parts(held);
     // the end of the stock melts away close to the eye, further out over iron sights
     {
       const f = held.U.mat.uniforms.uFade.value,
         ir = I.s.kind === 'irons' && !pr,
-        e = I.s.long || I.s.far ? (I.fam === 'ak' ? 0.235 : 0.165) : ir ? I.r * 0.8 : 0.12;
+        e = I.s.long || I.s.far ? (I.fam === 'ak' ? 0.235 : 0.165) : ir ? I.r * 0.8 : z >= 2.2 ? I.r * 0.84 : 0.12;
       f.y = lerp(0.135, e, ae);
       f.x = f.y - 0.01;
       fade = damp(fade, loading || melee >= 0 ? 0 : 1, 14, dt);
@@ -510,10 +512,19 @@ export const eyes = {
     const th = Math.tan((G.vmCamera.fov * D) / 2);
     c.copy(Z1).applyQuaternion(qb);
     ret.u.uOff.value.set((c.x / th) * lerp(1, 0.1, ae), (c.y / th) * lerp(1, 0.1, ae));
-    ret.u.uM.value.set(KIND[s.kind] || 1, s.mag ? ae : wide ? 0 : 0.3 + 0.7 * ae, th, 0);
+    ret.u.uM.value.set(KIND[s.kind] || 1, s.mag ? ae : 0.3 + 0.7 * ae, th, 0);
     // coated glass until he brings it to his eye, clear well before the sight is in the middle. While dark, the gun in front of it covers it
     ret.u.uDark.value = 1 - (z >= 2.2 ? smooth((ae - 0.3) / 0.45) : smooth((ae - 0.1) / 0.45)); // a scope clears as its own picture comes up
     ret.mat.depthTest = ae < (z >= 2.2 ? 0.75 : 0.55);
+    // through the glass things are larger, round it they are not
+    const show = 1 - ret.u.uDark.value;
+    if (show > 0.01 && ae > 0.05) {
+      const dz = Math.max(0.02, -d3.z) * th,
+        reach = Math.hypot(d3.x, d3.y) / dz + Math.max(r[0], r[1]) / dz,
+        w = glass.ask(reach, lerp(1, z, smooth((ae - 0.15) / 0.7)));
+      ret.u.uPicK.value.set(0.5 / w, show, 0, info.st.nv ? 1 : 0);
+      ret.u.uSh.value.set(clamp((K.lx.x * 1.6 + K.ry.x * 0.10) * 1.2 - d3.x / r[0] * 0.25, -0.3, 0.3), clamp((-K.ly.x * 1.6 - K.rx.x * 0.05) * 1.2 - d3.y / r[1] * 0.25, -0.3, 0.3));
+    } else ret.u.uPicK.value.y = 0;
     if (info.st.nv) ret.u.uRet.value.set(0.25, 1, 0.35);
     else ret.u.uRet.value.set(1, 0.07, 0.03);
     U.uLensR.value.set(r[0] * 0.97, r[1] * 0.97, s.rect ? 1 : 0, 1);
@@ -526,7 +537,7 @@ export const eyes = {
   /** his arms: shoulders under the camera, hands on the gun or on whatever they are doing */
   arms(dt, P, h) {
     const m = view.object;
-    if (!info || G.cam3.scope > 0.6) {
+    if (!info) {
       m.visible = false;
       return;
     }

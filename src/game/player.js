@@ -200,7 +200,7 @@ export const player = {
       T.crouch = false;
     }
     // ---- look, with recoil bookkeeping: pulling down against the kick consumes it instead of fighting the recovery
-    const zoom = lerp(1, 1 / Math.max(1, G.gun.zoom || 1.25), P.ads);
+    const zoom = lerp(1, 1 / Math.pow(Math.max(1, G.gun.zoom || 1.25), 0.85), P.ads); // the glass magnifies, the room round it does not: a little less slow than the glass alone would ask for
     const lk = zoom * (P.stunned > 0 ? 0.45 : 1);
     let [lx, ly] = P.readLook(lk * aimAssist(dt, I), lk);
     P.yaw += lx;

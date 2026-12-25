@@ -113,7 +113,6 @@ export const cam3 = {
     const C = G.camera,
       op = P.op,
       ads = P.downed ? 0 : P.ads || 0,
-      zoom = G.gun.zoom || 1.2,
       T = trauma * trauma,
       n = (x, y) => Math.sin(t * x + y) * 0.6 + Math.sin(t * x * 1.93 + y * 2.7) * 0.4;
     this.shove(dt);
@@ -135,15 +134,9 @@ export const cam3 = {
     this.pitch = pp;
     C.position.copy(o);
     C.quaternion.setFromEuler(eul.set(clamp(pp, -1.52, 1.52), yy, rl, 'YXZ'));
-    // field of view: the setting is what he sees from the hip; sights narrow it by their zoom, a scope only once he is behind it
-    const half = 37 * D,
-      by = Math.atan(Math.tan(half) / Math.max(1.1, zoom)) / half,
-      sc = ads > 0.55 && zoom >= 2.2 ? clamp((ads - 0.55) / 0.3, 0, 1) : 0,
-      k = zoom >= 2.2 ? clamp((ads - 0.35) / 0.65, 0, 1) : ads;
-    fov = damp(fov, (P.baseFov || 74) * lerp(1, by, k * k * (3 - 2 * k)) * (P.sprint ? 1.05 : 1), 24, dt);
-    scope = damp(scope, sc, 26, dt);
-    if (scope < 0.004 && !sc) scope = 0;
-    this.scope = scope;
+    // field of view: always the setting. Only the glass of a sight magnifies (glass.js); over open sights he leans in a little
+    fov = damp(fov, (P.baseFov || 74) * lerp(1, G.gun.stats?.sight && G.gun.stats.sight !== 'irons' ? 1 : 0.92, ads) * (P.sprint ? 1.05 : 1), 24, dt);
+    this.scope = scope = 0;
     let vf = C.aspect < 1 ? (2 * Math.atan(Math.tan((fov * D) / 2) * Math.min(1.75, 0.92 / C.aspect))) / D : fov;
     vf *= 1 - kick.f * 0.6;
     if (Math.abs(C.fov - vf) > 0.01) {

@@ -89,8 +89,9 @@ the gun, per class. The guns' own strength is in `src/arsenal/data.js`. Bots do 
 A gun keeps its general pattern, but every round lands somewhere off that line (`hop()`): that part cannot be learned, only built away. In the Gunsmith it is
 "Recoil jump" (`j` in `src/arsenal/data.js`): grips, handstops, brakes, stocks and bipods take from it, short barrels and folding stocks add to it.
 
-Lenses are one material (`src/arsenal/glass.js`): the room reflected in coated glass. At rest a sight is a tube one looks into (`src/tps/sight.js`); the picture through a
-magnified scope with its eyepiece, its marks and the shadow that slides in is `.t3scope` in `src/tps/hud.js` and `tps.css`.
+Lenses are one material (`src/arsenal/glass.js`): the room reflected in coated glass. At rest a sight is a tube one looks into. While he aims, the room keeps its size and
+only the glass magnifies: `src/tps/glass.js` draws the scene once more through a narrow camera into a small picture, `src/tps/sight.js` puts it on the lens and draws the lit
+dot, ring or arrow. How much a sight magnifies is `zoom` in `src/arsenal/data.js`.
 
 ## Voices and music
 All of it was recorded or composed by people who gave it away under CC0: `CREDITS.md` says who. No synthetic speech. `tools/voice/build.py` cuts the
