@@ -16,7 +16,7 @@ import { light } from '../house/light.js';
 import { store } from '../ui/settings.js';
 export const MAPS = [
   { id: 'house', name: 'Marlowe Lane', about: 'Family house, evening sun', load: () => import('./house/index.js') },
-  { id: 'works', name: 'Calloway Works', about: 'Brass foundry, night', load: () => import('./works/index.js'), soon: true },
+  { id: 'works', name: 'Calloway Works', about: 'Brass foundry, night', load: () => import('./works/index.js') },
 ];
 // low tier: leave out small clutter and decorative leaf parts (never anything solid, never a lamp, nothing that carries another part)
 function thin(layout) {

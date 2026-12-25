@@ -9,7 +9,7 @@ import { blood } from '../fx/blood.js';
 const V = THREE.Vector3;
 export const FS = 96, // int16 per person per tick: state, eye, 22 joints, gun
   AT = { hips: 13, q: 16, gun: 82, gq: 85, part: 88 }, // where things are in it
-  MAXOPS = 26, // MANY in ops.js
+  MAXOPS = 44, // MANY in ops.js
   CH = 256; // frames per block
 const step = () => (G.q?.tier === 'low' ? 1 / 22 : 1 / 30), // slow motion needs every bit of it
   tmp = new Int16Array(FS),

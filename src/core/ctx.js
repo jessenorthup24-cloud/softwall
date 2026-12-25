@@ -27,6 +27,8 @@ export const G = {
       }
   },
 };
+// the mission that is on, if it is not a siege: G.rescue (src/rescue) or G.hunt (src/hunt). Both answer to the same names
+Object.defineProperty(G, 'job', { get: () => (G.hunt?.on ? G.hunt : G.rescue?.on ? G.rescue : null) });
 if (typeof window !== 'undefined') window.G = G;
 // seeded rng for repeatable layouts and textures
 export function rng(seed) {

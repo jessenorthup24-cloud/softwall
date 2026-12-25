@@ -1,4 +1,4 @@
-// What people call the places of the Calloway Works, and what the chief says about it. A sentence nobody has recorded stays silent: tools/voice/lines.mjs
+// What people call the places of the Calloway Works, and what the chief says about it.
 import { num, Num } from '../../brief/num.js';
 const WHERE = ['at the front gate', 'on the rail siding', 'in the scrap yard, to the west', 'in the car park, to the east'];
 export const words = {

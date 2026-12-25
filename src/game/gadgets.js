@@ -557,13 +557,13 @@ function interactions(dt) {
     if (act) begin('defuse', 6, 'Disarming', () => M.defuse(P.op), { anim: 'plant', tick: () => M.plant.state === 'planted' });
     return;
   }
-  const rq = G.rescue?.prompt?.(); // the hostage: cut loose, told to wait, told to come
+  const rq = G.job?.prompt?.(); // the hostage: cut loose, told to wait, told to come. Or the bomb of the Huntdown
   if (rq) {
     G.prompt = { text: rq.text, progress: null, kind: rq.kind };
-    if (act) begin(rq.kind, rq.dur, rq.busy, rq.done, rq);
+    if (act && !rq.block) begin(rq.kind, rq.dur, rq.busy, rq.done, rq);
     return;
   }
-  if (side === 'attack' && M.phase === 'action' && M.plant.state === 'none' && M.site && !G.rescue?.on) {
+  if (side === 'attack' && M.phase === 'action' && M.plant.state === 'none' && M.site && !G.job) {
     for (const q of M.site.plant)
       if (near({ x: q[0], y: q[1], z: q[2] }, 1.9)) {
         G.prompt = { text: 'Hold to plant', progress: null, kind: 'plant' };

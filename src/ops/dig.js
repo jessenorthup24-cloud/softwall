@@ -22,7 +22,7 @@ const attack = o => o.team === 'attack';
 const push = o => (attack(o) ? G.match.plant.state !== 'planted' : G.match.plant.state === 'planted');
 export const late = o => {
   const M = G.match;
-  if (G.rescue?.on) return false;
+  if (G.job) return false;
   return attack(o) ? M.plant.state !== 'planted' && M.time < 32 : M.plant.state === 'planted' && (M.plant.timer ?? 40) < 17;
 };
 // ---------------------------------------------------------------- in a fight or not

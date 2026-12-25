@@ -154,7 +154,10 @@ export const rescue = {
       G.audio.play?.('start', { vol: 0.8 });
       G.emit('rideHere', { pos: this.exit.pos, name: this.exit.name });
     }
-    this.home = hyp(H.pos, this.exit.pos) < exit.RADIUS && Math.abs(H.pos.y - this.exit.pos.y) < 1.5;
+    // they keep a few steps behind whoever leads: when he stands in the ring, close to it is good enough
+    const lead = this.leader(),
+      led = lead && hyp(lead.pos, this.exit.pos) < exit.RADIUS;
+    this.home = hyp(H.pos, this.exit.pos) < exit.RADIUS + (led ? 1 : 0) && Math.abs(H.pos.y - this.exit.pos.y) < 1.5;
     if (this.home && this.here) {
       this.stage = 'done';
       M.stats.rescued = 1;

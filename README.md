@@ -1,6 +1,6 @@
 # Softwall
 
-A tactical shooter that runs in the browser: siege rounds, attacking or defending, and hostage rescue (`src/rescue/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
+A tactical shooter that runs in the browser: siege rounds, attacking or defending, hostage rescue (`src/rescue/`) and Huntdown (`src/hunt/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
 
 How a man crouches is in `src/body/crouch.js`: still, on his right knee with his back up; walking, on both feet and low. There his trunk has one angle of its own. Don't add another forward bend anywhere else: several of them together used to fold him in half. His hips are as low as the eyes of the game (`op.eye`) take, so the picture from outside and the player's own view agree. The hostage has his old crouch.
 
@@ -62,11 +62,19 @@ Both squads run on the same brain (`src/ops/ai.js`): it sees, hears and remember
 
 None of this knows the house: it reads rooms, doors and cover from the map.
 
-## Voices
-Everything the soldiers, the hostage and the chief say is recorded: `assets/voice`, made by `tools/voice/build.py` from the lines in
-`tools/voice/lines.mjs`. The voices come from Kokoro-82M by hexgrad (Apache licence 2.0), a speech model trained on free and permissively licensed
-sound; they are nobody's real voice. The game loads only the finished recordings, never the model. A line without a recording stays silent, so
-lines can be added to the game first and spoken later. `tools/voice/check.py` lets a speech recogniser listen to all of them.
+## Huntdown
+`src/hunt`: the building is full of men, spread over all of its rooms (`places` in `foes.js`). Clear them, set the defuser, hold for a minute. Alone (`solo`) or with
+the squad. How many, how sharp and how many come afterwards is in `TUNE` in `src/hunt/index.js`. They are the guards of the rescue until they notice something;
+word goes from room to room, not through the whole house. `G.job` is whichever mission is on (`G.rescue` or `G.hunt`) and null in a siege: ask that when a rule is
+only for sieges.
+
+## Voices and music
+All of it was recorded or composed by people who gave it away under CC0: `CREDITS.md` says who. No synthetic speech. `tools/voice/build.py` cuts the
+lines into `assets/voice`, `src/audio/talk.js` says who shouts what and when. The radio text on the screen is exact ("Two in the kitchen"), what is heard is the short
+shout that goes with it; where there is no recording nobody speaks. To add a line: put it in `BANK` in `build.py` and in one of the tables in `talk.js`.
+
+`tools/music/build.py` cuts the endless loops in `assets/music`. `score()` in `src/audio/index.js` decides what is played when: nothing during a siege round until
+its last 30 seconds, because there the ears are needed.
 
 ## Icons
 Drawn by `tools/icon-art.js` from the wordmark; how to make them again is written at its top.

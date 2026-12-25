@@ -25,6 +25,20 @@ const got = new Set(store.get('coach', []));
 const job = () => (live() && G.rescue?.on && G.match.phase === 'action' ? G.rescue : null);
 const STEPS = [
   {
+    id: 'h_clear',
+    ic: 'target',
+    when: () => live() && G.hunt?.on && G.match.phase === 'action' && G.hunt.stage === 'clear',
+    text: () => 'They are in every part of the building, and each room only hears what happens next door. Go slowly, one door at a time.',
+    done: () => t > 9,
+  },
+  {
+    id: 'h_hold',
+    ic: 'defuse',
+    when: () => live() && G.hunt?.on && G.hunt.stage === 'hold',
+    text: () => 'One of them always goes for the defuser. Stay close enough to see it.',
+    done: () => t > 8,
+  },
+  {
     id: 'z_quiet',
     ic: 'stand',
     when: () => job()?.quiet,
@@ -122,7 +136,7 @@ const STEPS = [
   {
     id: 'breach',
     ic: 'breach',
-    when: () => live() && !G.rescue?.on && G.match.side === 'attack' && G.match.phase === 'action' && G.gadgets.slots?.some(s => s.id === 'breach' || s.id === 'hard'),
+    when: () => live() && !G.job && G.match.side === 'attack' && G.match.phase === 'action' && G.gadgets.slots?.some(s => s.id === 'breach' || s.id === 'hard'),
     text: () =>
       T()
         ? 'Tap the gadget to stick a charge on a wall, step back, tap again.'

@@ -1,4 +1,4 @@
-// What people call the places of the Marlowe Lane house, and what the chief says about it. A sentence nobody has recorded stays silent: tools/voice/lines.mjs
+// What people call the places of the Marlowe Lane house, and what the chief says about it.
 import { num, Num } from '../../brief/num.js';
 const WHERE = ['out on the street', 'in the back garden', 'in the side garden, to the west', 'on the east drive'];
 // doors and windows by the name a man would use for them

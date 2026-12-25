@@ -98,7 +98,8 @@ const team = () => G.match.side,
     for (const o of G.ops.list) if (!isUs(o)) n++;
     return n;
   },
-  res = () => (G.rescue?.on ? G.rescue : null); // the hostage job, while it is on
+  res = () => (G.rescue?.on ? G.rescue : null), // the hostage job, while it is on
+  hun = () => (G.hunt?.on ? G.hunt : null); // the Huntdown
 const CIV = '#ffd23c',
   GO = '#58e08a',
   STAY = '#ffb347';
@@ -306,7 +307,7 @@ function hook() {
         killPoints(e),
         nm(e.op),
         tags,
-        !res() && foes() > 1 && roundKills >= foes()
+        !G.job && foes() > 1 && roundKills >= foes()
           ? 'Whole team'
           : [, , 'Double kill', 'Triple kill', 'Quad kill', 'Five in a row'][Math.min(5, kills.length)],
       );
@@ -400,6 +401,19 @@ function hook() {
     objT = 9;
   });
   G.on('wave', e => e.n > 1 && hud.callout('Strand', 'More of them, from ' + e.name, 'op'));
+  G.on('huntFew', e => banner(e.left === 1 ? 'One left' : e.left + ' left', 'They are coming for you', 'hot'));
+  G.on('huntClear', e => {
+    banner('Building clear', 'Get to the bomb, ' + e.name, 'good');
+    objT = 9;
+  });
+  G.on('huntArmed', () => {
+    banner('Defuser is running', 'Hold the room for one minute', 'hot');
+    objT = 9;
+  });
+  G.on('huntWave', e => hud.callout('Strand', (e.n > 1 ? 'More of them, from ' : 'They are coming, from ') + e.name, 'op'));
+  G.on('huntTamper', () => hud.callout('Strand', 'Somebody is at the defuser', 'defuse'));
+  G.on('huntOff', () => banner('Defuser is off', 'Get to it and restart it', 'bad'));
+  G.on('huntOn', () => banner('Running again', 'Keep them off it', 'good'));
   G.on('rideHere', e => banner('Way out is open', 'Bring the hostage to ' + e.name, 'good'));
   G.on('hostageTold', e => hud.callout('You', e.wait ? 'Stay down, wait here' : 'Come with me', 'orders'));
   G.on('roundEnd', () => {
@@ -450,6 +464,9 @@ function onPhase(e) {
     if (!at) banner('Fortify', 'Set traps, board up doorways', 'info');
   } else if (e.phase === 'action' && res()) {
     banner('Go quietly', 'Nobody knows you are here', 'hot');
+    op(E.cd, 0);
+  } else if (e.phase === 'action' && hun()) {
+    banner('Huntdown', hun().left + ' of them in the building', 'hot');
     op(E.cd, 0);
   } else if (e.phase === 'action') {
     banner(at ? 'Breach' : 'Hold', at ? 'Plant in ' + site + ' or clear the ' + G.map.words.it : 'Keep them out of ' + site, at ? 'hot' : 'info');
@@ -757,7 +774,7 @@ export const hud = {
       let a = 0,
         b = 0;
       const L = G.ops.list,
-        Z = res();
+        Z = G.job;
       cls(E.top, 'solo', !!Z);
       for (let i = 0; i < L.length; i++) {
         const o = L[i],
@@ -778,7 +795,7 @@ export const hud = {
       objective(m, planted);
     }
     objT -= dt;
-    op(E.obj, end || (E.ban.style.visibility === 'visible' && objT > 7.7) ? 0 : dr || planted || m.phase === 'prep' || res() ? 0.95 : clamp(objT, 0, 1) * 0.9);
+    op(E.obj, end || (E.ban.style.visibility === 'visible' && objT > 7.7) ? 0 : dr || planted || m.phase === 'prep' || G.job ? 0.95 : clamp(objT, 0, 1) * 0.9);
     // last three seconds before the breach
     const n = m.phase === 'prep' ? Math.ceil(m.time) : 0;
     if (n !== cdN) {
@@ -806,7 +823,7 @@ export const hud = {
       pd = 2.2 * M.s;
     tf(E.strip, `translate3d(${(-(deg + 180) * pd + 100 * M.s).toFixed(1)}px,0,0)`);
     const Z = res(),
-      tgt = Z ? (Z.stage === 'out' ? Z.exit.pos : Z.seen ? Z.host.pos : sitePos(m.site)) : planted ? m.plant.pos : m.site && (m.phase !== 'prep' || team() === 'defend') ? sitePos(m.site) : null;
+      tgt = hun() ? hun().spot : Z ? (Z.stage === 'out' ? Z.exit.pos : Z.seen ? Z.host.pos : sitePos(m.site)) : planted ? m.plant.pos : m.site && (m.phase !== 'prep' || team() === 'defend') ? sitePos(m.site) : null;
     if (tgt) {
       const c = G.camera.position,
         b = wrapAngle(Math.atan2(-(tgt.x - c.x), -(tgt.z - c.z)) - cy) * -57.29578;
@@ -1041,10 +1058,21 @@ function sitePos(s) {
 function objective(m, planted) {
   const at = team() === 'attack',
     site = m.site?.name || 'the site',
+    Q = hun(),
     Z = res();
   txt(
     E.obj,
-    Z
+    Q
+      ? m.phase === 'prep'
+        ? Q.total + ' of them. Bomb: ' + site
+        : Q.stage === 'clear'
+          ? 'Clear the building, ' + Q.left + ' left'
+          : Q.stage === 'arm'
+            ? 'Set the defuser: ' + site
+            : Q.off
+              ? 'Restart the defuser'
+              : 'Hold out, ' + fmt(Q.holdT)
+    : Z
       ? m.phase === 'prep'
         ? (G.tablet?.up ? 'Look through the walls: ' : 'Hostage: ') + site
         : Z.stage === 'in'
@@ -1152,6 +1180,10 @@ function markers(m, P, dr, planted) {
       mark(Z.exit.pos, 1.2, 'way', 'go', Z.here ? GO : STAY, Z.stage !== 'out' ? 'Way out' : Z.here ? 'Way out' : fmt(Z.ride), true, Z.stage === 'out');
     if (on && !dr)
       for (const o of Z.warn) if (o.alive && !o.downed) mark(o.pos, 2.05 - (o.crouch || 0) * 0.5, o.brain.calm ? 'warn' : 'warn bad', 'orders', o.brain.calm ? STAY : THEM, o.brain.calm ? '?' : '!', false, false);
+  } else if (hun()) {
+    const Q = hun();
+    if (!P.downed && m.phase === 'action')
+      mark(Q.spot, 0.5, Q.off ? 'site hot' : 'site', Q.stage === 'clear' ? 'bomb' : 'defuse', Q.off ? THEM : Q.stage === 'hold' ? GO : Q.stage === 'arm' ? OR : PAPER, Q.stage === 'hold' ? (Q.off ? 'Off' : fmt(Q.holdT)) : Q.stage === 'arm' ? 'Set the defuser' : 'Bomb', true, true);
   } else if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
@@ -1235,5 +1267,5 @@ export function drawBoard(root) {
           `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${(o.main?.stats || o.stats)?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
       )
       .join('');
-  root.innerHTML = `<div class="sbh">${res() ? '<span>Hostage rescue</span>' : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table><table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table></div>`;
+  root.innerHTML = `<div class="sbh">${G.job ? `<span>${hun() ? 'Huntdown' : 'Hostage rescue'}</span>` : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table>${hun() || G.match.mode === 'hunt' ? '' : `<table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table>`}</div>`;
 }

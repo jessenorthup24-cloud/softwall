@@ -73,6 +73,7 @@ export function facts() {
     w = M.winsNeeded - 1;
   return {
     side: me,
+    hunt: G.hunt?.on ? { solo: G.hunt.solo } : null,
     rescue: G.rescue?.on ? { exit: G.rescue.exit.name, ride: G.rescue.tune.ride, quiet: !!M.cfg.quiet } : null,
     site: M.site?.id,
     siteName: M.site?.name || '',
@@ -265,6 +266,32 @@ const RESCUE = {
     f => `We get you out at the flare, ${f.exit}, ${f.ride} seconds after you cut them loose. The others will come looking.`,
   ],
 };
+// the Huntdown: how many, where the bomb is, what happens once the defuser is on it
+const HUNT = {
+  goal: [
+    f => `There is a bomb in the ${f.siteName}, and men all over the building to keep you from it.`,
+    f => `They wired the ${f.siteName}. Nobody touches that thing until every room is clear.`,
+    f => `Bomb in the ${f.siteName}. Clear the building first, then see to it.`,
+  ],
+  squad: [
+    f => `Count on ${num(f.them)} of them, on every floor. Room by room, and nobody goes ahead alone.`,
+    f => `${Num(f.them)} men inside, spread out. Take them a few at a time, before word gets round.`,
+  ],
+  solo: [
+    f => `${Num(f.them)} of them and one of you. Pick your doors, and never fight two rooms at once.`,
+    f => `You are alone on this one, and there are ${num(f.them)} of them. Slow is fine. Loud is not.`,
+  ],
+  hold: [
+    'The defuser needs one minute, and the rest of them will come running. Pick your corner before you set it.',
+    'Once the defuser runs, hold for one minute. They will try to switch it off, so keep it in sight.',
+  ],
+};
+Object.assign(CALLS, {
+  h_half: ['Half of them down. Keep going.', 'That is half the building.', 'Halfway. Mind the rooms behind you.'],
+  h_clear: ['Building is clear. Now the bomb.', 'That was the last of them. Get to the bomb.', 'Nobody left in there. See to the bomb.'],
+  h_armed: ['It is running. One minute, and here they come.', 'One minute. They are coming from outside.', 'Defuser is working. Hold that room.'],
+  h_off: ['They switched it off. Get back on it.', 'Defuser is down. Restart it.'],
+});
 Object.assign(CALLS, {
   z_alarm: ['They know. No use whispering now.', 'That woke the house. Go and get them.', 'So much for quiet. Move.'],
   z_freed: ['Good. We are clearing the way out. Keep them behind you.', 'You have them. Company is coming, so stay close.', 'Well done. Now bring them home. More are on the way.'],
@@ -287,6 +314,13 @@ export function report(f = facts()) {
     else B.push({ kind, text: x.join(' ') });
     len += x.join(' ').length;
   };
+  if (f.hunt) {
+    add('goal', 999, () => pick(W().FROM[f.from], f, 'from' + f.from));
+    add('goal', 999, () => pick(HUNT.goal, f, 'hgoal'));
+    add('count', 999, () => pick(f.hunt.solo ? HUNT.solo : HUNT.squad, f, 'hcount'));
+    add('advice', 999, () => pick(HUNT.hold, f, 'hhold'));
+    return B;
+  }
   if (f.rescue) {
     const g = { ...f, ...f.rescue };
     add('goal', 999, () => pick(W().FROM[f.from], f, 'from' + f.from));
@@ -316,4 +350,4 @@ export function report(f = facts()) {
 }
 export const call = k => pick(CALLS[k], null, 'call' + k);
 // for tests: how much there is to say, and every sentence with the facts given
-export const pools = { RESCUE, LAST, SCORE, ADVICE, CALLS };
+export const pools = { RESCUE, HUNT, LAST, SCORE, ADVICE, CALLS };

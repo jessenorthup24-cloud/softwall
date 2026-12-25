@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { G, clamp, damp } from '../core/ctx.js';
 const V = THREE.Vector3,
-  N = 9, // most people it can show: a full team and the hostage
+  N = 16, // most people it can show
   RES = { low: [160, 104], med: [216, 140], high: [264, 172] },
   EVERY = { low: 5, med: 4, high: 3 }, // frames between two pictures: these things are slow
   STOW = 1.3; // seconds before the start the guns are back in everybody's hands

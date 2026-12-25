@@ -180,6 +180,7 @@ export const downed = {
     if (h.zone === 'head' && !h.blast && (dealt >= RULES.headKill || (!op.isPlayer && -op.hp >= RULES.headOver))) return false;
     if (h.blast && -op.hp >= RULES.blastOver) return false;
     if ((op.downs || 0) >= RULES.maxDowns) return false;
+    if (op.brain && G.hunt?.on && op.team === 'defend') return false; // too many of them to finish off one by one
     if (op.brain && G.rescue?.quiet && op.team === 'defend') return false; // one quiet shot is enough for a man who knows of nothing
     if (!list().some(o => o !== op && o.team === op.team && !o.civ && standing(o))) {
       // the last one standing: nobody is left to pick anyone up, so the others go first and he is the final kill

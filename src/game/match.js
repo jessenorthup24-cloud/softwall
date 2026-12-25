@@ -17,7 +17,7 @@ let endT = 0,
 const other = s => (s === 'attack' ? 'defend' : 'attack');
 export const match = {
   phase: 'menu',
-  mode: 'siege', // or 'rescue': one mission, see src/rescue
+  mode: 'siege', // or 'rescue' or 'hunt': one mission, see src/rescue and src/hunt
   side: 'attack',
   round: 0,
   score: [0, 0],
@@ -76,10 +76,12 @@ export const match = {
     this.round = 0;
     this.score = [0, 0];
     this.stats = { kills: 0, deaths: 0, headshots: 0, damage: 0, score: 0, plants: 0, defuses: 0, breaches: 0, downs: 0, revives: 0 };
-    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : 'siege';
-    this.side = this.mode === 'rescue' ? 'attack' : this.cfg.startSide;
-    this.maxRounds = this.mode === 'rescue' ? 1 : 5;
-    this.winsNeeded = this.mode === 'rescue' ? 1 : 3;
+    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : this.cfg.mode === 'hunt' && G.hunt ? 'hunt' : 'siege';
+    const one = this.mode !== 'siege';
+    if (this.mode === 'hunt' && this.cfg.solo) this.cfg.teamSize = 1;
+    this.side = one ? 'attack' : this.cfg.startSide;
+    this.maxRounds = one ? 1 : 5;
+    this.winsNeeded = one ? 1 : 3;
     this.result = null;
     first = true;
     const need = new Set([this.cfg.attack, this.cfg.defend].flatMap(l => [l.primary?.family, l.secondary?.family]).filter(Boolean));
@@ -114,6 +116,7 @@ export const match = {
     endT = 1e9;
     gadgets.reset();
     G.rescue?.reset();
+    G.hunt?.reset();
     G.ops.clear();
     G.world.reset();
     G.fx.reset?.();
@@ -124,7 +127,7 @@ export const match = {
     const L = G.world.layout,
       sites = L.sites;
     this.site = (this.cfg.site && sites.find(s => s.id === this.cfg.site)) || sites[Math.floor(Math.random() * sites.length)];
-    const Z = this.mode === 'rescue' ? G.rescue : null;
+    const Z = this.mode === 'rescue' ? G.rescue : this.mode === 'hunt' ? G.hunt : null;
     Z?.prepare(this.cfg, this.site);
     siteMarks.value = Z ? 0 : 1;
     const n = this.cfg.teamSize,
@@ -215,9 +218,9 @@ export const match = {
   },
   beginAction() {
     P.control = true;
-    this.time = this.mode === 'rescue' ? G.rescue.TIME.in : T.action;
+    this.time = G.job ? G.job.TIME.in : T.action;
     P.edge = 0;
-    if (this.mode !== 'rescue') this.aiMines();
+    if (!G.job) this.aiMines();
     this.setPhase('action');
   },
   // trip mines nobody got round to before the start still go up in the site's open doorways
@@ -334,6 +337,7 @@ export const match = {
     G.timeScale = 1;
     gadgets.reset();
     G.rescue?.reset();
+    G.hunt?.reset();
     pickups.clear();
     P.safe = false;
     G.ops.clear();
@@ -382,7 +386,7 @@ export const match = {
       if (this.time <= 0) this.beginAction();
       return;
     }
-    if (this.phase === 'action' && this.mode === 'rescue') return G.rescue.tick(dt);
+    if (this.phase === 'action' && G.job) return G.job.tick(dt);
     if (this.phase === 'action') {
       const pl = this.plant,
         A = up('attack'),

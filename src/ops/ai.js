@@ -215,7 +215,7 @@ G.on('explosion', x => {
       rad = (x.radius || 2) * 3 + 3;
     if (D > rad) continue;
     B.alert = 1;
-    if (B.calm) G.rescue.wake(B, 'blast', x.pos);
+    if (B.calm) G.job.wake(B, 'blast', x.pos);
     const k = 1 - D / rad;
     B.startle = G.time + R(0.25, 0.7) * (k + 0.4);
     B.kick(k * 0.28);
@@ -244,10 +244,10 @@ G.on('bulletPath', x => {
     B.alert = 1;
     if (B.calm && s.stats?.suppressed && m > 0.55) {
       // a soft crack somewhere behind him: odd, no more than that
-      G.rescue.heard(B, { p: x.to.clone(), kind: 'crack' });
+      G.job.heard(B, { p: x.to.clone(), kind: 'crack' });
       continue;
     }
-    if (B.calm) G.rescue.wake(B, 'shot', s.pos);
+    if (B.calm) G.job.wake(B, 'shot', s.pos);
     const D = o.pos.distanceTo(s.pos),
       er = 0.5 + D * 0.1;
     a.set(s.pos.x + R(-er, er), s.pos.y, s.pos.z + R(-er, er));
@@ -273,10 +273,10 @@ const fell = x => {
     if (q.calm) {
       // at ease, and it was not in front of him: he heard somebody drop
       if (!saw) {
-        if (sees(m.eye, a) || D < 3.5) G.rescue.heard(q, { p: o.pos.clone(), kind: 'fall' });
+        if (sees(m.eye, a) || D < 3.5) G.job.heard(q, { p: o.pos.clone(), kind: 'fall' });
         continue;
       }
-      G.rescue.wake(q, 'body', o.pos);
+      G.job.wake(q, 'body', o.pos);
     }
     q.bodies.add(o);
     q.alert = 1;
@@ -411,9 +411,9 @@ function planDefend(P) {
       tasks.push({ kind: 'reinforce', p, pos: wallSpot(p, S), at: p.center, pr: 5 + p.w - hole * 6 - rnd() * 3, dur: R(2.6, 3.2) });
   }
   tasks.sort((x, y) => y.pr - x.pr);
-  tasks.length = G.rescue?.on ? 0 : Math.min(tasks.length, Math.max(3, Math.min(9, Math.round(tasks.length * 0.7)))); // men who expect nobody board nothing up
+  tasks.length = G.job ? 0 : Math.min(tasks.length, Math.max(3, Math.min(9, Math.round(tasks.length * 0.7)))); // men who expect nobody board nothing up
   // the outside is boarded when the round starts. What is left for them is inside: the doorways into their rooms get a trap or boards, the rest a few boards
-  if (!G.rescue?.on) {
+  if (!G.job) {
     const all = k => bots.reduce((n, o) => n + (o.gear?.[k] || 0), 0),
       ways = [];
     let mines = all('mine'),
@@ -871,7 +871,7 @@ export class Brain {
       if (e.at > now) continue;
       this.ears.splice(i, 1);
       if (this.calm) {
-        if (e.src?.team !== o.team) G.rescue.heard(this, e);
+        if (e.src?.team !== o.team) G.job.heard(this, e);
         continue;
       }
       const loud = e.kind === 'shot' ? 0.5 : 0.25;
@@ -904,7 +904,7 @@ export class Brain {
         if (!G.world.los(o.eye, eyeAt({ center: q.center, floor: q.panel.O[1], y: q.y, kind: q.kind }, a))) continue;
         P.boards.set(q, false);
         if (this.calm) {
-          G.rescue.heard(this, { p: q.center.clone(), kind: 'boards' }); // that was shut a minute ago
+          G.job.heard(this, { p: q.center.clone(), kind: 'boards' }); // that was shut a minute ago
           continue;
         }
         this.sus = { pos: q.center.clone(), t: G.time, kind: 'boards' };
@@ -917,7 +917,7 @@ export class Brain {
       if (this.calm && Math.abs(wrapAngle(Math.atan2(-(p.x - o.pos.x), -(p.z - o.pos.z)) - o.aimY)) > 1.1) continue; // behind his back
       this.bodies.add(n);
       this.alert = 1;
-      if (this.calm) G.rescue.wake(this, 'body', p);
+      if (this.calm) G.job.wake(this, 'body', p);
       this.sus = { pos: p.clone(), t: G.time, kind: 'body' };
       if (!P.found.has(n)) {
         P.found.add(n);
@@ -970,7 +970,7 @@ export class Brain {
   }
   onHurt(h, amt) {
     this.alert = 1;
-    if (this.calm) G.rescue.wake(this, 'hurt', h.shooter?.pos);
+    if (this.calm) G.job.wake(this, 'hurt', h.shooter?.pos);
     this.supp = Math.min(1.6, this.supp + amt / 60);
     this.kick(clamp(amt / 130, 0.06, 0.4));
     this.hurtT = G.time;
@@ -990,7 +990,7 @@ export class Brain {
     bark(this.op, 'hurt');
   }
   onStun() {
-    if (this.calm) G.rescue.wake(this, 'blast');
+    if (this.calm) G.job.wake(this, 'blast');
     this.target = null;
     this.seen.clear();
     this.kick(0.5);
@@ -1064,7 +1064,7 @@ export class Brain {
               L *
               (nm > 1 ? 1.2 : 0.85) *
               (n.crouch > 0.5 ? 0.85 : 1) *
-              (this.calm ? G.rescue.eyes(this, n) : 1) *
+              (this.calm ? G.job.eyes(this, n) : 1) *
               (1 + this.alert * 0.6) *
               mate *
               (G.time < this.startle ? 0.35 : 1) *
@@ -1086,10 +1086,10 @@ export class Brain {
           s.spotted = true;
           nav.addSight(o.team, n.pos, n.yaw);
         }
-        if (this.calm) G.rescue.wake(this, 'saw', n.pos);
+        if (this.calm) G.job.wake(this, 'saw', n.pos);
         learn(this, n, n.pos, { seen: true });
         s.t = G.time;
-        if (n.brain?.calm && G.rescue.hush(o, n)) continue; // not before the player does
+        if (n.brain?.calm && G.job.hush(o, n)) continue; // not before the player does
         const dq = n.downed ? G.downed.threat(this, n, D) : 0; // people on the floor come last, if at all
         if (dq === null) continue;
         const sc =
@@ -1165,7 +1165,7 @@ export class Brain {
       this.set({ k: 'idle', key: 'idle', data: null });
       return;
     }
-    if (this.calm) return G.rescue.think(this);
+    if (this.calm) return G.job.think(this);
     if (M.phase === 'prep' && o.team === 'attack') {
       if (!G.squad?.goal?.(this, add)) add('gather', 0.5);
       opt.sort((x, y) => y.u - x.u);
@@ -1291,7 +1291,7 @@ export class Brain {
   attackGoals(add, P, M) {
     const S = this.squad,
       now = G.time;
-    if (G.rescue?.on) return G.rescue.lead2(this, add);
+    if (G.job) return G.job.lead2(this, add);
     if (!S) return add('idle', 0.1);
     const pl = M.plant;
     if (standing(S.escort) && pl.state !== 'planted') {
@@ -1357,6 +1357,7 @@ export class Brain {
     const pl = M.plant,
       o = this.op,
       now = G.time;
+    if (G.hunt?.on) return G.hunt.goals(this, add);
     if (M.phase === 'prep') {
       const k = this.task || this.claim(P);
       if (k) return add('task', 0.9, k, k);
@@ -1460,6 +1461,7 @@ export class Brain {
     if (k === 'order') return G.squad.run(this, dt);
     if (k === 'dig') return dig(this, dt, leashOf(o));
     if (k === 'march') return marchRun(this, dt, g.data.march);
+    if (G.hunt?.on && /^(calm|guard|press|pull|set|sweep)$/.test(k)) return G.hunt.run(this, k, dt);
     if (k === 'calm' || k === 'chase' || k === 'cut' || k === 'free' || k === 'lead') return G.rescue.run(this, k, dt);
     if (k === 'gather') {
       // outside, weapons cold: get low behind something and look at the house through the tablet (scan)
@@ -2739,8 +2741,8 @@ export class Brain {
 const DEG = Math.PI / 180;
 const busy = n => n.job === 'defuse'; // not for the man planting: the attack needs that chance, above all in the cellar
 const aimedAt = (n, o) => Math.abs(wrapAngle(Math.atan2(-(o.pos.x - n.pos.x), -(o.pos.z - n.pos.z)) - (n.aimY ?? n.yaw))) < 0.4;
-const QUEUE = new Set(['assist', 'retake', 'post', 'stage', 'plant', 'hold', 'escort', 'chase', 'cut', 'free']); // goals that wait their turn at a doorway
-const STILL = new Set(['hold', 'order', 'dig', 'post', 'march', 'check']); // watching one place, not walking: he notices sooner
+const QUEUE = new Set(['assist', 'retake', 'post', 'stage', 'plant', 'hold', 'escort', 'chase', 'cut', 'free', 'press', 'pull', 'set', 'sweep', 'guard']); // goals that wait their turn at a doorway
+const STILL = new Set(['hold', 'guard', 'order', 'dig', 'post', 'march', 'check']); // watching one place, not walking: he notices sooner
 const far2 = (r2, m) => Math.hypot((r2.min[0] + r2.max[0]) / 2 - m[0], (r2.min[2] + r2.max[2]) / 2 - m[2]) + Math.abs(r2.min[1] - m[1]) * 1.4;
 let gt = 0,
   heatT = 0;
@@ -2751,13 +2753,13 @@ export function aiTick(dt) {
     const A = team('attack'),
       D = team('defend');
     if (A.work && survey.ready && A.work.next().done) A.work = null;
-    if (survey.ready && !D.posts && D.tasks) {
+    if (survey.ready && !D.posts && D.tasks && !G.hunt?.on) {
       const bots = live().filter(o => o.team === 'defend' && o.brain instanceof Brain);
       if (bots.length) defence(D, bots, G.match.site);
     }
     if (G.match.phase === 'action' && !D.boards) D.boards = new Map(nav.openings.filter(o => o.barricaded).map(o => [o, true]));
   }
-  if (G.match.phase === 'action' && !G.rescue?.on && (gt -= dt) <= 0) {
+  if (G.match.phase === 'action' && !G.job && (gt -= dt) <= 0) {
     gt = 0.15;
     const Q = team('attack').squads?.[0];
     // his squad without him: if they are not at the site yet, they make a plan of their own instead of walking in one by one

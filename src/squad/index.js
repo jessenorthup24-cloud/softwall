@@ -108,7 +108,7 @@ const WHY = {
   plant() {
     const M = G.match;
     if (M.side !== 'attack') return 'Attackers only';
-    if (G.rescue?.on) return 'No charge on this job';
+    if (G.job) return 'No charge on this job';
     return M.plant.state === 'none' ? (M.busyPlanting() ? 'Being planted now' : null) : 'Planted already';
   },
   disarm() {
@@ -184,7 +184,9 @@ function options(ctx, group = squad.sel) {
   ];
   // the ninth place belongs to the job of the moment, only while there is one
   if (!WHY.revive(L)) r.push(O('revive', 'Pick him up', 'plus'));
-  else if (G.rescue?.on) {
+  else if (G.hunt?.on) {
+    // the bomb is the player's job, theirs is to keep people off him
+  } else if (G.rescue?.on) {
     const Z = G.rescue;
     if (Z.stage === 'out') r.push(Z.host.brain.wait ? O('come', 'Hostage, come', 'follow') : O('stay', 'Hostage, wait', 'hold'));
     else if (Z.seen) r.push(O('free', 'Free the hostage', 'follow'));

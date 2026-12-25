@@ -13,7 +13,7 @@ const V = THREE.Vector3,
   R = (x, y) => x + rnd() * (y - x),
   pick = L => L[(rnd() * L.length) | 0],
   hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z),
-  S = () => G.rescue;
+  S = () => G.job || G.rescue; // the Huntdown uses these men too
 let plans = [];
 const mid = r => new V((r.min[0] + r.max[0]) / 2, r.min[1], (r.min[2] + r.max[2]) / 2);
 // spots round the outside of the house for the man in the garden: in front of its doors and windows, in order, well away from where we wait

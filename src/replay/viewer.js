@@ -90,8 +90,8 @@ export class Viewer {
     ex.setAttribute('aria-label', 'Exit replay');
     const h = el('div', 'rpname', top),
       w = R.result?.winner;
-    el('b', '', h).textContent = R.mode === 'rescue' ? 'Rescue' : 'Round ' + R.round;
-    el('span', '', h).textContent = R.mode === 'rescue' ? (w ? (w === 'us' ? 'Hostage rescued' : 'Mission failed') : '') : (R.side === 'attack' ? 'Attack' : 'Defend') + (w ? (w === 'us' ? ', won' : ', lost') : '');
+    el('b', '', h).textContent = R.mode === 'rescue' ? 'Rescue' : R.mode === 'hunt' ? 'Huntdown' : 'Round ' + R.round;
+    el('span', '', h).textContent = R.mode === 'rescue' || R.mode === 'hunt' ? (w ? (w !== 'us' ? 'Mission failed' : R.mode === 'hunt' ? 'Bomb defused' : 'Hostage rescued') : '') : (R.side === 'attack' ? 'Attack' : 'Defend') + (w ? (w === 'us' ? ', won' : ', lost') : '');
     el('span', 'grow', top);
     this.cams = seg(
       top,
@@ -545,7 +545,7 @@ export class Viewer {
         b.textContent = R.ops[i]?.name || '';
       },
       tx = t => (el('span', '', this.say).textContent = t);
-    if (e.k === 'end') return void tx(R.mode === 'rescue' ? (R.result?.winner === 'us' ? 'Hostage rescued' : 'Mission failed') : R.result?.winner === 'us' ? 'Round won' : 'Round lost');
+    if (e.k === 'end') return void tx(R.mode === 'rescue' || R.mode === 'hunt' ? (R.result?.winner !== 'us' ? 'Mission failed' : R.mode === 'hunt' ? 'Bomb defused' : 'Hostage rescued') : R.result?.winner === 'us' ? 'Round won' : 'Round lost');
     if (e.k === 'alarm') return void (e.i >= 0 && nm(e.i), tx(e.i >= 0 ? 'raised the alarm' : 'The alarm is up'));
     if (e.k === 'ride') return void tx('The way out opened');
     if (e.k === 'freed') return void (nm(e.by), tx('freed the hostage'));

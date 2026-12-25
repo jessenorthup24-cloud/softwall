@@ -9,7 +9,6 @@ import { input, keyHint } from '../ui/input.js';
 import { CHIEF, facts, report, memory, call } from './report.js';
 import { edge } from './edge.js';
 import { field } from './field.js';
-import { voice } from './voice.js';
 const CPS = 48;
 let ui,
   root,
@@ -19,7 +18,6 @@ let ui,
   n = 0, // letters out
   hold = 0,
   wait = 0,
-  cps = CPS,
   mouth = -1,
   folding = 0,
   said = 0,
@@ -31,7 +29,6 @@ export const brief = {
   open: false,
   loadoutOpen: false,
   chief: CHIEF,
-  voice,
   log: null, // this round's report, to read again
   reset() {
     this.stop();
@@ -59,7 +56,7 @@ export const brief = {
       E.key._d = input.device;
       E.key.textContent = input.touch ? '' : keyHint('loadout');
     }
-    if (folding > 0 && (folding -= dt) <= 0) this.stop(false); // he may finish his sentence
+    if (folding > 0 && (folding -= dt) <= 0) this.stop();
     if (prep && ++ticks % 30 === 1) ui.classList.toggle('chf-tight', (UI.w - UI.sl - UI.sr) / (10 * UI.s) < 73);
     if (this.open && !folding) type(dt);
   },
@@ -71,10 +68,9 @@ export const brief = {
     if (!this.open) return;
     i >= beats.length - 1 ? this.stop() : next();
   },
-  stop(hush = true) {
+  stop() {
     this.open = false;
     folding = 0;
-    if (hush) voice.stop();
     if (!root) return;
     root.classList.remove('on');
     ui.classList.remove('chf-on');
@@ -110,8 +106,6 @@ function start() {
     M = G.match;
   beats = report(f);
   brief.log = { beats, side: f.side, site: f.site, name: f.siteName, level: M.site?.level ?? 0, from: f.from, round: f.round };
-  // read aloud it takes longer than to read: what does not fit is still there on the pause screen
-  beats = voice.fit(beats, M.time - 1.6);
   i = -1;
   n = 0;
   wait = 0.9;
@@ -139,9 +133,6 @@ function next() {
   hold = Math.max(0.7, Math.min(2.6, (G.match.time - 0.8 - left) / k)); // the whole report fits in what is left of the clock
   [...E.dots.children].forEach((d, q) => (d.className = q < i ? 'was' : q === i ? 'on' : ''));
   G.audio.play?.('squelch', { vol: 0.7 });
-  const s = voice.say(beats[i].text)?.dur;
-  cps = s ? Math.max(12, (beats[i].text.length / s) * 1.1) : CPS; // the words appear as he says them
-  if (s) hold = 0.25;
 }
 function type(dt) {
   if (wait > 0) {
@@ -152,13 +143,12 @@ function type(dt) {
   if (!b) return brief.stop();
   if (n < b.text.length) {
     const a = n | 0;
-    n = Math.min(b.text.length, n + dt * cps);
+    n = Math.min(b.text.length, n + dt * CPS);
     if ((n | 0) !== a) E.text.textContent = b.text.slice(0, n | 0);
     face((G.time * 7) % 1 < 0.55);
     return;
   }
-  face(voice.speaking && (G.time * 7) % 1 < 0.55);
-  if (voice.speaking && hold < 0.35) return; // let him finish the sentence
+  face(false);
   if ((hold -= dt) <= 0) i >= beats.length - 1 ? fold() : next();
 }
 function fold() {
@@ -178,10 +168,11 @@ function onAir(kind, prio = 0) {
   saidAt = G.time;
   G.hud.callout(CHIEF.call, t, 'shield');
   ui.querySelector('.radio .rc:last-child')?.classList.add('chf-r');
-  voice.say(t);
+  G.audio.play?.('squelch', { vol: 0.7 });
 }
 function radioTimes(M) {
   if (ticks % 12) return;
+  if (M.mode === 'hunt') return;
   if (M.mode === 'rescue') {
     if (M.time < 60 && M.time > 50) onAir('z_minute', 1);
     return;
@@ -271,9 +262,9 @@ export function init() {
     }
   });
   G.on('roundEnd', e => memory.end(e));
-  G.on('menu', n => n && n !== 'roundend' && voice.stop());
   G.on('planted', () => onAir('planted_' + G.match.side, 1));
   G.on('alarm', () => G.rescue.stage === 'in' && onAir('z_alarm', 1));
+  for (const [e, k] of [['huntHalf', 'h_half'], ['huntClear', 'h_clear'], ['huntArmed', 'h_armed'], ['huntOff', 'h_off']]) G.on(e, () => onAir(k, 1));
   G.on('freed', () => onAir('z_freed', 1));
   G.on('rideHere', () => onAir('z_ride', 1));
   G.on('hostageHurt', e => e.op.hp < 60 && onAir('z_hurt', 1));

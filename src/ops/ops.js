@@ -19,12 +19,14 @@ const V = THREE.Vector3,
   QI = new THREE.Quaternion(),
   sph = new THREE.Sphere(),
   fr = new THREE.Frustum();
-export const MANY = 26; // bodies in one round at most: a rescue brings in more of them as it goes
+export const MANY = 44; // bodies in one round at most: a rescue brings in more of them as it goes, a Huntdown has many from the start
 export const RADIUS = 0.27,
   STAND = 1.74,
   CROUCH = 1.12,
   LOW = 0.6, // capsule height while downed
   TRADE = { attack: 0.46, defend: 0.4 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
+// a handful against a building full of them
+const HUNT = { attack: 0.8, defend: 0.26 };
 const headless = typeof document === 'undefined';
 let uid = 0,
   blob = null,
@@ -239,7 +241,7 @@ export const ops = {
     const sh = h.shooter;
     if (sh && !sh.isPlayer && !h.blast) {
       if (op.civ) amt = Math.min(amt, 48);
-      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 1.6, 101) : Math.min(amt * TRADE[sh.team], 48); // caught unawares: no trade at all
+      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 1.6, 101) : Math.min(amt * (G.hunt?.on ? HUNT : TRADE)[sh.team], 48); // caught unawares: no trade at all
       else if (h.zone === 'head' && G.match.cfg?.difficulty !== 'elite') amt = Math.min(amt, G.match.cfg?.difficulty === 'recruit' ? 38 : 62);
     } // bots trade slowly with each other so the player decides fights; no cheap one-taps on the player below elite
 

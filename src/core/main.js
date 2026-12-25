@@ -74,6 +74,9 @@ async function main() {
   await opt('../rescue/index.js', async m => {
     await m.init();
   });
+  await opt('../hunt/index.js', async m => {
+    await m.init();
+  });
   await opt('../tablet/index.js', async m => {
     await m.init();
   });

@@ -103,7 +103,7 @@ export function look(eye, dir, max = 26) {
   if (pl.state === 'planted') {
     b.copy(pl.pos).setY(pl.pos.y + 0.2);
     if (end.distanceTo(b) < 0.9 || near(b) < 0.4) return make('plant', 'The charge', pl.pos, null, { room: nav.room(pl.pos), planted: true });
-  } else if (me?.team === 'attack' && pl.state === 'none' && M.phase === 'action' && !G.rescue?.on)
+  } else if (me?.team === 'attack' && pl.state === 'none' && M.phase === 'action' && !G.job)
     for (const q of M.site.plant) {
       b.set(q[0], q[1], q[2]);
       if (Math.abs(end.y - q[1]) < 1 && Math.hypot(end.x - q[0], end.z - q[2]) < 1.1)
