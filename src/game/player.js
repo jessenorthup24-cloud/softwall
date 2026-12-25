@@ -301,7 +301,9 @@ export const player = {
     // a sprint is felt in the arms for a while
     P.effort = clamp(P.effort + (P.sprint && P.speed > 2 ? dt / 7 : -dt / (P.crouch > 0.5 || mag < 0.05 ? 6 : 10)), 0, 1);
     // ---- vault / jump
-    if (vaulting) {
+    if (P.fly) {
+      soar(P, mv, dt);
+    } else if (vaulting) {
       doVault(P, dt);
     } else {
       const v = P.grounded && mv.y > 0.2 && !P.busy && !dn ? G.world.vault?.(P.pos, P.yaw, height) : null;
@@ -318,7 +320,7 @@ export const player = {
           G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 0.7 });
         }
       }
-      if (!P.grounded) P.vel.y -= FALL * dt;
+      if (!P.grounded) P.vel.y -= FALL * (G.grav ?? 1) * dt;
       else if (P.vel.y <= 0) P.vel.y = -0.5;
       fallV = Math.min(fallV, P.vel.y);
       const y0 = P.pos.y;
@@ -464,6 +466,24 @@ export const player = {
     this.viewPitch = clamp(this.viewPitch + ly, -1.2, 1.0);
   },
 };
+/** the sandbox: through the air and through walls, the way he looks */
+function soar(P, mv, dt) {
+  const I = G.input,
+    up = (I.key?.('Space') ? 1 : 0) - (I.toggles.crouch ? 1 : 0),
+    s = I.held.sprint ? 13 : 5.5;
+  if (I.pressed('jump')) P.vel.y += 5; // a tap on the phone's button is a hop up
+  P.canVault = null;
+  P.forward(tmp);
+  want.copy(tmp).multiplyScalar(mv.y).addScaledVector(r, mv.x);
+  want.y += up;
+  if (want.lengthSq() > 1) want.normalize();
+  P.vel.lerp(want.multiplyScalar(s), 1 - Math.exp(-7 * dt));
+  P.pos.addScaledVector(P.vel, dt);
+  P.pos.y = clamp(P.pos.y, -3.4, 30);
+  P.grounded = false;
+  airT = 0;
+  fallV = 0;
+}
 /* On the floor he sees what his neck and back allow, and his body has to come round for the rest: it does (src/dw/motion/crawl.js), as fast as a man
    on his elbows can, and his view is held back until then. What he aims at is what everybody else sees him aim at.
    P.beyond: how far he looks past where his gun can go, right after a fall for instance: no shot until he has turned */

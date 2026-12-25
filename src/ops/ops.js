@@ -380,7 +380,7 @@ export const ops = {
         op.vel.z += op.lastHitDir.z * dt * 7;
       }
     }
-    if (!op.grounded) op.vel.y -= 13.5 * dt;
+    if (!op.grounded) op.vel.y -= 13.5 * (G.grav ?? 1) * dt;
     else if (op.vel.y <= 0) op.vel.y = -0.5;
     if (Math.abs(F.knee.x - op.crouch) > 0.06) F.knee.x = op.crouch;
     if (Math.abs(F.hip.x - op.lean) > 0.06) F.hip.x = op.lean;

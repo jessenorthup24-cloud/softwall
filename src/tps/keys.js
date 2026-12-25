@@ -40,6 +40,22 @@ function now() {
     add(input.device === 'pad' ? k('back') : 'ESC', 'Close');
     return L;
   }
+  if (G.sandbox?.on && input.device === 'mouse') {
+    const t = G.gun.slot === 'tool',
+      h = G.sandbox.tool.held;
+    add('TAB', 'Spawn menu', 1);
+    if (!t) add('3', 'Spawn gun', 1);
+    else if (h) add('LMB', 'Throw it', 1);
+    else {
+      add('HOLD RMB', 'Grab', 1);
+      add('B', G.sandbox.tool.mode === 'place' ? 'Shoot it out instead' : 'Place it instead');
+      add('X', 'Undo');
+      add('R', 'Turn it');
+    }
+    add('T', G.sandbox.slow ? 'Normal time' : 'Slow time', 1);
+    add('N', P.fly ? 'Stop flying' : 'Fly');
+    return L;
+  }
   if (P.view === 'drone') {
     add(k('move'), 'Drive', 1);
     add(k('jump'), 'Jump');

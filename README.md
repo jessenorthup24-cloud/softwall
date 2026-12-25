@@ -1,6 +1,6 @@
 # Softwall
 
-A tactical shooter that runs in the browser: siege rounds, attacking or defending, hostage rescue (`src/rescue/`) and Huntdown (`src/hunt/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
+A tactical shooter that runs in the browser: siege rounds, attacking or defending, hostage rescue (`src/rescue/`), Huntdown (`src/hunt/`) and a sandbox (`src/sandbox/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
 
 How a man crouches is in `src/body/crouch.js`: still, on his right knee with his back up; walking, on both feet and low. There his trunk has one angle of its own. Don't add another forward bend anywhere else: several of them together used to fold him in half. His hips are as low as the eyes of the game (`op.eye`) take, so the picture from outside and the player's own view agree. The hostage has his old crouch.
 
@@ -84,6 +84,17 @@ then up to it, and only then to the body. He skips that when one of ours has the
 the squad. How many, how sharp and how many come afterwards is in `TUNE` in `src/hunt/index.js`. They are the guards of the rescue until they notice something;
 word goes from room to room, not through the whole house. `G.job` is whichever mission is on (`G.rescue` or `G.hunt`) and null in a siege: ask that when a rule is
 only for sieges.
+
+## Sandbox
+
+`src/sandbox/`. No clock and nothing to lose: a spawn gun, a hand that reaches across the room, slow time and light gravity, on both maps. `G.sandbox` answers to the same names as `G.hunt`, so `match.js`, the brains and the action button need to know nothing more.
+
+- `things.js`: loose objects. Each is one Jolt body made of the parts that `src/house/props.js` and `src/maps/works/designs.js` describe. A part that is shot off is gone, what hung on it falls off as a thing of its own, the rest finds a new balance. How many may exist: `CAP`, by quality tier.
+- `world.js`: while the sandbox is on, the answers of `G.world` (ray, sight, boots, floor, explosions, the blow with a gun) take the loose things into account. `off()` puts the originals back.
+- `catalog.js`: everything the picker offers. A new object is one line: a design by name, or a `draw(B)` with boxes and cylinders. Optional: `mass`, `bounce`, `grip`, `many` (several at once), `boom` (see `bang.js`), `tick`.
+- `bang.js`: drums, gas bottles, the black hole, launch pads, balloons, rockets. `people.js`: soldiers, bystanders and dummies, and what makes a body go limp in the hand. `tool.js`: the trigger, grabbing and throwing. `panel.js`, `thumbs.js`: the picker, with pictures taken of the real models.
+
+Keys: TAB what to spawn, 3 the spawn gun, right button grab, left button spawn or throw, wheel nearer and further (or the next item), B place or shoot out, R turn, X undo, T slow time, N fly. On a phone the die, the clock and the hand do the same.
 
 ## How the guns feel
 `src/tps/feel.js`: climb, sideways pull, how far the aimed cone opens while the trigger is held, how much of the climb his arms take back, the jolt of the picture and of

@@ -446,6 +446,7 @@ function hook() {
   G.on('settings', applySettings);
 }
 function onPhase(e) {
+  document.getElementById('hud')?.classList.toggle('sandbox', !!G.sandbox?.on);
   const at = team() === 'attack',
     site = G.match.site?.name || 'the site';
   hud.layout();
@@ -464,6 +465,9 @@ function onPhase(e) {
     if (!at) banner('Fortify', 'Set traps, board up doorways', 'info');
   } else if (e.phase === 'action' && res()) {
     banner('Go quietly', 'Nobody knows you are here', 'hot');
+    op(E.cd, 0);
+  } else if (e.phase === 'action' && G.sandbox?.on) {
+    banner('Sandbox', input.touch ? 'The die has everything you can spawn' : input.device === 'pad' ? 'RB has everything you can spawn' : 'TAB has everything you can spawn', 'hot');
     op(E.cd, 0);
   } else if (e.phase === 'action' && hun()) {
     banner('Huntdown', hun().left + ' of them in the building', 'hot');
@@ -906,16 +910,18 @@ export const hud = {
       S = gun.stats,
       mg = S?.mag || 30;
     if (A) {
-      txt(E.mag, String(A.mag));
-      txt(E.res, String(A.reserve));
+      const T = gun.slot === 'tool',
+        free = T || (G.sandbox?.on && G.sandbox.ammo);
+      txt(E.mag, T ? '' : String(A.mag));
+      txt(E.res, T ? '' : free ? '∞' : String(A.reserve));
       cls(E.wp, 'lowm', A.mag <= mg * 0.25 && A.mag > 0);
       cls(E.wp, 'empty', A.mag === 0);
     }
     if (S) {
-      txt(E.wn, S.name || '');
+      txt(E.wn, gun.slot === 'tool' ? 'Spawn gun' : S.name || '');
       txt(
         E.mode,
-        (typeof gun.mode === 'string' ? gun.mode : S.burst > 1 ? 'burst' : S.auto === false ? 'semi' : 'auto').replace(/^./, c => c.toUpperCase()),
+        gun.slot === 'tool' ? (G.sandbox.tool.mode === 'place' ? 'Place' : 'Throw') : (typeof gun.mode === 'string' ? gun.mode : S.burst > 1 ? 'burst' : S.auto === false ? 'semi' : 'auto').replace(/^./, c => c.toUpperCase()),
       );
       const fc = gun.spec?.family === 'revolver' ? 'revolver' : G.arsenal.families?.[gun.spec?.family]?.cls || S.cls || 'rifle';
       if (E.wi._c !== fc) {
@@ -1187,7 +1193,7 @@ function markers(m, P, dr, planted) {
     if (!P.downed && m.phase === 'action')
       mark(Q.spot, 0.5, Q.off ? 'site hot' : 'site', Q.stage === 'clear' ? 'bomb' : 'defuse', Q.off ? THEM : Q.stage === 'hold' ? GO : Q.stage === 'arm' ? OR : PAPER, Q.stage === 'hold' ? (Q.off ? 'Off' : fmt(Q.holdT)) : Q.stage === 'arm' ? 'Set the defuser' : 'Bomb', true, true);
   } else if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
-  else if (m.site && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
+  else if (m.site && !G.sandbox?.on && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
   const L = G.ops.list;
   fwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
@@ -1269,5 +1275,5 @@ export function drawBoard(root) {
           `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${(o.main?.stats || o.stats)?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
       )
       .join('');
-  root.innerHTML = `<div class="sbh">${G.job ? `<span>${hun() ? 'Huntdown' : 'Hostage rescue'}</span>` : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table>${hun() || G.match.mode === 'hunt' ? '' : `<table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table>`}</div>`;
+  root.innerHTML = `<div class="sbh">${G.job ? `<span>${hun() ? 'Huntdown' : G.sandbox?.on ? 'Sandbox' : 'Hostage rescue'}</span>` : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table>${hun() || G.match.mode === 'hunt' ? '' : `<table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table>`}</div>`;
 }

@@ -354,7 +354,12 @@ export const humans = {
         }
       }
       const s0 = performance.now();
-      if (any || loose()) D.world.step(H);
+      const Z = G.sandbox?.on ? G.sandbox : null;
+      Z?.before(H);
+      if (any || Z?.busy || loose()) {
+        D.world.step(H);
+        Z?.after(H);
+      }
       this.timing.step += performance.now() - s0;
       for (const c of D.chars) {
         if (c.asleep) continue;

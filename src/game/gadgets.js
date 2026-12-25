@@ -269,7 +269,7 @@ function updateProj(dt) {
     p.t += dt;
     const D = defs[p.kind] || GL;
     if (!p.rest) {
-      p.vel.y -= 11 * dt;
+      p.vel.y -= 11 * (G.grav ?? 1) * dt;
       let left = dt;
       for (let k = 0; k < 3 && left > 1e-4; k++) {
         const sp = p.vel.length();
@@ -757,7 +757,27 @@ const THROWS = { frag: 1, flash: 1, smoke: 1, impact: 1, c4: 1 };
 let aimT = 0;
 export const gadgets = {
   defs,
-  _flash: flashAt, // for tests
+  _flash: flashAt, // for tests and the sandbox
+  /** a smoke grenade that goes off here */
+  puff(p) {
+    burst({ kind: 'smoke', pos: p.clone() });
+  },
+  /** set off everything of his that is waiting for it */
+  setOff(op) {
+    const L = list.filter(e => e.owner === op && (e.kind === 'c4' || e.kind === 'breach' || e.kind === 'hard'));
+    L.forEach((e, i) => after(0.05 + i * 0.12, () => detonate(e)));
+    return L.length;
+  },
+  blast,
+  unstick: e => kill(e, true),
+  /** one of these on a wall or the floor, his from the start (src/sandbox) */
+  stickOn(kind, pos, n, op) {
+    const e = add(kind, pos, n, op.team, op);
+    if (kind === 'c4') e.mesh.rotateX(Math.PI / 2);
+    if (kind === 'mine') arm(e);
+    G.audio.play('stick', { pos });
+    return e;
+  },
   /** the gadget in use is one to throw, and he could throw it now */
   throwable() {
     const s = this.slots[this.active];

@@ -1,0 +1,47 @@
+.sbp{position:absolute;inset:0;display:none;flex-direction:column;gap:.8rem;padding:calc(var(--st) + 1.2rem) calc(var(--sr) + 1.6rem) calc(var(--sb) + 1rem) calc(var(--sl) + 1.6rem);background:rgba(20,17,13,.88);pointer-events:auto;z-index:30;box-sizing:border-box}
+.sbp.on{display:flex}
+#ui .sbp button{font:700 var(--t2)/1.15 SWText,"Arial Narrow",sans-serif;color:var(--paper);background:rgba(242,234,217,.09);border:0;padding:.7rem 1.2rem;min-height:40px;cursor:pointer;text-align:left}
+#ui .sbp button:hover{background:rgba(242,234,217,.18)}
+#ui .sbp button:focus-visible{outline:2px solid var(--or);outline-offset:-2px}
+#ui .sbp button.on{background:var(--paper);color:var(--ink)}
+.sbt{display:flex;gap:.6rem;align-items:stretch}
+.sbtabs{display:flex;gap:.4rem;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+#ui .sbtabs button{display:flex;align-items:center;gap:.7rem;white-space:nowrap;flex:1 1 auto;justify-content:center;padding:.6rem .9rem}
+.sbtabs button.on .ic{filter:brightness(0) opacity(.85)}
+#ui .sbt .sbx{background:var(--or);color:var(--ink);font-weight:800;padding:.6rem 1.6rem}
+.sbgrid{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:grid;grid-template-columns:repeat(auto-fill,minmax(max(104px,13rem),1fr));gap:.6rem;align-content:start;grid-auto-rows:max-content;scrollbar-width:thin;scrollbar-color:var(--paper2) transparent}
+.sbgrid h4{grid-column:1/-1;margin:.6rem 0 0;font:400 2rem/1 SWDisplay;color:var(--paper2)}
+#ui .sbc{display:flex;flex-direction:column;gap:.25rem;padding:.7rem .9rem .8rem;touch-action:pan-y}
+.sbc .pic{height:7.4rem;flex:none;display:grid;place-items:center;pointer-events:none}
+#ui .sbp .sbc{min-height:11.4rem}#ui .sbp .guns .sbc{min-height:9.4rem}.guns .sbc .pic{height:4.6rem}
+.sbc img{width:7.4rem;height:7.4rem;display:block}
+.sbc img:not([src]){visibility:hidden}
+.sbc b{font-size:var(--t2);font-weight:800;line-height:1.1}
+.sbc span{font-size:var(--t1);font-weight:600;color:var(--paper2);line-height:1.2}
+.sbc.on span{color:#4b4234}.sbc.on .ic{filter:brightness(0) opacity(.85)}
+.sbfoot{display:flex;gap:1.6rem;align-items:center;flex-wrap:wrap}
+.sbfoot p{margin:0;color:var(--paper2);font-weight:600}
+.sbfoot:empty{display:none}
+.sbp .seg{display:flex;align-items:center;gap:1rem}
+.sbp .seg label{color:var(--paper2);font-weight:700}
+.sbp .seg>div{display:flex;gap:.3rem;flex-wrap:wrap}
+.sbgrid.world{grid-template-columns:1.2fr 1fr;gap:2rem;padding-top:.6rem}
+.world .col{display:flex;flex-direction:column;gap:1.1rem}
+.world .seg{flex-direction:column;align-items:stretch;gap:.4rem}
+.world .seg>div button{flex:1 1 auto;text-align:center}
+#ui .sbp .sw{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+#ui .sbp .sw.on{background:rgba(242,234,217,.09);color:var(--paper)}
+.sw i{width:3.4rem;height:1.8rem;background:rgba(242,234,217,.25);position:relative;flex:none}
+.sw i:after{content:"";position:absolute;inset:.25rem auto .25rem .25rem;width:1.3rem;background:var(--paper2);transition:transform .12s}
+.sw.on i{background:var(--or)}.sw.on i:after{transform:translateX(1.6rem);background:var(--paper)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.4rem}
+#ui .acts .hot{background:var(--or);color:var(--ink);font-weight:800}
+.sbline{position:absolute;left:50%;bottom:calc(var(--sb) + 9rem);transform:translateX(-50%);display:none;align-items:center;gap:.8rem;padding:.55rem 1.4rem .6rem 1rem;background:var(--glass);transition:opacity .4s;white-space:nowrap;max-width:46vw}
+.sbline.on{display:flex}.sbline.dim{opacity:.55}
+.sbline b{font-size:var(--t3);font-weight:800}.sbline span{font-size:var(--t1);font-weight:600;color:var(--paper2);overflow:hidden;text-overflow:ellipsis}
+.sbchips{position:absolute;top:calc(var(--st) + 1.2rem);left:50%;transform:translateX(-50%);display:flex;gap:.6rem}
+#ui.sbopen #hud,#ui.sbopen #touch,#ui.sbopen .sbchips,#ui.sbopen .sbline{visibility:hidden}
+#ui.sbslow:before{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 14rem rgba(110,170,220,.28)}
+@media (max-height:430px){.sbc .pic{height:5.6rem}.sbc img{width:6rem;height:6rem}}
+#hud.sandbox .top,#hud.sandbox .obj,#hud.sandbox .cs{display:none!important}
+#ui.menuing .sbline,#ui.menuing .sbchips{visibility:hidden}

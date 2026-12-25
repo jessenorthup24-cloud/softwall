@@ -1476,7 +1476,7 @@ export class Brain {
     const pl = M.plant,
       o = this.op,
       now = G.time;
-    if (G.hunt?.on) return G.hunt.goals(this, add);
+    if (G.hunt?.on || G.sandbox?.on) return G.job.goals(this, add);
     if (M.phase === 'prep') {
       const k = this.task || this.claim(P);
       if (k) return add('task', 0.9, k, k);
@@ -1580,7 +1580,7 @@ export class Brain {
     if (k === 'order') return G.squad.run(this, dt);
     if (k === 'dig') return dig(this, dt, leashOf(o));
     if (k === 'march') return marchRun(this, dt, g.data.march);
-    if (G.hunt?.on && /^(calm|guard|press|pull|set|sweep)$/.test(k)) return G.hunt.run(this, k, dt);
+    if ((G.hunt?.on || G.sandbox?.on) && /^(calm|guard|press|pull|set|sweep)$/.test(k)) return G.job.run(this, k, dt);
     if (k === 'calm' || k === 'chase' || k === 'cut' || k === 'free' || k === 'lead') return G.rescue.run(this, k, dt);
     if (k === 'gather') {
       // outside, weapons cold: get low behind something and look at the house through the tablet (scan)

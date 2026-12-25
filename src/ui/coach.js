@@ -181,7 +181,7 @@ export const coach = {
     setSetting('coach', true);
   },
   update(dt) {
-    if (!settings.coach || G.match.phase === 'end') {
+    if (!settings.coach || G.match.phase === 'end' || G.sandbox?.on) {
       if (cur) this.clear();
       return;
     }

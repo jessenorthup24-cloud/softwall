@@ -268,7 +268,7 @@ S.setup = {
       }
     }
     $('h3', '', a).textContent = 'Play';
-    const sc = $('div', 'sides four', a),
+    const sc = $('div', 'sides four five', a),
       now = () => (cfg.mode !== 'siege' ? cfg.mode : cfg.startSide),
       under = $('div', 'under', a);
     const rules = () => {
@@ -286,6 +286,7 @@ S.setup = {
         );
         return;
       }
+      if (now() === 'sandbox') return void ($('p', 'note', under).textContent = 'A spawn gun, slow time, light gravity. No clock and nothing to lose.');
       if (now() !== 'rescue') return void ($('p', 'note', under).textContent = 'You swap sides every round. First to three wins.');
       $('p', 'note', under).textContent = 'In unseen, out with the hostage, while more men come.';
       seg(
@@ -303,6 +304,7 @@ S.setup = {
       ['defend', 'Defend', 'Fortify and keep them out.', 'reinforce'],
       ['rescue', 'Rescue', 'Bring the hostage out alive.', 'follow'],
       ['hunt', 'Huntdown', 'Clear it out, defuse the bomb.', 'target'],
+      ['sandbox', 'Sandbox', 'Spawn anything. Break everything.', 'dice'],
     ]) {
       const c = $('button', 'side ' + s + (now() === s ? ' on' : ''), sc);
       c.append(icon(ic, 40));
@@ -310,7 +312,7 @@ S.setup = {
       $('span', '', c).textContent = t;
       c.onclick = () => {
         click();
-        cfg.mode = s === 'rescue' || s === 'hunt' ? s : 'siege';
+        cfg.mode = s === 'rescue' || s === 'hunt' || s === 'sandbox' ? s : 'siege';
         if (cfg.mode === 'siege') cfg.startSide = s;
         for (const q of sc.children) q.classList.toggle('on', q === c);
         rules();
@@ -505,9 +507,10 @@ S.deploy = {
   build(p) {
     const res = cfg.mode !== 'siege',
       hunt = cfg.mode === 'hunt',
+      play = cfg.mode === 'sandbox',
       side = res ? 'attack' : cfg.startSide;
     lo.field.attack = lo.field.defend = null; // a new match starts from the saved ones
-    head(p, hunt ? 'Huntdown' : res ? 'Hostage rescue' : side === 'attack' ? 'Attack' : 'Defend', null, hunt ? (cfg.solo ? 'Solo' : 'With your squad') : res ? 'One mission' : 'Round 1');
+    head(p, play ? 'Sandbox' : hunt ? 'Huntdown' : res ? 'Hostage rescue' : side === 'attack' ? 'Attack' : 'Defend', null, play ? 'Free play' : hunt ? (cfg.solo ? 'Solo' : 'With your squad') : res ? 'One mission' : 'Round 1');
     deployBody(p, side);
     const f = $('footer', 'mf', p);
     btn(f, 'Edit loadout', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet');
@@ -619,7 +622,7 @@ const WHY = {
   exploded: 'The bomb went off',
 };
 // missions: what they are called, and what it says when they went well
-const JOB = { rescue: ['Hostage rescue', 'Hostage rescued'], hunt: ['Huntdown', 'Bomb defused'] };
+const JOB = { rescue: ['Hostage rescue', 'Hostage rescued'], hunt: ['Huntdown', 'Bomb defused'], sandbox: ['Sandbox', 'Sandbox'] };
 S.roundend = {
   build(p, { e } = {}) {
     const us = e?.winner === 'us',
@@ -736,7 +739,7 @@ S.pause = {
     $('h1', '', l).textContent = 'Paused';
     $('p', '', l).textContent = JOB[G.match.mode] ? JOB[G.match.mode][0] : `Round ${G.match.round}, ${G.match.score?.[0] || 0} to ${G.match.score?.[1] || 0}`;
     btn(l, 'Resume', () => menu.resume(), 'hot big', 'play');
-    if (G.brief?.log) btn(l, "Chief's report", () => menu.show('report'), '', 'shield');
+    if (G.brief?.log && !G.sandbox?.on) btn(l, "Chief's report", () => menu.show('report'), '', 'shield');
     btn(l, 'Settings', () => menu.show('settings'), '', 'gear');
     btn(l, 'How to play', () => menu.show('how'), '', 'hand');
     const q = btn(

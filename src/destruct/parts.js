@@ -764,3 +764,46 @@ export function updatePartMesh(cam) {
   a.addUpdateRange(0, o);
   a.needsUpdate = true;
 }
+/** the same boxes and cylinders as a thing of its own, about its own origin: for what is not nailed to the building (src/sandbox). list: parts as
+ *  src/house/props.js makes them. Also says where each part is: c centre, h half sizes, B its axes, 9 numbers a part */
+export function detached(list, L, surfOf) {
+  const S = parts,
+    keep = { ...S };
+  try {
+    const vb = buildParts([{ id: 'x', type: 'x', pos: [0, 0, 0], yaw: 0, parts: list }], L, surfOf),
+      I = [];
+    for (let k = 0; k < S.n; k++) {
+      const v = S.v0[k];
+      if (!S.round[k]) for (let f = 0; f < 6; f++) I.push(v + f * 4, v + f * 4 + 1, v + f * 4 + 2, v + f * 4, v + f * 4 + 2, v + f * 4 + 3);
+      else {
+        const N = (S.v0[k + 1] - v) / 3;
+        for (let j = 0; j < N; j++) {
+          const n = (j + 1) % N;
+          I.push(v + j, v + n, v + N + n, v + j, v + N + n, v + N + j);
+        }
+        for (let j = 1; j < N - 1; j++) I.push(v + N * 2, v + N * 2 + j, v + N * 2 + 1 + j, v, v + j + 1, v + j);
+      }
+    }
+    const ib = new THREE.InterleavedBuffer(vb, PS),
+      g = new THREE.BufferGeometry(),
+      A = (nm, s, o) => g.setAttribute(nm, new THREE.InterleavedBufferAttribute(ib, s, o));
+    A('position', 3, 0);
+    A('normal', 3, 3);
+    A('uv', 2, 6);
+    A('layer', 1, 8);
+    A('pm', 2, 9);
+    g.setIndex(I);
+    return { geometry: g, c: S.c, h: S.h, B: S.B, round: S.round };
+  } finally {
+    for (const k in S) if (!(k in keep)) delete S[k];
+    Object.assign(S, keep);
+  }
+}
+/** what such things are painted with */
+export const partShade = {
+  gloss: 0.16,
+  vertHead: 'attribute vec2 pm; varying vec2 vPm;',
+  vertBody: 'vPm=pm;',
+  fragHead: 'varying vec2 vPm;',
+  fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
+};

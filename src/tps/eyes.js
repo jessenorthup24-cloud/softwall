@@ -398,6 +398,7 @@ export const eyes = {
     }
     if (!h.gun) return void (G.vmVisible = false); // nothing in his hands: between two guns, or he has just lost it
     arm(h.gun.id);
+    if (G.sandbox?.on || held.object.userData.shell) G.sandbox.dress(h.gun.id);
     G.vmVisible = true;
     this.gun(dt, P, h);
     this.arms(dt, P, h);
@@ -905,6 +906,10 @@ export const eyes = {
     }
     h.view.update(L, 0);
     h.view.dirty = true;
+  },
+  /** the gun in the picture, for what is hung onto it */
+  get gunObject() {
+    return held?.object || null;
   },
   /** a point on the gun (its own frame, as src/dw has it) where it seems to be in the world. The gun is drawn with a narrower lens than the house */
   point(p, out) {

@@ -77,6 +77,9 @@ async function main() {
   await opt('../hunt/index.js', async m => {
     await m.init();
   });
+  await opt('../sandbox/index.js', async m => {
+    await m.init();
+  });
   await opt('../tablet/index.js', async m => {
     await m.init();
   });
@@ -113,6 +116,7 @@ async function main() {
   S('world', () => G.world);
   S('view', () => (G.match.phase === 'menu' ? null : G.tps)); // the camera hangs on the finished body
   S('lamps', () => G.lamps); // where the guns ended up this frame
+  S('sandbox', () => (G.match.phase === 'menu' ? null : G.sandbox));
   S('fx', () => G.fx);
   S('light', () => G.light);
   S('audio', () => G.audio);

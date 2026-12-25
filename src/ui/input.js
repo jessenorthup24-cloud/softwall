@@ -24,6 +24,11 @@ export const BUTTONS = {
   orders: { a: 'l', x: 58, y: 188, r: 31, ic: 'orders', name: 'Squad orders' },
   go: { a: 'l', x: 224, y: 182, r: 32, ic: 'go', name: 'Squad go', ctx: 1 },
   drone: { a: 'l', x: 46, y: 248, r: 22, ic: 'drone', name: 'Tablet, drone' },
+  // the sandbox: what to make, slow time, one step back, and the hand that reaches across the room
+  sbMenu: { a: 'l', x: 46, y: 248, r: 25, ic: 'dice', name: 'Spawn menu', sb: 1 },
+  sbSlow: { a: 'l', x: 104, y: 248, r: 22, ic: 'clock', name: 'Slow time', sb: 1 },
+  sbUndo: { a: 'l', x: 154, y: 248, r: 17, ic: 'undo', name: 'Undo', small: 1, sb: 1 },
+  sbGrab: { a: 'r', x: 197, y: 102, r: 29, ic: 'hand', name: 'Grab', sb: 2 },
   fireL: { a: 'l', x: 130, y: 232, r: 28, ic: 'aimfire', name: 'Left aim and fire', opt: 1, gun: 1 },
 };
 // thumb layouts. claw: index fingers rest on the top corners. left: everything mirrored.
@@ -111,7 +116,7 @@ function shootTick(dt) {
 let gHeld = false,
   wheel = null,
   lastTap = { t: 0, x: 0, y: 0 };
-const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !(input.device === 'mouse' && G.menu?.screen === 'roundend') && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
+const isPlay = () => !editing && !G.paused && !G.menu?.blocking && !G.sandbox?.open && !(input.device === 'mouse' && G.menu?.screen === 'roundend') && !G.brief?.loadoutOpen && G.match.phase !== 'menu',
   inDrone = () => G.player.view === 'drone';
 
 export const input = {
@@ -129,6 +134,7 @@ export const input = {
   settings,
   locked: false,
   zones: [],
+  key: c => keys.has(c),
   spot: id => geom[id], // where a button sits, layout px
   feed: e => down(e), // a finger that landed on the open orders wheel
   pressed(n) {
@@ -388,11 +394,14 @@ function homeStick() {
 }
 function visible(id) {
   const b = BUTTONS[id];
+  if (b.sb) return !!G.sandbox?.on && G.player.alive && (b.sb < 2 || G.gun.slot === 'tool') && (id !== 'sbUndo' || G.gun.slot === 'tool');
   if (editing) return !b.opt || leftFire();
   if (G.match.phase === 'end') return false;
   if (id === 'orders') return !!G.wheel?.can?.();
   if (id === 'go') return !!G.wheel?.waiters?.length && !G.wheel.open;
   if (b.ctx) return !!G.prompt && (G.player.alive || inDrone());
+  if (id === 'drone' && G.sandbox?.on) return false;
+  if (G.sandbox?.on && G.gun.slot === 'tool' && ['reload', 'gadget', 'gadgetNext', 'alt', 'light'].includes(id)) return id === 'reload';
   if (id === 'drone') return !!G.tablet?.up || !!G.tablet?.can || inDrone() || (G.match.phase === 'action' && G.match.side === 'attack' && G.player.alive && !G.player.downed && (G.gadgets.drone?.out || G.gadgets.drone?.left > 0));
   if (inDrone()) return id === 'jump';
   if (!G.player.alive) return false;
@@ -654,7 +663,11 @@ function btnDown(id) {
   switch (id) {
     case 'fire':
     case 'fireL':
-      shootDown();
+      if (G.gun.slot === 'tool') {
+        fireSrc = 1; // nothing to aim, it works at once
+        fireLatch = 2;
+        input.press('fire');
+      } else shootDown();
       break;
     case 'action':
       actSrc++;
@@ -765,6 +778,7 @@ function end(p, cancelled) {
   const id = p.btn;
   btnEl[id].classList.remove('dn');
   if (id === 'fire' || id === 'fireL') {
+    fireSrc = 0;
     shoot.n = Math.max(0, shoot.n - 1);
     if (cancelled && !shoot.n && !shoot.up) shootStop(); // the system took the finger away: no shot
   }
@@ -1015,8 +1029,9 @@ function desktop() {
   addEventListener(
     'wheel',
     e => {
-      if (!isPlay() || clock - wheelT < (G.wheel?.open ? 0.05 : 0.18)) return;
+      if (!isPlay() || clock - wheelT < (G.wheel?.open || G.sandbox?.on ? 0.05 * (G.timeScale ?? 1) : 0.18)) return;
       wheelT = clock;
+      if (G.sandbox?.roll(e.deltaY < 0 ? 1 : -1)) return;
       if (G.wheel?.open) return G.wheel.cycle(e.deltaY < 0 ? -1 : 1);
       input.press('swap');
     },
@@ -1025,6 +1040,7 @@ function desktop() {
   addEventListener('keydown', e => {
     if (/TEXTAREA|SELECT/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type === 'text')) return;
     if (e.code === 'Escape') {
+      if (G.sandbox?.open) return G.sandbox.panel.close();
       if (G.wheel?.open) return G.wheel.close();
       if (!e.repeat) G.menu?.escape?.();
       return;
@@ -1033,6 +1049,7 @@ function desktop() {
     setDevice('mouse');
     if (!isPlay()) {
       if (e.code === 'Tab' && G.match.phase !== 'menu') e.preventDefault();
+      if (G.sandbox?.open && !e.repeat) G.sandbox.panel.key(e);
       return;
     }
     if (/^(Space|Tab|Arrow|Key|Digit|Alt|F1$)/.test(e.code)) e.preventDefault();
@@ -1040,6 +1057,13 @@ function desktop() {
     keys.add(e.code);
     const T = input.toggles;
     if (G.wheel?.open && /^Digit[1-9]$/.test(e.code)) return G.wheel.number(+e.code[5] - 1);
+    if (G.sandbox?.on) {
+      const b = { Tab: 'sbMenu', KeyT: 'sbSlow', KeyK: 'sbMenu' }[e.code];
+      if (b) return input.press(b);
+      if (e.code === 'Digit3') return void G.gun.equip('tool');
+      if (e.code === 'KeyB' && G.gun.slot === 'tool') return G.sandbox.panel.mode();
+      if (e.code === 'KeyN') return G.sandbox.setFly();
+    }
     if (ORDER_KEYS[e.code]) return void G.wheel?.quick(ORDER_KEYS[e.code]);
     switch (e.code) {
       case 'KeyY':
@@ -1105,7 +1129,8 @@ function desktop() {
         break;
       case 'Digit1':
       case 'Digit2':
-        if (G.gun.slot !== (e.code === 'Digit1' ? 'primary' : 'secondary')) input.press('swap');
+        if (G.sandbox?.on) G.gun.equip(e.code === 'Digit1' ? 'primary' : 'secondary');
+        else if (G.gun.slot !== (e.code === 'Digit1' ? 'primary' : 'secondary')) input.press('swap');
         break;
       default:
         if (KEYS[e.code]) input.press(KEYS[e.code]);
@@ -1162,6 +1187,14 @@ function padPlay() {
     else if (hit(B.LB)) input.press('fire');
     padLook(false);
     return;
+  }
+  if (G.sandbox?.on) {
+    const t = G.gun.slot === 'tool';
+    if (hit(B.RB)) return input.press('sbMenu');
+    if (hit(B.UP)) return input.press('sbSlow');
+    if (t && hit(B.LEFT)) return G.sandbox.roll(1);
+    if (t && hit(B.RIGHT)) return G.sandbox.roll(-1);
+    if (t && hit(B.DOWN)) return input.press('sbUndo');
   }
   // right bumper: held it is the orders wheel, a short press is the other gadget
   if (hit(B.RB)) S.rb = 1;

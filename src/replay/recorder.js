@@ -189,6 +189,7 @@ export function install() {
     put({ k: 'end' });
   });
   G.on('phase', e => {
+    if (G.sandbox?.on) return; // nobody wants to watch that again
     if (e.phase === 'prep') begin();
     else if (e.phase === 'action' && cur) {
       cur.actionT = now();

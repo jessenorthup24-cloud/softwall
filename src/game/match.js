@@ -17,7 +17,7 @@ let endT = 0,
 const other = s => (s === 'attack' ? 'defend' : 'attack');
 export const match = {
   phase: 'menu',
-  mode: 'siege', // or 'rescue' or 'hunt': one mission, see src/rescue and src/hunt
+  mode: 'siege', // or 'rescue' or 'hunt': one mission, see src/rescue and src/hunt. Or 'sandbox', which has no end: src/sandbox
   side: 'attack',
   round: 0,
   score: [0, 0],
@@ -76,9 +76,9 @@ export const match = {
     this.round = 0;
     this.score = [0, 0];
     this.stats = { kills: 0, deaths: 0, headshots: 0, damage: 0, score: 0, plants: 0, defuses: 0, breaches: 0, downs: 0, revives: 0 };
-    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : this.cfg.mode === 'hunt' && G.hunt ? 'hunt' : 'siege';
+    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : this.cfg.mode === 'hunt' && G.hunt ? 'hunt' : this.cfg.mode === 'sandbox' && G.sandbox ? 'sandbox' : 'siege';
     const one = this.mode !== 'siege';
-    if (this.mode === 'hunt' && this.cfg.solo) this.cfg.teamSize = 1;
+    if ((this.mode === 'hunt' && this.cfg.solo) || this.mode === 'sandbox') this.cfg.teamSize = 1;
     this.side = one ? 'attack' : this.cfg.startSide;
     this.maxRounds = one ? 1 : 5;
     this.winsNeeded = one ? 1 : 3;
@@ -117,17 +117,18 @@ export const match = {
     gadgets.reset();
     G.rescue?.reset();
     G.hunt?.reset();
+    G.sandbox?.reset();
     G.ops.clear();
     G.world.reset();
     G.fx.reset?.();
     G.light.reset?.();
-    G.nav?.reset?.(true); // the house is boarded up when the clock starts, in every mode
+    G.nav?.reset?.(this.mode !== 'sandbox'); // the house is boarded up when the clock starts, in every mode but the sandbox
     G.shadow.dirty = true;
     G.timeScale = 1;
     const L = G.world.layout,
       sites = L.sites;
     this.site = (this.cfg.site && sites.find(s => s.id === this.cfg.site)) || sites[Math.floor(Math.random() * sites.length)];
-    const Z = this.mode === 'rescue' ? G.rescue : this.mode === 'hunt' ? G.hunt : null;
+    const Z = this.mode === 'rescue' ? G.rescue : this.mode === 'hunt' ? G.hunt : this.mode === 'sandbox' ? G.sandbox : null;
     Z?.prepare(this.cfg, this.site);
     siteMarks.value = Z ? 0 : 1;
     const n = this.cfg.teamSize,
@@ -209,9 +210,9 @@ export const match = {
     let more = nf;
     this.recruitGuard = (p, yaw) => mk(foe, more++, { pos: [p.x, p.y, p.z], yaw });
     Z?.begin();
-    this.time = T.prep;
+    this.time = Z?.now ? 0.01 : T.prep;
     endT = 0;
-    pickups.scatter();
+    if (!Z?.now) pickups.scatter();
     P.control = true;
     this.setPhase('prep');
     G.nav?.seal?.();
@@ -338,6 +339,7 @@ export const match = {
     gadgets.reset();
     G.rescue?.reset();
     G.hunt?.reset();
+    G.sandbox?.reset();
     pickups.clear();
     P.safe = false;
     G.ops.clear();
@@ -360,7 +362,10 @@ export const match = {
       d = o.damage.bind(o);
     o.damage = (op, h) => {
       if (!op || !this.canFight(op) || (this.phase === 'end' && (op.isPlayer || op.civ))) return { killed: false };
-      if (op.civ) h = G.rescue.hurt(op, h);
+      if (G.sandbox?.on) {
+        h = G.sandbox.hurt(op, h);
+        if (!h) return { killed: false };
+      } else if (op.civ) h = G.rescue.hurt(op, h);
       if (op.isPlayer && P.plate > 0 && h.zone !== 'head' && h.shooter) {
         const take = Math.min(P.plate, h.amount * 0.7);
         P.plate -= take;

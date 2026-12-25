@@ -45,6 +45,7 @@ G.on('opKilled', e => {
   if (e.op?.isPlayer) career.deaths++;
 });
 G.on('phase', e => {
+  if (G.sandbox?.on) return; // does not count
   if (e.phase === 'prep') {
     live = true;
     if (!base || e.round <= 1) base = { shots: 0, hits: 0, walls: 0, time: G.time };

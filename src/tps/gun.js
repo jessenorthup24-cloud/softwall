@@ -20,7 +20,7 @@ const V = THREE.Vector3,
   up = new V(),
   mz = new V(),
   org = new V();
-const slots = { primary: null, secondary: null };
+const slots = { primary: null, secondary: null, tool: null }; // tool: the spawn gun of src/sandbox, nobody else has one
 const HOLD_REPEAT = 0.18,
   SEMI_GAP = 0.142;
 let token = 0,
@@ -96,6 +96,14 @@ export const gun = {
     this.reset();
     this.equip('primary', true);
   },
+  /** the spawn gun: held like a pistol, but the trigger belongs to src/sandbox/tool.js */
+  async giveTool(spec) {
+    slots.tool = await make(validate(spec));
+  },
+  dropTool() {
+    slots.tool = null;
+    if (this.slot === 'tool') this.slot = 'primary';
+  },
   reset() {
     cool = bloom = shotN = adsT = burst = drift = 0;
     fresh = true;
@@ -128,6 +136,7 @@ export const gun = {
     const g = cur(),
       h = hold();
     if (!g || !h || h.rl || h.sw || G.player.safe || acts.busy(G.player.op)) return false;
+    if (this.slot === 'tool') return false;
     if (g.ammo >= g.st.mag) return this.inspect(); // nothing to load: he looks it over
     if (g.reserve <= 0) return false;
     burst = 0;
@@ -290,7 +299,7 @@ export const gun = {
     G.audio.play('draw', { own: true });
   },
   async take(spec, ammo) {
-    const k = this.slot,
+    const k = this.slot === 'tool' ? 'primary' : this.slot,
       t = ++token,
       g = await make(spec);
     if (t !== token) return;
@@ -298,7 +307,7 @@ export const gun = {
     g.reserve = g.st.mag * 2;
     slots[k] = g;
     const h = hold();
-    if (h?.gun && !h.slung) h.drop(); // his own goes down in its place
+    if (h?.gun && !h.slung && this.slot !== 'tool') h.drop(); // his own goes down in its place
     this.slot = '';
     this.equip(k);
   },
@@ -611,8 +620,11 @@ function step(me, dt) {
   if (I.pressed('alt') && !P.safe) me.fireAlt();
   if (I.pressed('light')) me.toggleLight();
   if (!P.safe) {
-    if (I.pressed('reload')) me.reload();
-    if (I.pressed('swap') && !P.busy && !working) me.equip(me.slot === 'primary' ? 'secondary' : 'primary');
+    if (me.slot === 'tool') {
+      if (I.pressed('reload')) G.sandbox.tool.turn += Math.PI / 4;
+      if (I.pressed('inspect')) G.sandbox.tool.undo();
+    } else if (I.pressed('reload')) me.reload();
+    if (I.pressed('swap') && !P.busy && !working) me.equip(me.slot === 'primary' ? 'secondary' : me.slot === 'secondary' && slots.tool ? 'tool' : 'primary');
     if (I.pressed('melee')) me.melee();
     if (I.pressed('inspect')) me.inspect();
   }
@@ -640,9 +652,15 @@ function step(me, dt) {
     toldT = G.time;
     G.hud.toast?.(h.why === 2 ? 'Glass in front of the gun: hit it or step back' : h.why === 1 ? 'Boards in front of the gun: hit them or step back' : 'No room for the gun here, step back', 'info');
   }
+  if (me.slot === 'tool') {
+    // not a weapon: nothing leaves the barrel but what the sandbox makes
+    if (!P.sprint && !P.safe && !P.busy && !working && !h.sw && h.up > 0.5) G.sandbox.trigger(tap, fire, dt);
+    buf = 0;
+    burst = 0;
+  }
   // ---- the trigger. Keeping it down repeats semis, bursts and hand-worked guns; the short wait means one tap is always one shot
   const again = fire && holdT > HOLD_REPEAT && (mode !== 'semi' || g.st.modes.length < 2 || G.time - lastShot > SEMI_GAP),
-    want = mode === 'auto' ? fire || buf > 0 : mode === 'burst' ? burst > 0 || buf > 0 || again : buf > 0 || again;
+    want = me.slot === 'tool' ? false : mode === 'auto' ? fire || buf > 0 : mode === 'burst' ? burst > 0 || buf > 0 || again : buf > 0 || again;
   if (want || fire) readyT = Math.max(readyT, 1);
   if (want && g.ammo > 0 && can(h)) {
     if (h.rl) h.stopReload();
@@ -665,7 +683,7 @@ function step(me, dt) {
   if (quiet > rest(g.st.rpm)) bloom = Math.max(0, bloom - dt * 3.4);
   // ---- sights
   me.free = !h.shut && !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
-  const canAds = !!T.ads && me.free;
+  const canAds = !!T.ads && me.free && me.slot !== 'tool'; // there the button takes hold of things
   adsT = clamp(adsT + (canAds ? dt / (g.st.adsTime / 1000) : -dt / ((g.st.adsTime / 1000) * 0.82)), 0, 1);
   const ae = reach(adsT);
   P.ads = me.ads = ae;
