@@ -27,7 +27,7 @@ const OVF = `{
     #else
     p = texture2D(uPic,.5+uv).rgb;
     #endif
-    p = pow(p,vec3(2.2)); if(uPicK.w > .5) p = vec3(.16,1.,.30)*(dot(p,vec3(.3,.6,.1))*1.9+.004);
+    p = pow(p,vec3(2.2)); if(uPicK.w > .5) { float l = dot(p,vec3(.3,.6,.1)); p = vec3(.13,.80,.24)*(l*1.15/(l+.62)+.003); } /* its own gain: lifts the dark, holds the bright */
     float eb = length(e+uSh); p *= mix(vec3(.965,.99,.985), vec3(.95,.985,.97), mg)*(1.-mix(.22,.78,mg)*smoothstep(mix(.90,.80,mg),mix(1.04,1.02,mg),eb));
     C += p*inL*uPicK.y; A = mix(A, 1., inL*uPicK.y);
     if(mg>.5){ float rb = smoothstep(.940,.952,o)*inL*uPicK.y; C = mix(C, vec3(.0035,.0038,.0045)+vec3(.030,.034,.042)*smoothstep(.986,.972,o)*smoothstep(.952,.966,o)*smoothstep(-.6,1.,e.y), rb); } }
