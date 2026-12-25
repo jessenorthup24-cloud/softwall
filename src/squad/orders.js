@@ -1186,7 +1186,7 @@ export const steelable = p =>
   !(p.def.openings || []).length &&
   p.w >= 0.75 &&
   p.h >= 2 &&
-  p.def.matA !== 'garage_door' &&
+  !/garage_door|shutter/.test(p.def.matA) &&
   !G.world.isReinforced(p.id);
 const WORK = {
   small: true,

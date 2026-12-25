@@ -4,6 +4,7 @@ import { U } from './materials.js';
 import { lights } from './lights.js';
 import { shadow } from './shadow.js';
 import { spots } from './spots.js';
+import { keys } from './keys.js';
 import { detectTier, setTier } from './quality.js';
 import { installStubs } from './stubs.js';
 // createEngine(): renderer, scene, cameras, loop. Systems register with G.systems.push({name, update(dt)}).
@@ -32,6 +33,7 @@ export function createEngine(canvas) {
   G.lights = lights;
   G.shadow = shadow;
   G.spots = spots;
+  G.keys = keys;
   G.systems = [];
   G.U = U;
   G.THREE = THREE;
@@ -84,6 +86,7 @@ export function createEngine(canvas) {
     G.camera.updateMatrixWorld();
     shadow.update();
     spots.draw();
+    keys.draw();
     for (const f of G.preRender) f(r);
     r.clear(true, true, false);
     r.render(G.scene, G.camera);

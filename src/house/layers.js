@@ -90,8 +90,14 @@ export function setLayers(look) {
     LAYERS[LAYER_NAMES[i]] = i;
     LAYER_SURFACE[LAYER_NAMES[i]] = n ? n[1] : surface;
   });
+  for (const k in look?.same) {
+    LAYERS[k] ??= LAYERS[look.same[k]];
+    LAYER_SURFACE[k] ??= LAYER_SURFACE[look.same[k]];
+  }
 }
 setLayers(null);
+// from here on a layer has holes: what is black in it is not there
+export const CUT = T.length - 2.5;
 export const TEXELS = 128,
   COLS = 8,
   ROWS = 9;
@@ -287,6 +293,61 @@ export const SPRITES = {
   door_front: ['sheet_door', 0, 0, 58, 128],
   door_white: ['sheet_door', 64, 0, 58, 128],
 };
+// what the Calloway Works brings along: its own sheets in place of three of the house's (src/maps/works/look.js, tools/look/works_sheets.py)
+const PLATES = [
+  'CASTING HALL',
+  'FETTLING',
+  'LOADING DOCK',
+  'LOCKERS',
+  'WASHROOM',
+  'STAIRS',
+  'TIME OFFICE',
+  'CANTEEN',
+  'LABORATORY',
+  'GENERAL OFFICE',
+  'PATTERN LOFT',
+  'DRAWING OFFICE',
+  'ARCHIVE',
+  'TEA ROOM',
+  'CLERKS',
+  'BOARD ROOM',
+  'ACCOUNTS',
+  'MANAGER',
+  'COMPRESSOR',
+  'VALVES',
+  'METAL STORE',
+  'BOILERS',
+  'SWITCH ROOM',
+  'CORE STORE',
+  'TUNNEL',
+];
+const WORKS_SPRITES = {
+  door_office: ['sheet_door', 0, 0, 58, 128],
+  door_steel: ['sheet_door', 64, 0, 58, 128],
+  firm: ['sheet_sign', 0, 74, 96, 14],
+  warn_volt: ['sheet_sign', 0, 90, 20, 26],
+  warn_hot: ['sheet_sign', 21, 90, 20, 26],
+  warn_smoke: ['sheet_sign', 42, 90, 30, 16],
+  exit_sign: ['sheet_sign', 42, 107, 34, 12],
+  tally: ['sheet_sign', 78, 90, 36, 24],
+  extinguisher: ['sheet_sign', 115, 90, 12, 20],
+  keep_clear: ['sheet_sign', 0, 117, 40, 10],
+  notices: ['sheet_panel', 88, 0, 40, 26],
+  switchboard: ['sheet_panel', 0, 0, 48, 64],
+  controls: ['sheet_panel', 0, 65, 48, 30],
+  breakers: ['sheet_panel', 49, 0, 28, 36],
+  gauge: ['sheet_panel', 76, 37, 12, 12],
+  timeclock: ['sheet_panel', 50, 38, 20, 28],
+  cards: ['sheet_panel', 0, 96, 24, 32],
+  locker: ['sheet_panel', 72, 50, 18, 64],
+  firebox: ['sheet_panel', 25, 96, 32, 32],
+  drumlabel: ['sheet_panel', 91, 27, 24, 16],
+  stencil: ['sheet_panel', 91, 44, 28, 20],
+  blueprint: ['sheet_panel', 88, 100, 40, 28],
+  town_lit: ['sheet_panel', 91, 65, 18, 30],
+  town_blue: ['sheet_panel', 110, 65, 18, 30],
+};
+Object.assign(SPRITES, WORKS_SPRITES, Object.fromEntries(PLATES.map((t, i) => ['plate_' + t, ['sheet_sign', (i % 3) * 42, ((i / 3) | 0) * 8, 40, 8]])));
 const H = 0.06; // inset so nearest/mip sampling never picks the neighbour
 export function spriteUV(name, face = 'front', part) {
   const s = SPRITES[name];

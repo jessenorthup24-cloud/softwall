@@ -27,7 +27,7 @@ const CC = [
 ];
 export const siteMarks = { value: 1 }; // the painted squares where a charge goes: not in a rescue
 /** halos: lamps that are not in the layout (street lamps) */
-export function buildOverlays(layout, { halos = [] } = {}) {
+export function buildOverlays(layout, { halos = [], crisp = false } = {}) {
   // ── decals on the floor
   const D = [],
     skip =
@@ -95,8 +95,8 @@ export function buildOverlays(layout, { halos = [] } = {}) {
     vertBody: 'vD=dat;',
     uniforms: { uMarks: siteMarks },
     fragHead: 'flat varying vec4 vD; uniform float uMarks; float seg(vec2 p, vec2 a, vec2 b){ vec2 q=abs(p-(a+b)*.5)-abs(a-b)*.5; return max(q.x,q.y); }',
-    fragAlbedo: `{ vec2 p=vUv; if(vD.z<.5){ vec2 q=(vD.xy-abs(p))/.2; float s=clamp(q.x,0.,1.)*clamp(q.y,0.,1.); s=s*s*(3.-2.*s); alb=vec4(0.,0.,0.,s*vD.w); } else { if(uMarks<.5) discard; p=floor(p*32.)/32.+.0156; vec2 a=abs(p); float m=max(a.x,a.y), n=min(a.x,a.y); float t=(m>.76&&m<.83&&n>.38)?1.:0.; float L=1.; if(vD.z<1.5){ L=min(L,seg(p,vec2(-.17,-.22),vec2(-.17,.16))); L=min(L,seg(p,vec2(.17,-.22),vec2(.17,.16))); L=min(L,seg(p,vec2(-.1,.22),vec2(.1,.22))); L=min(L,seg(p,vec2(-.17,.0),vec2(.17,.0))); } else { L=min(L,seg(p,vec2(-.17,-.22),vec2(-.17,.22))); L=min(L,seg(p,vec2(-.17,.22),vec2(.1,.22))); L=min(L,seg(p,vec2(-.17,.0),vec2(.1,.0))); L=min(L,seg(p,vec2(-.17,-.22),vec2(.1,-.22))); L=min(L,seg(p,vec2(.17,.07),vec2(.17,.15))); L=min(L,seg(p,vec2(.17,-.15),vec2(.17,-.07))); }
-      if(L<.04) t=1.; float w=fract(sin(dot(floor(p*32.),vec2(12.9,78.2)))*43758.5); alb=vec4(mod(floor((p.x+p.y)*7.),2.)<1.&&m>.7?vec3(.045,.043,.05):vec3(.86,.56,.09),t*(w<.07?.35:.92)); emis+=.12*t; } if(alb.a<.01) discard; }`,
+    fragAlbedo: `{ vec2 p=vUv; if(vD.z<.5){ vec2 q=(vD.xy-abs(p))/.2; float s=clamp(q.x,0.,1.)*clamp(q.y,0.,1.); s=s*s*(3.-2.*s); alb=vec4(0.,0.,0.,s*vD.w); } else { if(uMarks<.5) discard; ${crisp ? '' : 'p=floor(p*32.)/32.+.0156;'} vec2 a=abs(p); float m=max(a.x,a.y), n=min(a.x,a.y); float t=(m>.76&&m<.83&&n>.38)?1.:0.; float L=1.; if(vD.z<1.5){ L=min(L,seg(p,vec2(-.17,-.22),vec2(-.17,.16))); L=min(L,seg(p,vec2(.17,-.22),vec2(.17,.16))); L=min(L,seg(p,vec2(-.1,.22),vec2(.1,.22))); L=min(L,seg(p,vec2(-.17,.0),vec2(.17,.0))); } else { L=min(L,seg(p,vec2(-.17,-.22),vec2(-.17,.22))); L=min(L,seg(p,vec2(-.17,.22),vec2(.1,.22))); L=min(L,seg(p,vec2(-.17,.0),vec2(.1,.0))); L=min(L,seg(p,vec2(-.17,-.22),vec2(.1,-.22))); L=min(L,seg(p,vec2(.17,.07),vec2(.17,.15))); L=min(L,seg(p,vec2(.17,-.15),vec2(.17,-.07))); }
+      if(L<.04) t=1.; float w=${crisp ? '.5+.5*sin(p.x*31.+3.*sin(p.y*23.))*sin(p.y*37.+2.*sin(p.x*19.)); w=smoothstep(.0,.3,w)*.93+.07' : 'fract(sin(dot(floor(p*32.),vec2(12.9,78.2)))*43758.5)'}; alb=vec4(mod(floor((p.x+p.y)*7.),2.)<1.&&m>.7?vec3(.045,.043,.05):vec3(.86,.56,.09),t*(w<.07?.35:.92)); emis+=.12*t; } if(alb.a<.01) discard; }`,
   });
   dm.polygonOffset = true;
   dm.polygonOffsetFactor = -2;

@@ -145,6 +145,7 @@ export function makeMaterials(texArray) {
     return mats;
   }
   const solid = litMaterial({
+    grime: true,
     mapArray: texArray,
     gloss: 0.12,
     vertHead: 'attribute vec4 eao; varying vec4 vEao;',
@@ -154,6 +155,7 @@ export function makeMaterials(texArray) {
   });
   // ---- the damaged wall shader. Hole pixels march through the board thickness against the mask, so every edge has real depth.
   const holed = litMaterial({
+    grime: true,
     mapArray: texArray,
     gloss: 0.1,
     side: THREE.DoubleSide,
@@ -220,7 +222,7 @@ export function makeMaterials(texArray) {
     vec3 rf=reflect(-vd,n); float sk=smoothstep(-.05,.5,rf.y); vec3 en=mix(vec3(.16,.13,.11),mix(vec3(.62,.45,.30),vec3(.20,.27,.38),sk),smoothstep(-.12,.08,rf.y)); // garden and evening sky in the pane
     float smear=vn(vW.xz*3.+vW.y*2.)*.5+vn(vec2(vW.x+vW.z,vW.y)*11.)*.5;
     float A=clamp(.045+fr*.62+smear*.035+min(1.,cr)*.45+rim*.6+step(.27,d)*.22,0.,.95); alb=vec4(mix(vec3(.45,.52,.52),vec3(.85),min(1.,cr*.8+rim)),A); emis+=0.; gNg=n; gloss=.25; gMetal=0.;
-    vec3 near=gridLight(vW+n*sign(dot(n,vd))*.4,n); glassAdd=en*(.03+fr*.7)*clamp(dot(near,vec3(.5)),.03,1.)/max(A,.05); // in a dark room the pane shows the garden behind it, not a reflection ao=.9;`,
+    vec3 near=gridAll(vW+n*sign(dot(n,vd))*.4,n); glassAdd=en*(.03+fr*.7)*clamp(dot(near,vec3(.5)),.03,1.)/max(A,.05); // in a dark room the pane shows the garden behind it, not a reflection ao=.9;`,
   });
   const holedShadow = shadowMat(
     'attribute vec2 muv; attribute vec4 aux,mrect; varying vec2 vM; flat varying vec4 vR; flat varying float vC;',

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { G } from '../core/ctx.js';
 import { U, LIGHT_SCALE } from '../core/materials.js';
 import { LAYERS, LAYER_AVG } from './textures.js';
+import { keys, keyAt, listKeys } from '../core/keys.js';
 const C = 0.5;
 // the box of cells is as big as the map asks for: spec.light in src/maps
 let spec = null,
@@ -30,7 +31,13 @@ let open, // open[a][c]: between cell c and c + STR[a]
   E,
   tgt,
   sunV,
-  bytes;
+  bytes,
+  ALL, // what a cell sends on: E, and with key lamps their direct light too, which E and the texture then leave out
+  K = null, // direct light of the key lamps (core/keys.js), per cell
+  own, // the four of them that matter most in a cell, and how much
+  ownW,
+  ids,
+  idTex = null;
 function allocate(L) {
   spec = L;
   O = L.origin;
@@ -51,8 +58,12 @@ function allocate(L) {
   moving = u8();
   E = new Float32Array(NC * 3);
   tgt = new Float32Array(NC * 3);
+  ALL = E;
+  K = own = ownW = ids = null;
+  idTex?.dispose();
+  idTex = null;
   sunV = new Float32Array(NC);
-  bytes = u8(NC * 4).fill(255);
+  bytes = u8(NC * 4);
   near = new Int32Array(NC * 2);
   far = new Int32Array(NC * 2);
   NR = near.length;
@@ -64,6 +75,7 @@ function allocate(L) {
   clean = true;
 }
 let open0,
+  K0,
   E0,
   sun0,
   bytes0,
@@ -166,9 +178,9 @@ function gather(c0, bounce) {
           sv = nl > 0 ? sunV[c] * nl : 0,
           q = c * 3,
           bo = bounce;
-        r += w * A[0] * (E[q] * bo + sunC[0] * sv);
-        g += w * A[1] * (E[q + 1] * bo + sunC[1] * sv);
-        b += w * A[2] * (E[q + 2] * bo + sunC[2] * sv);
+        r += w * A[0] * (ALL[q] * bo + sunC[0] * sv);
+        g += w * A[1] * (ALL[q + 1] * bo + sunC[1] * sv);
+        b += w * A[2] * (ALL[q + 2] * bo + sunC[2] * sv);
         T *= o;
         if (T < 0.02) {
           T = 0;
@@ -206,7 +218,86 @@ function gather(c0, bounce) {
   out[0] = r;
   out[1] = g;
   out[2] = b;
+  if (K) direct(c0, x, y, z);
 }
+// the lamps of core/keys.js: how much of each gets here, and which four matter
+const LW = new Float32Array(5),
+  LI = new Uint8Array(5);
+function direct(c, x, y, z) {
+  let r = 0,
+    g = 0,
+    b = 0;
+  LW.fill(0);
+  LI.fill(0);
+  for (const l of keys.list) {
+    if (l.dead) continue;
+    const dx = l.pos.x - x,
+      dy = l.pos.y - y,
+      dz = l.pos.z - z,
+      d2 = dx * dx + dy * dy + dz * dz,
+      a = keyAt(l, dx, dy, dz, d2);
+    if (a <= 0.0004) continue;
+    const k = a * walk(c, x, y, z, dx, dy, dz);
+    if (k <= 0) continue;
+    r += l.col[0] * k;
+    g += l.col[1] * k;
+    b += l.col[2] * k;
+    let i = 4;
+    if (k <= LW[3]) continue;
+    for (i = 3; i > 0 && LW[i - 1] < k; i--) {
+      LW[i] = LW[i - 1];
+      LI[i] = LI[i - 1];
+    }
+    LW[i] = k;
+    LI[i] = l.n;
+  }
+  const q = c * 3,
+    o = c * 4;
+  K[q] = r;
+  K[q + 1] = g;
+  K[q + 2] = b;
+  for (let i = 0; i < 4; i++) {
+    own[o + i] = LI[i];
+    ownW[o + i] = LW[i];
+  }
+}
+// a lamp may reach a corner of a cell and not its middle: every cell knows the lamps of its neighbours too
+function encodeIds(c) {
+  LW.fill(0);
+  LI.fill(0);
+  for (let n = -1; n < 6; n++) {
+    const e = n < 0 ? c : c + (n & 1 ? STR[n >> 1] : -STR[n >> 1]);
+    if (e < 0 || e >= NC) continue;
+    for (let j = e * 4, m = n < 0 ? 1 : 0.5, h = j + 4; j < h; j++) {
+      const id = own[j],
+        k = ownW[j] * m;
+      if (!id) break;
+      if (k <= LW[3]) continue;
+      let i = 0;
+      while (i < 4 && LI[i] !== id) i++;
+      if (i < 4 && LW[i] >= k) continue;
+      if (i > 3) i = 3;
+      for (; i > 0 && LW[i - 1] < k; i--) {
+        LW[i] = LW[i - 1];
+        LI[i] = LI[i - 1];
+      }
+      LW[i] = k;
+      LI[i] = id;
+    }
+  }
+  const o = c * 4;
+  ids[o] = LI[0];
+  ids[o + 1] = LI[1];
+  ids[o + 2] = LI[2];
+  ids[o + 3] = LI[3];
+}
+const sum = c => {
+  if (!K) return;
+  const q = c * 3;
+  ALL[q] = E[q] + K[q];
+  ALL[q + 1] = E[q + 1] + K[q + 1];
+  ALL[q + 2] = E[q + 2] + K[q + 2];
+};
 const DEF = [0.22, 0.2, 0.15];
 function walk(c, x, y, z, dx, dy, dz) {
   // transmittance along a free segment
@@ -341,9 +432,10 @@ function rasterise(layout) {
 }
 function encode(c) {
   // neighbour blur across open faces, then sqrt encode
-  let r = E[c * 3] * 2,
-    g = E[c * 3 + 1] * 2,
-    b = E[c * 3 + 2] * 2,
+  const F = keys.on ? E : ALL; // lamps that light by themselves are not in the grid
+  let r = F[c * 3] * 2,
+    g = F[c * 3 + 1] * 2,
+    b = F[c * 3 + 2] * 2,
     w = 2;
   const x = c % NX,
     y = ((c / SY) | 0) % NY,
@@ -355,9 +447,9 @@ function encode(c) {
       if (solid[q]) return;
       o = 1;
     }
-    r += E[q * 3] * o;
-    g += E[q * 3 + 1] * o;
-    b += E[q * 3 + 2] * o;
+    r += F[q * 3] * o;
+    g += F[q * 3 + 1] * o;
+    b += F[q * 3 + 2] * o;
     w += o;
   };
   if (x) add(c - 1, open[0][c - 1]);
@@ -371,6 +463,7 @@ function encode(c) {
   bytes[q] = Math.min(255, Math.sqrt(r * s) * 255 + 0.5);
   bytes[q + 1] = Math.min(255, Math.sqrt(g * s) * 255 + 0.5);
   bytes[q + 2] = Math.min(255, Math.sqrt(b * s) * 255 + 0.5);
+  if (K) bytes[q + 3] = keys.on ? Math.min(255, Math.sqrt((K[c * 3] * 0.33 + K[c * 3 + 1] * 0.5 + K[c * 3 + 2] * 0.17) / LIGHT_SCALE) * 255) : 0; // for smoke and dust, see gridAll()
 }
 // ---------------------------------------------------------------- queues (time-sliced)
 let near = null,
@@ -489,6 +582,15 @@ function work(budget) {
     tgt[c * 3] = out[0];
     tgt[c * 3 + 1] = out[1];
     tgt[c * 3 + 2] = out[2];
+    if (K) {
+      sum(c);
+      encodeIds(c);
+      for (const s of STR) {
+        encodeIds(c - s);
+        encodeIds(c + s);
+      }
+      idTex.needsUpdate = true;
+    }
     if (!moving[c]) {
       moving[c] = 1;
       act[actN++] = c;
@@ -531,7 +633,7 @@ export const light = {
     let h = 2166136261;
     const s = JSON.stringify([
       layout.panels.map(p => [p.origin, p.w, p.h, p.type, p.matA, p.matB, p.openings]),
-      layout.lamps.map(l => [l.pos, l.color, l.power]),
+      layout.lamps.map(l => [l.pos, l.color, l.power, ...(l.key ? [l.key] : [])]),
       [...sun],
       [...sunC],
       dirs.length,
@@ -557,11 +659,19 @@ export const light = {
     this.layout = layout;
     allocate(L);
     const S = U.uSunDir.value,
-      K = U.uSunCol.value;
+      SC = U.uSunCol.value;
     sun.set([S.x, S.y, S.z]);
-    sunC.set([K.r, K.g, K.b]);
+    sunC.set([SC.r, SC.g, SC.b]);
     setupDirs();
     rasterise(layout);
+    listKeys(layout);
+    if (keys.list.length) {
+      ALL = new Float32Array(NC * 3);
+      K = new Float32Array(NC * 3);
+      own = new Uint8Array(NC * 4);
+      ownW = new Float32Array(NC * 4);
+      ids = new Uint8Array(NC * 4);
+    }
     lamps = this.lamps = layout.lamps.map(l => ({ id: l.id, x: l.pos[0], y: l.pos[1], z: l.pos[2], c: l.color, p: l.power, on: true }));
     for (const p of layout.props)
       p.parts.forEach((q, i) => {
@@ -591,7 +701,16 @@ export const light = {
           tgt[q + 2] = out[2];
         }
         E.set(tgt);
+        if (K) for (let c = 0; c < NC; c++) sum(c);
       }
+    else if (K)
+      for (let c = 0; c < NC; c++) {
+        if (solid[c]) continue;
+        direct(c, O[0] + ((c % NX) + 0.5) * C, O[1] + ((((c / SY) | 0) % NY) + 0.5) * C, O[2] + (((c / SZ) | 0) + 0.5) * C);
+        sum(c);
+      }
+    if (K) for (let c = 0; c < NC; c++) encodeIds(c);
+    keys.setup();
     for (let c = 0; c < NC; c++) encode(c);
     this.ms = performance.now() - t0;
     tex?.dispose();
@@ -603,6 +722,12 @@ export const light = {
     tex.unpackAlignment = 4;
     tex.needsUpdate = true;
     U.uLightTex.value = tex;
+    if (K) {
+      idTex = new THREE.Data3DTexture(ids, NX, NY, NZ);
+      idTex.unpackAlignment = 4;
+      idTex.needsUpdate = true;
+      U.uKeyIds.value = idTex;
+    }
     U.uLightMin.value.set(...O);
     U.uLightInv.value.set(1 / (NX * C), 1 / (NY * C), 1 / (NZ * C));
     U.uLightBias.value = 0.3;
@@ -610,6 +735,7 @@ export const light = {
     E0 = E.slice();
     sun0 = sunV.slice();
     bytes0 = bytes.slice();
+    if (K) K0 = [ALL, K, own, ownW, ids].map(a => a.slice());
     ready = true;
     return this;
   },
@@ -635,6 +761,7 @@ export const light = {
     if (!l || !l.on) return;
     l.on = false;
     clean = false;
+    keys.kill(id);
     region(l.x, l.y, l.z, LAMP_R, 3.5, 2);
   },
   setLamp(id, on) {
@@ -662,6 +789,10 @@ export const light = {
     jobs.length = 0;
     for (const l of lamps) l.on = true;
     bytes.set(bytes0);
+    if (K) {
+      [ALL, K, own, ownW, ids].forEach((a, i) => a.set(K0[i]));
+      idTex.needsUpdate = true;
+    }
     tex.needsUpdate = true;
     clean = true;
   },
@@ -673,16 +804,16 @@ export const light = {
       k = Math.floor((z - O[2]) / C);
     if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) return 0.3;
     const c = idx(i, j, k) * 3;
-    return E[c] * 0.3 + E[c + 1] * 0.55 + E[c + 2] * 0.15;
+    return ALL[c] * 0.3 + ALL[c + 1] * 0.55 + ALL[c + 2] * 0.15;
   },
   sample(p, o = {}) {
     const x = Math.floor((p.x - O[0]) / C),
       y = Math.floor((p.y - O[1]) / C),
       z = Math.floor((p.z - O[2]) / C),
       c = idx(Math.min(NX - 1, Math.max(0, x)), Math.min(NY - 1, Math.max(0, y)), Math.min(NZ - 1, Math.max(0, z)));
-    o.r = E[c * 3];
-    o.g = E[c * 3 + 1];
-    o.b = E[c * 3 + 2];
+    o.r = ALL[c * 3];
+    o.g = ALL[c * 3 + 1];
+    o.b = ALL[c * 3 + 2];
     return o;
   },
   _prof: { region, work, sunDirtyAround, queued: () => [nt - nh, ft - fh, faceQ.length - faceHead, actN] },
@@ -713,6 +844,7 @@ export const light = {
         moving[c] = 0;
         act[actI] = act[--actN];
       } else actI++;
+      sum(c);
       encode(c);
       w++;
     }
@@ -723,6 +855,13 @@ export const light = {
     }
   },
 };
+// another quality: the same light, but the lamps move from the grid to the points or back. core/keys.js has heard of it first
+G.on('quality', () => {
+  if (!ready || !K) return;
+  for (let c = 0; c < NC; c++) encode(c);
+  bytes0.set(bytes); // the menu alone changes the quality, nothing is broken then
+  tex.needsUpdate = true;
+});
 G.on('worldChanged', e => {
   if (e.reset) light.reset();
   else light.relight(e.min, e.max);

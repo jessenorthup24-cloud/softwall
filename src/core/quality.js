@@ -12,6 +12,9 @@ export const TIERS = {
     torches: 2, // gun lamps that light the place at the same time
     torchMap: 256,
     haze: 4, // steps through a beam of light
+    keys: 0, // lamps of the building that light a point themselves, see keys.js. 0: the light grid does it
+    keyMap: 0,
+    keyLive: 0, // lamps that draw the shadows of people
     particles: 220,
     decals: 90,
     debris: 40,
@@ -32,6 +35,9 @@ export const TIERS = {
     torches: 3,
     torchMap: 512,
     haze: 8,
+    keys: 3,
+    keyMap: 128,
+    keyLive: 1,
     particles: 480,
     decals: 200,
     debris: 90,
@@ -52,6 +58,9 @@ export const TIERS = {
     torches: 4,
     torchMap: 1024,
     haze: 14,
+    keys: 4,
+    keyMap: 256,
+    keyLive: 3,
     particles: 900,
     decals: 400,
     debris: 180,

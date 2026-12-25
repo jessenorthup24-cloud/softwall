@@ -42,6 +42,14 @@ Each map is a pack in `src/maps/<id>/index.js`, listed in `src/maps/index.js`, w
 
 After a change to the walls, lamps, sky or surfaces of a map, run `node tools/bake.mjs`: it works out the light beforehand, so the map starts faster. Nothing breaks when it is forgotten, the game then does it while loading.
 
+**Surfaces.** A map may bring its own (`look` in the pack, see `src/maps/works/look.js`): they take the places of the house's in the texture arrays, so a map costs no extra memory. Those of the Calloway Works are drawn from nothing by `tools/look/works.py`, `works_sheets.py` (signs, panels, doors) and `works_sky.py`; `python3 tools/look/build.py works` writes them to `assets/works`. No photograph, model or font of anybody else is in there.
+
+**Lamps.** A lamp with `key` (see `K(...)` in `src/maps/works/props.js`) lights every pixel by itself and throws hard shadows from a picture of what it sees (`src/core/keys.js`). The picture is made once and again when something in its light breaks or walks by; the light grid then only holds what that lamp sends round the corner. On the low tier there are none, and the grid shows all of the light. Shot lamps go out in both.
+
+**Round things.** A part with `round: 'x' | 'y' | 'z'` is a cylinder along that axis, `taper` makes it a cone, `turn` rotates it about its axis. It breaks and stops bullets like the box round it.
+
+**What still runs.** `machines` in a pack: hums, a fire, drops of water, each at its place (`src/audio/index.js`).
+
 ## How soldiers think
 Both squads run on the same brain (`src/ops/ai.js`): it sees, hears and remembers, and picks one goal. Three rules keep them from running about.
 

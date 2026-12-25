@@ -5,6 +5,7 @@ import { G, rng } from '../core/ctx.js';
 import { U, litMaterial } from '../core/materials.js';
 import { LAYER_CAST } from '../core/shadow.js';
 import { LAYERS, spriteUV, swatchUV } from './textures.js';
+import { CUT } from './layers.js';
 import { roofInfo as RF } from './layout.js';
 import { design } from './props.js';
 import { FOLIAGE } from './yard.js';
@@ -106,6 +107,48 @@ export class Geo {
         this.vert(v.x, v.y, v.z, n.x, n.y, n.z, g[0], g[1], lay, [t[0] * k, t[1] * k, t[2] * k], o.em || 0);
       }
       this.i.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+  }
+  /** a cylinder that stands on (x, y, z). o: seg, taper, tint, em, rot and at as for box, flat: faceted, cap: false without a lid */
+  cyl(x, y, z, r, h, tex, o = {}) {
+    const E = new THREE.Matrix4();
+    if (o.rot) E.makeRotationFromEuler(new THREE.Euler(...o.rot));
+    E.setPosition(x, y, z);
+    if (o.at) E.premultiply(o.at);
+    const N = new THREE.Matrix3().setFromMatrix4(E),
+      S = o.seg || 12,
+      t = o.tint || [1, 1, 1],
+      sw = tex[0] === '#' ? swatchUV(tex.slice(1)) : null,
+      lay = LAYERS[sw ? 'swatch' : tex],
+      k = o.taper ?? 1,
+      v = this.v,
+      n = new THREE.Vector3(),
+      put = (px, py, pz, nx, ny, nz, U, W) => {
+        v.set(px, py, pz).applyMatrix4(E);
+        n.set(nx, ny, nz).applyMatrix3(N).normalize();
+        return this.vert(v.x, v.y, v.z, n.x, n.y, n.z, sw ? sw.rect[0] : U, sw ? sw.rect[1] : W, lay, t, o.em || 0);
+      },
+      girth = Math.max(1, Math.round(Math.PI * r)); // whole tiles, so that the picture closes
+    let a0 = -1;
+    for (let i = 0; i <= S; i++) {
+      const a = (i / S) * 6.28318,
+        c = Math.sin(a),
+        s = Math.cos(a),
+        q = put(c * r, 0, s * r, c, 0, s, (i / S) * girth, y / 2);
+      put(c * r * k, h, s * r * k, c, 0, s, (i / S) * girth, (y + h) / 2);
+      if (a0 >= 0) this.i.push(a0, q, q + 1, a0, q + 1, a0 + 1);
+      a0 = q;
+    }
+    if (o.cap === false) return;
+    const m = put(0, h, 0, 0, 1, 0, 0, 0);
+    let p = -1;
+    for (let i = 0; i <= S; i++) {
+      const a = (i / S) * 6.28318,
+        c = Math.sin(a) * r * k,
+        s = Math.cos(a) * r * k,
+        q = put(c, h, s, 0, 1, 0, c / 2, -s / 2);
+      if (p >= 0) this.i.push(m, p, q);
+      p = q;
     }
   }
   design(type, x, y, z, yaw, ...args) {
@@ -958,7 +1001,7 @@ export function buildExterior(tex, layout) {
       side: THREE.DoubleSide,
       gloss: 0,
       noSpec: true,
-      fragAlbedo: `if(vLayer>${(LAYERS.spray - 0.5).toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.030) discard; alb.rgb*=clamp(.085/m,1.,1.5); }
+      fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.030) discard; alb.rgb*=clamp(.085/m,1.,1.5); }
         n=normalize(vN + (n-gNg)*.6); gNg=normalize(vN);
         emis+=.30*pow(max(dot(normalize(vW-cameraPosition),uSunDir),0.),4.);`, // light through the leaves
       vertBody:
@@ -980,7 +1023,7 @@ export function buildExterior(tex, layout) {
     side: THREE.DoubleSide,
     uniforms: { mapArr: { value: tex } },
     vertexShader: 'attribute float layer; varying vec2 u; flat varying float l; void main(){ u=uv; l=layer; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }',
-    fragmentShader: `uniform highp sampler2DArray mapArr; varying vec2 u; flat varying float l; void main(){ if(l>${(LAYERS.spray - 0.5).toFixed(1)}){ vec4 c=texture(mapArr,vec3(u,l)); if(max(c.r,c.g)<.03) discard; } gl_FragColor=vec4(1.); }`,
+    fragmentShader: `uniform highp sampler2DArray mapArr; varying vec2 u; flat varying float l; void main(){ if(l>${CUT.toFixed(1)}){ vec4 c=texture(mapArr,vec3(u,l)); if(max(c.r,c.g)<.03) discard; } gl_FragColor=vec4(1.); }`,
   });
   yard.renderOrder = 5;
   leaves.renderOrder = 6;

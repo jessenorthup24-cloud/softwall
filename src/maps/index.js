@@ -8,6 +8,7 @@
 //   words   how people call its places                                sound  how its rooms sound
 import { G } from '../core/ctx.js';
 import { loadPacked } from '../core/bin.js';
+import { U } from '../core/materials.js';
 import { LAYERS, LAYER_SURFACE } from '../house/layers.js';
 import { loadLook } from '../house/textures.js';
 import { applyMood } from '../house/exterior.js';
@@ -45,6 +46,10 @@ async function dress(pack) {
   thin(pack.layout);
   if (lookOf !== pack.look) G.surfaces = await loadLook(pack.look);
   lookOf = pack.look;
+  // a wall in two paints, and how grimy walls are (materials.js)
+  const w = pack.walls;
+  U.uWall.value.set(w?.low ? LAYERS[w.low] : -1, w?.low ? LAYERS[w.high] : -1, w?.at || 0, w?.grime || 0);
+  if (w?.low) U.uWallFeel.value.copy(G.surfaces.feel[LAYERS[w.high]]);
   applyMood(pack.mood);
   G.shadow.frame(pack.shadow);
   G.light = light;

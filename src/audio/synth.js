@@ -1555,34 +1555,8 @@ const S = {
     bq(o, SR, 'hp', 140);
     return { sr: SR, ch: [norm(loopify(o, 0.1, SR), 0.45, 0)], loop: true };
   },
-  *windOut() {
-    const sr = LSR,
-      L = 11,
-      ch = [];
-    for (let c = 0; c < 2; c++) {
-      reseed(77 + c * 9);
-      const o = buf(L + 1, sr);
-      let y = 0,
-        z = 0;
-      for (let i = 0; i < o.length; i++) {
-        const t = i / sr,
-          f = 260 + 170 * Math.sin((TAU * t) / 5.5 + c) + 90 * Math.sin((TAU * t) / 2.2 + 2),
-          a = (TAU * f) / sr;
-        const h = N() - y - z * 1.3;
-        z += a * h;
-        y += a * z;
-        o[i] = z * (0.5 + 0.3 * Math.sin((TAU * t) / 11 + c)) * 0.3;
-        if ((i & 32767) === 0) yield;
-      }
-      for (let b = 0; b < 15; b++) bird(o, sr, 0.3 + R() * (L - 1.4), 0.012 + R() * 0.03);
-      yield;
-      ch.push(loopify(o, 1, sr));
-    }
-    let m = 0;
-    for (const o of ch) for (const v of o) m = Math.max(m, Math.abs(v));
-    for (const o of ch) for (let i = 0; i < o.length; i++) o[i] *= 0.5 / m;
-    return { sr, ch, loop: true };
-  },
+  windOut: () => air(false),
+  nightOut: () => air(true),
   *roomTone() {
     const sr = LSR,
       o = buf(5.5, sr);
@@ -1595,6 +1569,62 @@ const S = {
     }
     yield;
     return { sr, ch: [norm(loopify(o, 0.5, sr), 0.3, 0, sr)], loop: true };
+  },
+  // a furnace that burns low: a deep breath, and coal that settles
+  *fire() {
+    const sr = LSR,
+      L = 6,
+      o = buf(L + 0.5, sr);
+    reseed(31);
+    let y = 0,
+      z = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / sr;
+      y += (N() - y) * 0.03;
+      z += (y - z) * 0.05;
+      o[i] = z * (2.2 + 0.7 * Math.sin((TAU * t) / 1.5) + 0.5 * Math.sin((TAU * t) / 0.75 + 1)) + y * 0.12;
+    }
+    yield;
+    for (let k = 0; k < 38; k++) {
+      const a = (R() * (L - 0.1) * sr) | 0,
+        v = 0.03 + 0.16 * R() ** 3,
+        q = 90 + R() * 500;
+      for (let i = 0; i < 0.03 * sr; i++) o[a + i] += N() * v * Math.exp((-i / sr) * q);
+    }
+    return { sr, ch: [norm(loopify(o, 0.5, sr), 0.5, 0, sr)], loop: true };
+  },
+  // a transformer, a switchboard, the choke of an old tube: mains and its harmonics, never quite steady
+  *mains() {
+    const sr = LSR,
+      o = buf(4.3, sr);
+    reseed(47);
+    let y = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / sr,
+        w = 1 + 0.12 * Math.sin((TAU * t) / 2) + 0.07 * Math.sin((TAU * t) / 0.8);
+      y += (N() - y) * 0.3;
+      o[i] = w * (Math.sin(TAU * 120 * t) + 0.55 * Math.sin(TAU * 240 * t + 1) + 0.3 * Math.sin(TAU * 360 * t + 2) + 0.22 * Math.sin(TAU * 600 * t) + 0.1 * Math.sin(TAU * 1080 * t)) + y * 0.05;
+    }
+    yield;
+    return { sr, ch: [norm(loopify(o, 0.3, sr), 0.4, 0, sr)], loop: true };
+  },
+  // one drop into standing water in a big room
+  drip() {
+    const o = buf(0.3);
+    let p = 0;
+    const f = 1050;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / SR;
+      p += (TAU * f * (1 + t * 6)) / SR;
+      o[i] = Math.sin(p) * Math.min(1, t * 1200) * Math.exp(-t * 42) + N() * 0.25 * Math.exp(-t * 700);
+    }
+    return norm(o, 0.5);
+  },
+  // iron that cools down
+  cooling() {
+    const o = buf(0.5);
+    modes(o, SR, 0, 0.5, [[2210, 1, 0.05], [3480, 0.6, 0.035], [5120, 0.35, 0.02], [820, 0.3, 0.03]]);
+    return norm(o, 0.4);
   },
   dog() {
     const sr = LSR,
@@ -1777,6 +1807,56 @@ const S = {
   },
 };
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+// eleven seconds of air. By day birds sing in it, at night after the rain water still runs off the roofs and a town hums far away
+function* air(night) {
+  const sr = LSR,
+    L = 11,
+    ch = [];
+  for (let c = 0; c < 2; c++) {
+    reseed(77 + c * 9);
+    const o = buf(L + 1, sr);
+    let y = 0,
+      z = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / sr,
+        f = 260 + 170 * Math.sin((TAU * t) / 5.5 + c) + 90 * Math.sin((TAU * t) / 2.2 + 2),
+        a = (TAU * f) / sr;
+      const h = N() - y - z * 1.3;
+      z += a * h;
+      y += a * z;
+      o[i] = z * (0.5 + 0.3 * Math.sin((TAU * t) / 11 + c)) * 0.3;
+      if ((i & 32767) === 0) yield;
+    }
+    if (night) {
+      let lo = 0,
+        far = 0;
+      for (let i = 0; i < o.length; i++) {
+        lo += (N() - lo) * 0.012;
+        far += (lo - far) * 0.03;
+        o[i] = o[i] * 0.6 + far * 0.2;
+      }
+      yield;
+      // drops into puddles: a short falling tone each, most of them far off
+      for (let b = 0; b < 46; b++) {
+        const t0 = R() * (L - 0.2),
+          f = 900 + R() * 1900,
+          v = 0.004 + 0.028 * R() ** 4;
+        let p = 0;
+        for (let i = 0; i < 0.09 * sr; i++) {
+          const t = i / sr;
+          p += (TAU * f * (1 + t * 5)) / sr;
+          o[((t0 * sr) | 0) + i] += Math.sin(p) * v * Math.min(1, t * 900) * Math.exp(-t * 58);
+        }
+      }
+    } else for (let b = 0; b < 15; b++) bird(o, sr, 0.3 + R() * (L - 1.4), 0.012 + R() * 0.03);
+    yield;
+    ch.push(loopify(o, 1, sr));
+  }
+  let m = 0;
+  for (const o of ch) for (const v of o) m = Math.max(m, Math.abs(v));
+  for (const o of ch) for (let i = 0; i < o.length; i++) o[i] *= 0.5 / m;
+  return { sr, ch, loop: true };
+}
 function loopify(o, sec, sr) {
   const n = (sec * sr) | 0,
     L = o.length - n,

@@ -1,4 +1,4 @@
-// Every line anybody says in the game, and how it is cut into recordings. Prints JSON for build.py:  node tools/voice/lines.mjs > lines.json
+// Every line anybody says in the game, and how it is cut into recordings. Prints JSON for build.py:  node tools/voice/lines.mjs [house works] > lines.json
 //
 //   set -> [[key, how it is spoken, heat]]
 //   key    the words as they stand on the screen, or a part of them. src/audio/say.js puts a line together from as few parts as it can
@@ -14,9 +14,12 @@ register(
     encodeURIComponent(`export async function resolve(s,c,n){return s==='three'?{url:'${new URL('vendor/three.js', ROOT)}',shortCircuit:true,format:'module'}:n(s,c)}`),
   import.meta.url,
 );
-const { layout } = await import(new URL('src/house/layout.js', ROOT)),
-  { pools, CHIEF } = await import(new URL('src/brief/report.js', ROOT));
-void CHIEF;
+const at0 = p => import(new URL(p, ROOT)),
+  { pools } = await at0('src/brief/report.js'),
+  // the maps whose lines are wanted. The house always comes along; what another map adds goes into files of its own (build.py)
+  MAPS = [];
+for (const id of new Set(['house', ...process.argv.slice(2)]))
+  MAPS.push({ id, layout: (await at0(id === 'house' ? 'src/house/layout.js' : `src/maps/${id}/layout.js`)).layout, words: (await at0(`src/maps/${id}/words.js`)).words });
 const sets = { common: [], fight: [], mate: [], foe: [], host: [], you: [], chief: [] };
 const have = {};
 const put = (set, key, spoken, heat = 1) => {
@@ -28,22 +31,48 @@ const put = (set, key, spoken, heat = 1) => {
 const each = (set, heat, L) => L.forEach(q => (Array.isArray(q) ? put(set, q[0], q[1], heat) : put(set, q, heat > 1 ? q.replace(/!?$/, '!') : q + '.', heat)));
 
 // ---------------------------------------------------------------- places
-const rooms = [...new Set(layout.rooms.map(r => r.name))],
+const uniq = L => [...new Set(L)],
   low = s => s.toLowerCase(),
-  STAIR = ['main stairs', 'basement stairs', 'cellar steps', 'garden steps', 'terrace stairs'],
-  OUT = ['front yard', 'back garden', 'side garden', 'east drive'],
-  PLACE = [...rooms.map(low), ...STAIR, ...OUT],
-  on = n => /stairs|steps|drive|landing|terrace/.test(n);
-for (const n of PLACE) {
-  put('common', `${on(n) ? 'on' : 'in'} the ${n}`, `Contact, {${on(n) ? 'on' : 'in'} the ${n}}!`);
-  put('common', n, `Breaching, {${n}}!`);
-  // what is called out most in a fight comes in one breath, not in parts. In calm the game takes the parts
-  for (const h of ['One', 'Two', 'Man down']) put('fight', `${h} ${on(n) ? 'on' : 'in'} the ${n}`, 0, 2);
+  ROOMS = m => uniq(m.layout.rooms.map(r => r.name)),
+  rooms = uniq(MAPS.flatMap(ROOMS));
+// which rooms have a door, a doorway, a window, a hatch above or below them: worked out from the walls of the map as nav.js does it
+for (const m of MAPS) {
+  const R = m.layout.rooms,
+    room = (x, y, z, out) => R.find(r => (out || !r.outdoor) && x > r.min[0] && x < r.max[0] && z > r.min[2] && z < r.max[2] && Math.abs(r.min[1] - y) < 1.4)?.name || null;
+  m.room = room;
+  m.has = { door: new Set(), arch: new Set(), window: new Set() };
+  m.hatch = { from: new Set(), to: new Set() };
+  for (const p of m.layout.panels)
+    for (const o of p.openings || []) {
+      const c = [0, 1, 2].map(i => p.origin[i] + p.u[i] * (o.x + o.w / 2) + (p.v?.[i] || 0) * (o.y + o.h / 2));
+      if (p.kind === 'floor') {
+        const a = room(c[0], c[1], c[2]),
+          b = room(c[0], c[1] - 3, c[2]);
+        if (o.kind === 'hatch' && a && b) m.hatch.from.add(a), m.hatch.to.add(b);
+        continue;
+      }
+      if (p.kind !== 'wall' || !m.has[o.kind]) continue;
+      const nx = p.u[2],
+        nz = p.u[0],
+        y = p.origin[1] - (((p.origin[1] % 3) + 3) % 3);
+      for (const s of [-0.7, 0.7]) {
+        const r = room(c[0] + nx * s, y, c[2] + nz * s);
+        if (r) m.has[o.kind].add(r);
+      }
+    }
 }
-for (const m of 'by the fireplace|behind the sofa|by the piano|behind the island|by the fridge|at the table|by the sideboard|by the pool table|by the arcade machines|at the bar|by the jukebox|at the workbench|by the saw|by the lumber|by the canoe|by the boiler|by the tank|behind the car|by the freezer|by the tool chest|by the washers|by the bunk beds|by the tent|by the bed|by the wardrobe|by the dresser|by the tub|by the sink|behind the clothes rail|by the desk|by the filing cabinet|by the clock|by the wine rack|by the barrel|by the grill|behind the van|by the shed|by the playhouse'.split(
-  '|',
-))
-  put('common', m, `One, in there, {${m}}.`);
+for (const m of MAPS) {
+  const w = m.words,
+    OUT = uniq([[0, 20], [0, -20], [-22, 0], [22, 0]].map(([x, z]) => w.outside({ x, y: 0, z })));
+  for (const n of uniq([...ROOMS(m).map(low), ...Object.values(w.STAIR), ...OUT])) {
+    const i = w.ON.test(n) ? 'on' : 'in';
+    put('common', `${i} the ${n}`, `Contact, {${i} the ${n}}!`);
+    put('common', n, `Breaching, {${n}}!`);
+    // what is called out most in a fight comes in one breath, not in parts. In calm the game takes the parts
+    for (const h of ['One', 'Two', 'Man down']) put('fight', `${h} ${i} the ${n}`, 0, 2);
+  }
+  for (const k of uniq(Object.values(w.MARK))) put('common', k, `One, in there, {${k}}.`);
+}
 
 // ---------------------------------------------------------------- what any man with a gun says (ops/ai.js, ops/know.js)
 each('common', 1, [
@@ -108,21 +137,29 @@ for (const r of rooms) {
   put('mate', `${r} wall`, `Moving, {${r} wall}.`);
 }
 {
-  const K = { door: 'door', arch: 'doorway', window: 'window' },
-    at = new Set(['Front door', 'Steel wall', 'Yard', 'Yard wall', 'Outside', 'The charge', 'Plant spot']);
-  // every opening could be named after the room on either side: nav.js knows which, here all rooms with an opening of the kind count
-  for (const r of rooms) {
+  const at = new Set(['Front door', 'Steel wall', 'Yard', 'Yard wall', 'Outside', 'The charge', 'Plant spot']);
+  for (const r of ROOMS(MAPS[0])) {
+    // the house: its first recordings were made for more openings than it has, and they stay
     at.add(`${r} door`);
     if (/Kitchen|Dining|Living|^Hall/.test(r)) at.add(`${r} doorway`);
     if (!/Boiler|Workshop|Rec|Cellar|Terrace/.test(r)) at.add(`${r} window`);
     at.add(`Hole to ${r}`);
   }
   at.add('Hole to Yard');
-  for (const r of 'Kitchen,Dining Room,Living Room,Kids Room,Bathroom,Master Bedroom,Study'.split(',')) at.add(`Hatch from ${r}`);
-  for (const r of 'Laundry,Living Room,Rec Room,Kitchen,Boiler Room,Dining Room,Workshop'.split(',')) at.add(`Hatch to ${r}`);
-  for (const r of ['the yard', 'Landing', 'Hall', 'Terrace']) at.add(`Stairs up to ${r}`);
-  for (const r of ['the yard', 'Hall', 'Cellar Hall']) at.add(`Stairs down to ${r}`);
-  void K;
+  for (const m of MAPS) {
+    for (const r of m.has.door) at.add(`${r} door`);
+    for (const r of m.has.arch) at.add(`${r} doorway`);
+    for (const r of m.has.window) at.add(`${r} window`);
+    for (const r of ROOMS(m)) at.add(`Hole to ${r}`);
+    for (const r of m.hatch.from) at.add(`Hatch from ${r}`);
+    for (const r of m.hatch.to) at.add(`Hatch to ${r}`);
+    for (const t of m.layout.stairs)
+      for (const [w, e, d] of [
+        ['up', t.to, 0.7],
+        ['down', t.from, -0.7],
+      ])
+        at.add(`Stairs ${w} to ${m.room(e[0] + t.dir[0] * d, e[1], e[2] + t.dir[1] * d, true) || 'the yard'}`);
+  }
   for (const l of at) put('mate', l, `Moving, {${l}}.`);
 }
 each('mate', 1, [
@@ -280,16 +317,21 @@ each('you', 1, ['Come with me', 'Stay down, wait here']);
 const V = {
   name: NAMES,
   entry: null, // filled below
-  site: layout.sites.map(s => s.name),
-  exit: ['the street', 'the back garden', 'the side garden', 'the east drive'],
+  site: uniq(MAPS.flatMap(m => m.layout.sites.map(s => s.name))),
+  exit: uniq(MAPS.flatMap(m => m.words.WAY)),
   ride: ['35', '45', '50'],
-  where: ['out on the street', 'in the back garden', 'in the side garden, to the west', 'on the east drive'],
+  where: uniq(MAPS.flatMap(m => m.words.WHERE)),
 };
 {
   const W = new Set(['the front door', 'the patio door', 'the terrace door', 'the cellar door']);
-  for (const r of rooms) {
+  for (const r of ROOMS(MAPS[0])) {
     if (!/Terrace/.test(r)) W.add(`the ${low(r)} door`).add(`a hole in the ${low(r)} wall`);
     if (!/Boiler|Workshop|Rec|Cellar|Terrace/.test(r)) W.add(`the ${low(r)} window`);
+  }
+  for (const m of MAPS) {
+    for (const d of Object.values(m.words.DOOR)) W.add(d);
+    for (const r of m.has.window) W.add(`the ${low(r)} window`);
+    for (const r of m.layout.rooms) if (!r.outdoor) W.add(`a hole in the ${low(r.name)} wall`);
   }
   V.entry = [...W];
 }
@@ -351,11 +393,14 @@ const entry = { by: mark('entry', 'the kitchen window') },
   GUARDS = [4, 5, 6].map(them => ({ them, siteName: mark('site', 'Bedrooms'), exit: mark('exit', V.exit[1]), ride: mark('ride', '45') })),
   SCORES = [];
 for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a + b) SCORES.push({ a, b, mpUs: a >= 2, mpThem: b >= 2 });
-for (const L of pools.FROM) run(L, [{}]);
-for (const s in pools.GOAL) for (const g in pools.GOAL[s]) run(pools.GOAL[s][g], [{}]);
-for (const s in pools.WAYS) for (const g in pools.WAYS[s]) run(pools.WAYS[s][g], [{}]);
-for (const s in pools.COUNT) run(pools.COUNT[s], cases);
-for (const s in pools.LIGHT) run(pools.LIGHT[s], [{}]);
+for (const { words: w } of MAPS) {
+  for (const L of w.FROM) run(L, [{}]);
+  for (const s in w.GOAL) for (const g in w.GOAL[s]) run(w.GOAL[s][g], [{}]);
+  for (const s in w.WAYS) for (const g in w.WAYS[s]) run(w.WAYS[s][g], [{}]);
+  for (const s in w.COUNT) run(w.COUNT[s], cases);
+  for (const s in w.LIGHT) run(w.LIGHT[s], [{}]);
+  for (const s in w.MORE || {}) run(w.MORE[s], GUARDS.flatMap(g => [{ ...g, quiet: true }, { ...g, quiet: false }]), s.startsWith('call') ? 1 : 0);
+}
 for (const s in pools.LAST) for (const g in pools.LAST[s]) run(pools.LAST[s][g], LAST);
 for (const [w, x] of pools.SCORE) run([x], typeof x === 'function' ? SCORES.filter(f => w(f)) : [{}]);
 for (const s in pools.ADVICE)
