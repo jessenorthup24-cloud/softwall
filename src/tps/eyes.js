@@ -791,7 +791,7 @@ export const eyes = {
       this.hand('L', h.L, long ? set3(pole, 0.42, -0.9, 0.0) : set3(pole, 0.5, -0.86, -0.15));
       setFingers(V.q, 'L', h.fa);
       fkr(V, J.thumb1L, J.pinky3L);
-      if (lw < 1) this.away('L', 1 - lw);
+      if (lw < 1) this.stray('L', 1 - lw);
     } else if (!this.floor(P, h)) this.rest('L');
     // ---- other work, on the same arms
     if (w > 0) {
@@ -874,7 +874,7 @@ export const eyes = {
     set3(t0, 0.26 * x, -0.62, 0.12);
     armIK(V, s, t0, null, set3(pole, 0.6 * x, -0.4, -0.6), 1);
   },
-  away(s, k) {
+  stray(s, k) {
     // on its way there or back
     const j = ARM[s].h * 3;
     set3(t0, V.wp[j], V.wp[j + 1] - 0.5 * k, V.wp[j + 2] - 0.1 * k);
