@@ -134,6 +134,27 @@ function variant(f, id, spec) {
   if (f === 'lever' && /^Lever_Barrel/.test(id) && spec.parts.front) v = id + '_NoFrontSight';
   return v && has(f, v) ? v : id;
 }
+/* Angled grips and handstops were modelled with the deep end to the muzzle. They go on the other way round: the slope faces forward and the heel sits by
+   the palm. The hand stays where it was on the rail, so its anchor is turned back */
+const TURN = /Angled_Grip|Handstop/,
+  HALF = new THREE.Matrix4().makeRotationY(Math.PI),
+  turnedC = new Map();
+function turned(r) {
+  let t = turnedC.get(r);
+  if (!t) {
+    turnedC.set(
+      r,
+      (t = {
+        ...r,
+        h: r.h?.map(h => {
+          const q = new Q().setFromAxisAngle(new V3(0, 1, 0), Math.PI).multiply(new Q(...h.q));
+          return { ...h, p: [-h.p[0], h.p[1], -h.p[2]], q: q.toArray() };
+        }),
+      })
+    );
+  }
+  return t;
+}
 const mat = (p, q) => new THREE.Matrix4().compose(new V3(...(p || [0, 0, 0])), q ? new Q(...q) : new Q(), ONE);
 /* returns { list:[{id, slot, socket, M, par, pg}], free:[slots that found no socket], sockets:Set } in source gun space (muzzle -Z) */
 export function place(spec) {
@@ -141,11 +162,15 @@ export function place(spec) {
     out = [],
     av = [];
   const add = (id, slot, s) => {
-    const v = variant(f, id, spec),
-      r = rec(f, v);
+    const v = variant(f, id, spec);
+    let r = rec(f, v);
     if (!r) return false;
     const M = s ? s.M.clone() : new THREE.Matrix4(),
       i = out.length;
+    if (TURN.test(id)) {
+      M.multiply(HALF);
+      r = turned(r);
+    }
     out.push({ id: v, base: id, slot, socket: s?.n, M, par: s ? s.i : -1, pg: s ? s.g : 0, r });
     for (const k of r.s || []) av.push({ n: k.n, i, g: k.g, M: M.clone().multiply(mat(k.p, k.q)), used: false });
     return true;
@@ -440,7 +465,7 @@ export function stats(spec) {
   const ids = [spec.base, ...Object.values(spec.parts)];
   for (const id of ids) {
     const d = partMods(id, spec.family);
-    for (const q of ['v', 'h', 'ads', 'hip', 'adsS', 'move', 'reload', 'range', 'rpm', 'dmg', 'choke', 'sway', 'vis'])
+    for (const q of ['v', 'h', 'ads', 'hip', 'adsS', 'move', 'reload', 'range', 'rpm', 'dmg', 'choke', 'sway', 'vis', 'j'])
       if (d[q]) m[q] = (m[q] || 0) + d[q];
     if (d.mag) mag = d.mag;
     if (d.zoom) {
@@ -483,6 +508,7 @@ export function stats(spec) {
     recoilV: mul(b.v, clamp(m.v || 0, -48, 60)),
     recoilH: mul(b.h, clamp(m.h || 0, -48, 60)),
     kick: mul(b.kick, clamp(m.vis || 0, -40, 40)),
+    recoilJ: 1 + clamp(m.j || 0, -62, 50) / 100, // how much of the jumping about is left
     pattern: D.pattern,
     mag,
     reserve: b.mag * b.mags + reserveAdd,
@@ -511,7 +537,7 @@ export function stats(spec) {
     fireRate: bar(Math.min(s.rpm, 1050), 40, 1050),
     range: bar(s.range[0] + s.range[1] * 0.5, 8, 100),
     accuracy: 1 - bar(s.spreadAds * 57 + s.spreadHip * 57 * 0.25, 0.2, 2.2),
-    control: 1 - bar(s.recoilV * Math.pow(Math.min(s.rpm, 400) / 400, 0.7) + s.recoilH, 0.25, 2.4),
+    control: 1 - bar((s.recoilV * Math.pow(Math.min(s.rpm, 400) / 400, 0.7) + s.recoilH) * (0.55 + 0.45 * s.recoilJ), 0.25, 2.4),
     mobility: bar(s.moveMul, 0.76, 1.1),
     handling: 1 - bar(s.adsTime, 150, 560),
   };

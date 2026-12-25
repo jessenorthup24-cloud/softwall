@@ -33,6 +33,7 @@ const OURS = {
   defusing: ['cover', 'back'],
   startled: ['what', 'look'],
   stunned: ['blind'],
+  dazzled: ['blind'],
   revive: ['hold'],
 };
 const NEED = new Set(['grenade', 'reload', 'mandown', 'frag', 'flash', 'hurt']);
@@ -47,6 +48,7 @@ const THEIRS = {
   suppress: ['yell', 'hold'],
   startled: ['what'],
   stunned: ['blind'],
+  dazzled: ['blind'],
   body: ['what'],
   hole: ['what'],
   boards: ['what'],

@@ -76,6 +76,7 @@ export function learn(B, en, p, o = {}) {
   k.err = err;
   k.conf = o.conf ?? 1;
   k.src = o.src || (seen ? 'see' : 'hear');
+  k.snd = !seen && (k.src === 'hear' || !!o.snd); // nobody has laid eyes on him, it is only a noise
   k.by = o.by || B.op;
   if (fresh && k.src !== 'call') {
     k.said = -99;
@@ -162,10 +163,10 @@ export function tell(q, board, mates, from) {
   if (!r) board.set(q.op, (r = { op: q.op, pos: new V(), vel: new V() }));
   r.pos.copy(q.pos);
   r.vel.copy(q.vel);
-  Object.assign(r, { t: q.t, seenT: q.seenT, conf: q.conf, src: q.src, by: from, err: q.err });
+  Object.assign(r, { t: q.t, seenT: q.seenT, conf: q.conf, src: q.src, by: from, err: q.err, snd: q.snd });
   for (const m of mates)
     if (m.brain?.mem && m !== from && m.team === from.team && standing(m))
-      learn(m.brain, q.op, q.pos, { t: q.t, err: q.err + 0.6, conf: q.conf * 0.9, src: 'call', by: from });
+      learn(m.brain, q.op, q.pos, { t: q.t, err: q.err + 0.6, conf: q.conf * 0.9, src: 'call', by: from, snd: q.snd });
 }
 // ---------------------------------------------------------------- changes in the house. A hole is a new line of sight for both sides; people only know it once they have seen or heard it made
 export const holes = []; // { pos, t, big }

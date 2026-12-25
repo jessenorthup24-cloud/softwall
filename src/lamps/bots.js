@@ -82,21 +82,29 @@ export function mind(B, dt) {
   // ---- a light in his eyes
   if ((B.glareN = (B.glareN || 0) - dt) <= 0) {
     B.glareN = 0.12;
-    let g = 0;
+    let g = 0,
+      by = null;
     for (const [m, s] of beams()) {
       if (m === o || m.team === o.team) continue;
       a.copy(o.eye).sub(s.p);
       const L = a.length();
-      if (L > 15 || L > s.L + 0.8) continue;
+      if (L > 18 || L > s.L + 0.8) continue;
       const f = a.divideScalar(L).dot(s.d);
-      if (f < 0.965) continue;
-      if (Math.sin(o.aimY) * a.x + Math.cos(o.aimY) * a.z < 0.25) continue; // he looks away
-      if (!G.world.los(o.eye, s.p)) continue;
-      g = Math.max(g, clamp((f - 0.965) / 0.03, 0, 1) * clamp(1.3 - L / 14, 0.15, 1) * (G.map?.night ? 0.5 + 0.5 * dark(o.pos) : 0.15));
+      if (f < 0.955) continue;
+      const turn = Math.sin(o.aimY) * a.x + Math.cos(o.aimY) * a.z; // 1: he looks straight into it
+      if (turn < 0.15 || !G.world.los(o.eye, s.p) || G.gadgets?.smokeBlocks?.(o.eye, s.p)) continue;
+      // a beam on his chest is in his eyes too. By day it is less, but nobody shoots well into one
+      const k = clamp((f - 0.955) / 0.025, 0, 1) * clamp(1.4 - L / 16, 0.2, 1) * clamp((turn - 0.15) / 0.45, 0, 1) * (0.6 + 0.4 * dark(o.pos));
+      if (k > g) {
+        g = k;
+        by = m;
+      }
     }
     B.glareTo = g;
+    if (g > 0.4 && by && B.dazzled) B.dazzled(by, g);
   }
-  B.glare = damp(B.glare || 0, B.glareTo || 0, (B.glareTo || 0) > (B.glare || 0) ? 14 : 2.4, dt);
+  // it takes a moment before he sees again: longer after a flashbang (dazeT)
+  B.glare = Math.max(damp(B.glare || 0, B.glareTo || 0, (B.glareTo || 0) > (B.glare || 0) ? 16 : 1.5, dt), clamp(((B.dazeT || 0) - now) / 2, 0, 1));
   // ---- light on a wall or on the floor where nobody of ours is
   if (G.map?.night && M.phase === 'action' && (B.spotN = (B.spotN ?? rnd()) - dt) <= 0) {
     B.spotN = 0.35 + rnd() * 0.25;

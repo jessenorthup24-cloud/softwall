@@ -5,7 +5,7 @@ import { G, clamp, standing, wrapAngle } from '../core/ctx.js';
 import { nav } from '../ops/nav.js';
 import { placeName } from '../ops/know.js';
 import { plan, team, known } from '../ops/ai.js';
-import { gatesOf, eyeAt, survey, pickPost } from '../ops/posts.js';
+import { gatesOf, eyeAt, survey, pickPost, angleTo } from '../ops/posts.js';
 const V = THREE.Vector3,
   a = new V(),
   b = new V(),
@@ -88,7 +88,8 @@ export function eyes(B, n) {
   if (!n.isPlayer) k *= 0.5; // his men keep out of the light; what gives him away is on him
   return k;
 }
-// something moved, clicked or fell. Loud and plain: he knows. Anything else: he goes and looks
+// something moved, clicked or fell. Loud and plain: he knows. Anything else: he stops, turns to it and keeps his eyes there for a while. He does not leave
+// his place for a noise
 export function heard(B, e) {
   const o = B.op,
     C = B.calm,
@@ -108,9 +109,9 @@ export function heard(B, e) {
     }
     return;
   }
-  // one man goes, the others turn their heads
+  // one says it, the others only turn their heads
   const other = G.ops.list.some(m => m !== o && m.team === o.team && standing(m) && m.brain?.calm?.look && m.brain.calm.look.p.distanceTo(e.p) < 5);
-  C.look = { p: e.p.clone(), t: now, t0: now, go: now + R(0.8, 1.5), stay: other || (C.kind === 'stand' && rnd() < 0.35) };
+  C.look = { p: e.p.clone(), t: now, t0: now, for: R(5, 9), said: !other };
   G.emit('guardLook', { op: o, pos: e.p });
   if (!other) say(o, pick(['What was that?', 'Did you hear that?', 'Somebody there?', 'Hello?']));
 }
@@ -249,36 +250,18 @@ function walk(B, dt) {
   B.careful = false;
   if (C.look) {
     const q = C.look,
-      now = G.time,
-      D = hyp(o.pos, q.p);
-    q.w ||= new V();
-    q.w.copy(q.p).setY(q.p.y + 1.2);
+      now = G.time;
+    if (q.f !== q.t) {
+      q.f = q.t;
+      if (!angleTo(o.eye, q.p, (q.w ||= new V()))) q.w.copy(q.p).setY(q.p.y + 1.2); // the doorway it came through, or the wall it is behind
+    }
     B.watch = q.w;
-    if (now < q.go || q.stay) {
-      B.stop();
-      if (now - q.t > (q.stay ? 4.5 : 9)) C.look = null;
-      return;
+    B.stop();
+    B.wantC = now - q.t > 1.5 && o.index % 3 === 0 ? 1 : 0;
+    if (now - q.t > q.for) {
+      C.look = null;
+      if (q.said) say(o, pick(['Nothing', 'Must have been the wind', 'All clear here']));
     }
-    if (!q.at) {
-      const i = nav.cell(q.p, 4, true);
-      q.at = i >= 0 ? nav.pos(i) : o.pos.clone();
-    }
-    const there = B.arrived || D < 1.2 || (D < 3 && Math.abs(o.pos.y - q.p.y) < 1 && G.world.los(o.eye, q.w));
-    if (!there) B.move(q.at, 1.9, { danger: 0 });
-    else {
-      B.stop();
-      if (!(q.sw > now)) {
-        q.sw = now + R(0.7, 1.3);
-        q.n = (q.n || 0) + 1;
-        const y = o.aimY + pick([-1, 1]) * R(0.9, 1.9);
-        q.p.set(o.pos.x - Math.sin(y) * 4, o.pos.y, o.pos.z - Math.cos(y) * 4);
-        if (q.n > 4) {
-          C.look = null;
-          say(o, pick(['Nothing', 'Must have been the wind', 'All clear here']));
-        }
-      }
-    }
-    if (now - q.t0 > 24) C.look = null;
     return;
   }
   if (!C.pts) {

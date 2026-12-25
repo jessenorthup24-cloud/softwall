@@ -138,12 +138,16 @@ function flashAt(pos, shooter) {
   for (const o of G.ops.list) {
     if (!o.alive) continue;
     const d = o.eye.distanceTo(pos);
-    if (d > 11 || !G.world.los(pos, o.eye)) continue;
+    if (d > 13) continue;
+    // it lies on the floor, behind a table leg or the edge of a carpet: the light goes up from there and finds him over all of that
+    const lit = [0.05, 0.35, 0.8].some(h => G.world.los(a.copy(pos).setY(pos.y + h), o.eye)),
+      near = lit ? 1 : d < 5 && Math.abs(o.eye.y - pos.y) < 2.4 ? (G.world.openness?.(pos, o.eye) ?? 0) * 0.45 : 0; // round a corner: what the walls give back
+    if (near < 0.08) continue;
     b.copy(pos).sub(o.eye).normalize();
-    const fx = -Math.sin(o.yaw),
-      fz = -Math.cos(o.yaw),
-      face = b.x * fx + b.z * fz;
-    const k = clamp(1.25 - d / 11, 0.1, 1) * (face > 0.2 ? 1 : 0.3);
+    const y = o.aimY ?? o.yaw,
+      face = Math.hypot(b.x, b.z) < 0.35 ? 0.5 : (-b.x * Math.sin(y) - b.z * Math.cos(y)) / Math.hypot(b.x, b.z), // 1: he looks at it, -1: his back is to it
+      eyes = face > 0.35 ? 1 : 0.22 + 0.78 * clamp((face + 0.35) / 0.7, 0, 1),
+      k = clamp(1.35 - d / 12, 0.2, 1) * near * eyes * (G.gadgets.smokeBlocks?.(pos, o.eye) ? 0.4 : 1);
     if (o.isPlayer && shooter && !shooter.isPlayer && shooter.team === o.team) {
       P.flashed = Math.max(P.flashed, 0.35 * k);
       P.flashMax = 3;
@@ -151,7 +155,7 @@ function flashAt(pos, shooter) {
       P.flashed = Math.max(P.flashed, 3.6 * k);
       P.flashMax = P.flashed;
       G.emit('flashed', { amount: k });
-    } else if (!shooter || o.team !== shooter.team) G.ops.stun?.(o, 3.8 * k, 'flash');
+    } else if (!shooter || o.team !== shooter.team) G.ops.stun?.(o, 0.5 + 3.8 * k, 'flash');
   }
 }
 function detonate(e) {
@@ -730,6 +734,7 @@ const THROWS = { frag: 1, flash: 1, smoke: 1, impact: 1, c4: 1 };
 let aimT = 0;
 export const gadgets = {
   defs,
+  _flash: flashAt, // for tests
   /** the gadget in use is one to throw, and he could throw it now */
   throwable() {
     const s = this.slots[this.active];

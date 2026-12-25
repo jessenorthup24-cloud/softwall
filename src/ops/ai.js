@@ -145,6 +145,7 @@ const say = {
   kill: () => pick(['Got one', 'Target down', 'That one is done']),
   hurt: () => pick(['I am hit', 'Taking fire']),
   stunned: () => pick(['Cannot see', 'I am blind']),
+  dazzled: () => pick(['That light!', 'Cannot see a thing', 'Light in my eyes']),
   grenade: () => pick(['Grenade!', 'Grenade, get out']),
   reload: () => pick(['Reloading', 'Changing mags']),
   wallbang: () => 'Shooting through the wall',
@@ -177,7 +178,7 @@ function hear(pos, rad, srcTeam, src, kind) {
   if (!nav.version) return;
   for (const o of live()) {
     const B = o.brain;
-    if (!(B instanceof Brain) || !o.alive || o.team === srcTeam || o === src || o.civ) continue;
+    if (!(B instanceof Brain) || !o.alive || o.team === srcTeam || o === src || o.civ || B.deafT > G.time) continue;
     const D = o.eye.distanceTo(pos),
       r = rad * B.sk.hear;
     if (D > r) continue;
@@ -879,7 +880,11 @@ export class Brain {
       if (e.src?.team && e.src.team !== o.team) learn(this, e.src, e.p, { err: e.er, conf: e.kind === 'shot' ? 0.8 : 0.6, src: 'hear' });
       else this.sus = { pos: e.p, t: now, kind: e.kind };
       if (e.kind === 'plant' || e.kind === 'defuse') this.objT = now;
-      if (!this.target && !this.lockAim) this.glanceT = angleTo(o.eye, e.p, this.glance) ? now + R(0.8, 1.8) : 0;
+      if (!this.target && !this.lockAim) {
+        // his head and his gun go round to it: to the doorway it comes through, or to the wall it is behind
+        if (!angleTo(o.eye, e.p, this.glance)) this.glance.copy(e.p).y += 1.2;
+        this.glanceT = now + R(1.6, 3);
+      }
     }
   }
   // look around for what has changed: holes, boards that are gone, people on the floor
@@ -989,7 +994,35 @@ export class Brain {
     rattled(this, 0.3 + amt / 160);
     bark(this.op, 'hurt');
   }
-  onStun() {
+  /** a light straight in his eyes: he knows where it comes from, not much more. He flinches, holds his fire for a moment, turns his face away or ducks */
+  dazzled(m, g) {
+    const o = this.op,
+      now = G.time;
+    if (o.stunT > 0 || o.civ || o.downed || G.match.phase !== 'action') return;
+    if (this.calm) G.job.wake(this, 'light', m.pos);
+    this.alert = 1;
+    const L = o.pos.distanceTo(m.pos),
+      er = 0.4 + L * 0.07;
+    if (!this.seen.get(m)?.spotted) learn(this, m, a.set(m.pos.x + R(-er, er), m.pos.y, m.pos.z + R(-er, er)), { err: er, conf: 0.9, src: 'light' });
+    if (now < (this.dazN || 0)) return;
+    const first = now - (this.dazzT || -99) > 5;
+    this.dazzT = now;
+    this.dazN = now + R(1.3, 2.6);
+    this.kick(0.12 + 0.16 * g);
+    this.pause = Math.max(this.pause || 0, now + R(0.3, 0.7) * (first ? 1.3 : 0.7));
+    this.burst = 0;
+    this.avertT = now + R(0.35, 0.85);
+    this.avertY = pick([-1, 1]) * R(0.35, 0.8);
+    this.strafeT = 0; // out of the beam, if there is somewhere to go
+    if (rnd() < 0.4) this.duckT = now + R(0.4, 0.9);
+    if (first) bark(o, 'dazzled');
+  }
+  onStun(sec, kind) {
+    if (kind === 'flash') {
+      this.ears.length = 0; // he hears nothing either
+      this.deafT = G.time + sec + 1;
+      this.dazeT = G.time + sec + 2.4; // and what comes back first is a blur
+    }
     if (this.calm) G.job.wake(this, 'blast');
     this.target = null;
     this.seen.clear();
@@ -1051,7 +1084,7 @@ export class Brain {
           }
           if (vis) {
             const nm = Math.hypot(n.vel.x, n.vel.z),
-              L = clamp(0.35 + lightAt(n.pos) * 0.8, 0.4, 1) * lampShown(o, n, D) * (1 - 0.45 * (this.glare || 0));
+              L = clamp(0.35 + lightAt(n.pos) * 0.8, 0.4, 1) * lampShown(o, n, D) * (1 - 0.85 * (this.glare || 0));
             const mate = G.squad?.drill?.(o, 'see') || (pl && pl !== n && o.team === pl.team && pl.alive && pl.pos.distanceTo(n.pos) < 13 ? 0.68 : 1);
             s.aw +=
               (dt / this.sk.react) *
@@ -1199,6 +1232,8 @@ export class Brain {
     const hot = !this.dug && !late(o) && this.fightNear();
     if (hot) add('assist', 0.96, hot, 'as' + hot.op.id);
     if (this.sus && !con && now - this.sus.t < 5 && this.sus.pos.distanceTo(o.pos) < 9 && !(o.team === 'attack' && this.sus.kind === 'blast')) add('check', 0.6, this.sus, 'sus' + this.sus.t.toFixed(1));
+    // he only hears somebody: feet still, eyes and gun on where it comes from
+    if (G.job && o.team === 'defend' && con?.snd && now - con.t < 5 && !this.press && con.pos.distanceTo(o.pos) < 18) add('check', 0.62, con, 'ear' + con.op.id);
     if (!G.squad?.goal?.(this, add)) o.team === 'attack' ? this.attackGoals(add, P, M) : this.defendGoals(add, P, M); // orders come first
     opt.sort((x, y) => y.u - x.u);
     if (opt.length) this.set(opt[0]);
@@ -1385,7 +1420,7 @@ export class Brain {
     }
     if (G.rescue?.on && G.rescue.goals(this, add)) return;
     let hot = 0;
-    for (const k of this.mem.values()) if (standing(k.op) && now - k.t < 6 && inSite(k.pos)) hot++;
+    for (const k of this.mem.values()) if (standing(k.op) && !k.snd && now - k.t < 6 && inSite(k.pos)) hot++; // seen there. A noise alone brings nobody running
     if (now - (this.objT || -9) < 7) add('deny', 0.98); // I heard them planting
     else if (hot && !inSite(o.pos) && this.near(5) + hot > 1) add('retake', 0.72);
     add('hold', 0.5);
@@ -1533,7 +1568,10 @@ export class Brain {
       // something fell, broke or went off over there: weapon on it, feet still. It takes more than a noise to give up a good place
       const q = g.data;
       this.stop();
-      this.watch = angleTo(o.eye, q.pos, (s.w ||= new V())) || q.pos;
+      if (!(G.time < s.wt)) {
+        s.wt = G.time + 0.35;
+        this.watch = angleTo(o.eye, q.pos, (s.w ||= new V())) || s.w.copy(q.pos).setY(q.pos.y + 1.2);
+      }
       this.wantC = o.index % 2;
       if (G.time - g.t > 1.6 + this.sk.calm * 1.5) this.sus = null;
       return;
@@ -2522,32 +2560,38 @@ export class Brain {
       ty = o.aimY + Math.sin(this.ex * 2.3) * 1.2;
       tp = Math.sin(this.ex * 1.7) * 0.3;
       stiff = 14;
+      up = o.stunKind === 'flash' ? 0.25 : 1; // the gun sinks, his hands want to his eyes
     } else if (n) {
       // delayed tracking of the visible body part plus a wandering error that settles over time
       const P = this.seen.get(n)?.part;
       this.part === 'head' || P === 'head' ? a.copy(n.eye) : P === 'low' ? a.set(n.pos.x, n.pos.y + (n.downed ? 0.2 : 0.6), n.pos.z) : chest(n, a);
       if (P === 'chest' && this.part !== 'head') a.y += 0.06;
-      this.tp.lerp(a, 1 - Math.exp(-dt / sk.lag));
+      const gl = this.glare || 0;
+      this.tp.lerp(a, 1 - Math.exp(-dt / (sk.lag * (1 + 2.5 * gl))));
       face(this.tp);
       const D = o.pos.distanceTo(n.pos),
         sp = Math.hypot(n.vel.x, n.vel.z) / PACE,
         own = Math.hypot(o.vel.x, o.vel.z) / PACE,
         pl = G.player?.op,
         mate = G.squad?.drill?.(o, 'aim') || (pl && pl.alive && pl.team === o.team && pl.pos.distanceTo(n.pos) < 12 ? 1.5 : 1);
-      const fl =
+      let fl =
         sk.e1 *
         (n.isPlayer ? 1 : 1.75) *
         (1 + clamp(D - 10, 0, 12) * 0.14) *
         (1 + sp * 0.16 + own * 0.16 + this.supp * 1.1 + (G.time - (this.hurtT || -9) < 0.6 ? 1 : 0)) *
         mate *
-        (1 + 2.2 * (this.glare || 0)) * // blinded
         (o.crouch > 0.5 ? 0.85 : 1);
-      this.err += (fl - this.err) * (1 - Math.exp(-sk.settle * dt));
+      fl += gl * 0.27 * clamp(sk.e1 / 0.0145, 0.75, 1.3); // blinded: he shoots at the light, more or less
+      this.err += (fl - this.err) * (1 - Math.exp(-(fl > this.err && gl > 0.2 ? 11 : sk.settle) * dt));
       const w = this.ex * 2.6;
       ty += this.err * (Math.sin(w) * 0.75 + Math.sin(w * 2.37 + 1) * 0.5);
       tp += this.err * (Math.cos(w * 1.21) * 0.55 + Math.sin(w * 1.9 + 2) * 0.3);
-      stiff = sk.stiff;
-      ads = D > 3.2 ? 1 : 0.4;
+      if (G.time < (this.avertT || 0)) {
+        ty += this.avertY * gl;
+        tp -= 0.16 * gl;
+      }
+      stiff = sk.stiff * (1 - 0.5 * gl);
+      ads = (D > 3.2 ? 1 : 0.4) * (1 - 0.7 * gl);
     } else if (this.droneT && this.droneS && G.time > this.droneS - 0.35 && !o.job) {
       face(a.copy(this.droneT).setY(this.droneT.y + 0.08));
       const w = this.ex * 3.1;
@@ -2735,7 +2779,7 @@ export class Brain {
     // the Gunsmith gives recoil in degrees per shot (src/arsenal/rules.js); the muzzle climbs by that much, not by that many radians
     this.recP += (st.recoilV ?? 0.7) * DEG * R(0.5, 0.85);
     this.recY += (st.recoilH ?? 0.23) * DEG * R(-1, 1);
-    if (this.burst <= 0) this.pause = G.time + (R(0.13, 0.42) * (D > 10 ? 1.4 : 0.8) * (n && busy(n) ? 0.5 : 1)) / this.sk.burst;
+    if (this.burst <= 0) this.pause = G.time + (R(0.13, 0.42) * (D > 10 ? 1.4 : 0.8) * (n && busy(n) ? 0.5 : 1) * (1 + 1.4 * (this.glare || 0))) / this.sk.burst;
   }
 }
 const DEG = Math.PI / 180;

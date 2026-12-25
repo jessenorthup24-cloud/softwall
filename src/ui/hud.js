@@ -566,6 +566,7 @@ const BARK = {
     kill: ['Got one', 'Target down', 'That one is done'],
     hurt: ['I am hit', 'Taking fire'],
     stunned: ['Cannot see', 'I am blind'],
+    dazzled: ['That light!', 'Cannot see a thing'],
   },
   BICON = {
     breaching: 'breach',
@@ -578,6 +579,7 @@ const BARK = {
     reload: 'reload',
     hurt: 'plus',
     stunned: 'flash',
+    dazzled: 'flash',
     contact: 'target',
   };
 // phase banner: lands, holds just over a second, then folds up into the objective tag under the compass

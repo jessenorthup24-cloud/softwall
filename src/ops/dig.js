@@ -53,7 +53,7 @@ export function inFight(B, con) {
   // somebody he has seen himself, or who is all but in the room. What he only hears further off makes him look, not run
   const D = con.pos.distanceTo(o.pos),
     age = now - con.t;
-  if (hurt || (age < 2.5 && now - con.seenT < 2.5 && con.src !== 'call' && D < 18) || (age < 1.5 && D < 7 && con.err < 2 && Math.abs(con.pos.y - o.pos.y) < 1.5)) {
+  if (hurt || (age < 2.5 && now - con.seenT < 2.5 && con.src !== 'call' && D < 18) || (age < 1.5 && D < (con.snd ? 2.5 : 7) && con.err < 2 && Math.abs(con.pos.y - o.pos.y) < 1.5)) {
     B.digOn = con;
     return true;
   }

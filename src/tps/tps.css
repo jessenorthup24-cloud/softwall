@@ -9,15 +9,22 @@
 .t3block.on{visibility:visible}
 .t3block svg{position:absolute;width:1.9rem;height:1.9rem;left:-.95rem;top:-.95rem;overflow:visible}
 .t3block path{stroke:#ff5140;stroke-width:3;stroke-linecap:round;fill:none;paint-order:stroke;filter:drop-shadow(0 0 1px #120c08) drop-shadow(0 0 1px #120c08)}
-.t3scope{position:absolute;inset:0;visibility:hidden;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0 41vmin,rgba(4,4,5,.75) 42.5vmin,#040405 44.5vmin)}
+.t3scope{position:absolute;inset:0;overflow:hidden;visibility:hidden;pointer-events:none}
 .t3scope.on{visibility:visible}
-.t3scope i{position:absolute;background:rgba(8,8,9,.92)}
-.t3scope i:nth-child(1){left:calc(50% - 43vmin);width:86vmin;top:50%;height:1px;-webkit-mask:linear-gradient(90deg,#000 48.6%,transparent 48.6% 51.4%,#000 51.4%);mask:linear-gradient(90deg,#000 48.6%,transparent 48.6% 51.4%,#000 51.4%)}
-.t3scope i:nth-child(2){top:calc(50% - 43vmin);height:86vmin;left:50%;width:1px;-webkit-mask:linear-gradient(#000 48.6%,transparent 48.6% 51.4%,#000 51.4%);mask:linear-gradient(#000 48.6%,transparent 48.6% 51.4%,#000 51.4%)}
-.t3scope::before,.t3scope::after{content:'';position:absolute;background:repeating-linear-gradient(90deg,rgba(8,8,9,.9) 0 1px,transparent 1px 4vmin);left:calc(50% - 20vmin);width:calc(40vmin + 1px);top:calc(50% - .6vmin);height:1.2vmin}
-.t3scope::after{background:repeating-linear-gradient(rgba(8,8,9,.9) 0 1px,transparent 1px 4vmin);top:50%;height:calc(28vmin + 1px);left:calc(50% - .6vmin);width:1.2vmin}
-.t3scope u{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#ff3d26}
-.t3scope[data-k=nv] u{background:#8dff6a}
+.t3scope>*{position:absolute;left:50%;top:50%}
+/* the shadow at the edge of the picture. It slides when his eye is not quite behind the glass */
+.t3scope .eye{width:240vmax;height:240vmax;margin:-120vmax;background:radial-gradient(circle,transparent 0 35vmin,rgba(2,3,5,.30) 38.5vmin,rgba(2,3,4,.86) 42vmin,#020203 45vmin);will-change:transform}
+/* coated glass: darker and bluer to the rim, a hair of colour fringe, one soft reflection */
+.t3scope .coat{width:86vmin;height:86vmin;margin:-43vmin;border-radius:50%;background:radial-gradient(circle,transparent 0 60%,rgba(16,26,44,.20) 66%,rgba(88,48,150,.22) 69.2%,rgba(40,150,130,.20) 70%,transparent 70.7%),radial-gradient(60% 34% at 34% 13%,rgba(150,205,225,.085),transparent 70%),radial-gradient(44% 22% at 68% 90%,rgba(190,120,230,.07),transparent 72%)}
+/* the eyepiece round it, out of focus, and the dark beyond */
+.t3scope .rim{inset:0;left:0;top:0;background:radial-gradient(circle at 50% 50%,transparent 0 42.4vmin,#010102 43vmin 44vmin,#15171a 45.2vmin,#0b0c0e 46.6vmin,#22252a 47.6vmin,#121416 49vmin,#08090a 52vmin,rgba(4,4,5,.985) 60vmin,#030304 90vmin)}
+.t3scope .rim::after{content:'';position:absolute;inset:0;background:linear-gradient(155deg,rgba(150,175,205,.16),transparent 38%,transparent 72%,rgba(120,140,170,.05));-webkit-mask:radial-gradient(circle at 50% 50%,transparent 44vmin,#000 46vmin 48.5vmin,transparent 52vmin);mask:radial-gradient(circle at 50% 50%,transparent 44vmin,#000 46vmin 48.5vmin,transparent 52vmin)}
+.t3scope svg{width:86vmin;height:86vmin;margin:-43vmin;fill:none;stroke:#07080a;stroke-linecap:butt}
+.t3scope .lit{stroke:#ff3a22;filter:drop-shadow(0 0 .5vmin rgba(255,60,30,.75))}
+.t3scope .lit.f{stroke:none;fill:#ff3a22}
+.t3scope[data-k=nv] .lit{stroke:#8dff6a}.t3scope[data-k=nv] .lit.f{stroke:none;fill:#8dff6a}
+.t3scope g{display:none}
+.t3scope[data-r=prism] .r1,.t3scope[data-r=scope] .r2,.t3scope[data-r=mil] .r3{display:inline}
 .hp{position:relative}
 .t3fig{position:absolute;left:0;bottom:calc(100% + .5rem);width:2.7rem;height:3.9rem;opacity:0;transition:opacity .4s;pointer-events:none}
 .t3fig.on{opacity:.95}

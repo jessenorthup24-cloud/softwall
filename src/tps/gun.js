@@ -9,7 +9,7 @@ import { cam3 } from './camera.js';
 import { eyes } from './eyes.js';
 import { acts } from './acts.js';
 import { FAMILIES } from '../arsenal/data.js';
-import { feelOf, climb, rest, open } from './feel.js';
+import { feelOf, climb, rest, open, hop } from './feel.js';
 const V = THREE.Vector3,
   D = Math.PI / 180,
   a = new V(),
@@ -319,6 +319,8 @@ const dry = () => {
   G.emit('dw:empty', { op: G.player.op, gun: cur()?.def });
 };
 /** called by the hold's own shoot(): the round is out of the magazine, the action is running, now the bullets */
+const off0 = { x: 0, y: 0 }, // how far the last round was off the line of the pattern, and this one
+  off1 = { x: 0, y: 0 };
 export function playerFire(h) {
   const P = G.player,
     g = cur(),
@@ -395,7 +397,17 @@ export function playerFire(h) {
     zk = 1 / Math.pow(Math.max(1, lerp(1, st.zoom, gun.ads)), 0.35);
   // it leans to one side for a few rounds, then to the other: a pattern to learn, and never quite the same twice
   drift = clamp(drift * 0.72 + (Math.random() - 0.5) * 1.1, -1, 1);
-  P.recoil(climb(st.recoilV) * (F.up || 1) * D * pt[1] * kk * zk * (0.88 + Math.random() * 0.24), -st.recoilH * F.side * D * (pt[0] + drift * 0.8) * kk * zk, rest(st.rpm), shotN + 1);
+  // on top of that line every round jumps somewhere of its own
+  const line = climb(st.recoilV) * (F.up || 1) * pt[1] * (0.88 + Math.random() * 0.24);
+  hop(st, FAMILIES[g.spec.family]?.st, shotN, off0, off1);
+  P.recoil(
+    Math.max(-0.4 * line, line + off1.y - off0.y) * D * kk * zk,
+    -(st.recoilH * F.side * (pt[0] + drift * 0.8) + off1.x - off0.x) * D * kk * zk,
+    rest(st.rpm),
+    shotN + 1
+  );
+  off0.x = off1.x;
+  off0.y = off1.y;
   // and the jolt that is over at once, the first round of a burst harder
   const soft = st.suppressed ? 0.8 : 1,
     K = (shotN ? 1 : 1.3) * zk * one * soft * lerp(1, 0.85, gun.ads);

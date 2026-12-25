@@ -248,7 +248,8 @@ export const eyes = {
       ret.mesh.renderOrder = 20;
       G.vmScene.add(ret.mesh);
     }
-    if (h.gun) arm(h.gun.id);
+    if (!h.gun) return void (G.vmVisible = false); // nothing in his hands: between two guns, or he has just lost it
+    arm(h.gun.id);
     G.vmVisible = true;
     this.gun(dt, P, h);
     this.arms(dt, P, h);
@@ -500,13 +501,15 @@ export const eyes = {
       k = 2;
     M.scale.set(r[0] * k, r[1] * k, 1);
     M.quaternion.copy(cam).multiply(qb);
+    ret.u.uAx.value.set(1, 0, 0).applyQuaternion(M.quaternion);
+    ret.u.uAy.value.set(0, 1, 0).applyQuaternion(M.quaternion);
+    ret.u.uTube.value.set(s.fr?.[0] || r[0], s.fr?.[1] || r[1], clamp(s.len || 0.03, 0.004, wide ? 0.07 : 0.12), wide ? 1 : 0);
     ret.u.uL.value.set(r[0], r[1], s.rect ? 1 : 0, 0);
     const th = Math.tan((G.vmCamera.fov * D) / 2);
     c.copy(Z1).applyQuaternion(qb);
     ret.u.uOff.value.set((c.x / th) * lerp(1, 0.1, ae), (c.y / th) * lerp(1, 0.1, ae));
     ret.u.uM.value.set(KIND[s.kind] || 1, s.mag ? ae : wide ? 0 : 0.3 + 0.7 * ae, th, 0);
-    ret.u.uSh.value.set(((d3.x + c.x * 0.02) / r[0]) * 0.5 * ae, (d3.y / r[1]) * 0.5 * ae);
-    // dark glass until he brings it to his eye, clear well before the sight is in the middle. While dark, the gun in front of it covers it
+    // coated glass until he brings it to his eye, clear well before the sight is in the middle. While dark, the gun in front of it covers it
     ret.u.uDark.value = 1 - (z >= 2.2 ? smooth((ae - 0.3) / 0.45) : smooth((ae - 0.1) / 0.45)); // a scope clears as its own picture comes up
     ret.mat.depthTest = ae < (z >= 2.2 ? 0.75 : 0.55);
     if (info.st.nv) ret.u.uRet.value.set(0.25, 1, 0.35);

@@ -4,6 +4,7 @@ import { litMaterial } from '../core/materials.js';
 import { geo, loadFamily } from './assets.js';
 import { place, stats, key } from './rules.js';
 import { FINISHES, FAMILIES } from './data.js';
+import { GLASS_GLSL } from './glass.js';
 export const MAXB = 14;
 const V3 = THREE.Vector3,
   M4 = THREE.Matrix4,
@@ -22,7 +23,7 @@ export const lensUniforms = () => ({
   uLensR: { value: new THREE.Vector4(0.01, 0.01, 0, 0) },
   uLensD: { value: 9 },
 });
-const FH = `${LENS_HEAD} varying vec3 vR; varying vec4 vA; uniform vec4 uFin; uniform vec3 uC0,uC1,uC2,uC3; uniform vec2 uGlow; uniform float uLum, uVm; uniform vec3 uFade;
+const FH = `${LENS_HEAD} ${GLASS_GLSL} varying vec3 vR; varying vec4 vA; uniform vec4 uFin; uniform vec3 uC0,uC1,uC2,uC3; uniform vec2 uGlow; uniform float uLum, uVm; uniform vec3 uFade;
 float bay(vec2 p){ p=mod(floor(p),4.); vec2 q=mod(p,2.), r=floor(p*.5); return (mod(q.x+q.y,2.)*2.+q.y+.25*(mod(r.x+r.y,2.)*2.+r.y)+.125)/4.; }
 float h3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
 float vn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
@@ -30,8 +31,9 @@ const FA = `{
   int cl = int(vA.y+.5); int fl = int(vA.w+.5); gloss = vA.z*.0021;
   ${LENS_CLIP}
   if(uFade.z>0.){ float df=length(vW-cameraPosition), a=1.-uFade.z*(1.-smoothstep(uFade.x,uFade.y,df)); if(a<.999 && bay(gl_FragCoord.xy)>=a) discard; }
+  alb.rgb = max(alb.rgb, vec3(.011,.0115,.013)); // no part is a hole in the picture
   if(cl==1) alb.rgb = mix(vec3(dot(alb.rgb,vec3(.3,.6,.1))), alb.rgb, .80)*.70;
-  if(cl==2){ if(alb.a<.5) alb = vec4(.0035,.0042,.006,1.); /* a pane without paint is dark glass, not a hole */ else alb.rgb = mix(alb.rgb, vec3(.02,.05,.07), .6); gloss = .9; }
+  if(cl==2){ if(alb.a<.5) alb = vec4(.006,.0075,.010,1.); /* a pane without paint is dark inside, not a hole */ else alb.rgb = mix(alb.rgb, vec3(.02,.05,.07), .6); gloss = .9; }
   else if(cl==3){ emis = uGlow.x*4.+.12; } else if(cl==4){ emis = uGlow.y*5.+.05; } else if(cl==5) emis = .7;
   else if(cl==0 && uFin.x>.5 && fl<2){
     float L = dot(alb.rgb, vec3(.2126,.7152,.0722)), warm = step(alb.b*2.1+.004, max(alb.r,alb.g)); vec3 T;
@@ -78,6 +80,8 @@ export function gunMaterial(f, fam, finish, bones, world = false) {
     vertBody: bones ? VB : VB1,
     fragHead: FH,
     fragAlbedo: FA,
+    // the shine of a lens. It bulges: across the bore by where the point is, and a little up and down
+    fragLight: `if(int(vA.y+.5)==2){ vec3 sd = normalize(cross(n, vec3(0.,1.,.001))), q = sd*clamp(vR.x*38.,-1.,1.); c += coating(vW, -V, normalize(n+q*.42), normalize(n-q*.3), abs(vR.x)*45.); }`,
   });
 }
 const tv = new V3(),
@@ -238,6 +242,7 @@ function sightOf(A, st) {
     S.pos = ap(o, rear[1]);
     S.front = ap(o, front[1]);
     S.r = [rear[2][0] / 2, rear[2][1] / 2];
+    S.fr = [front[2][0] / 2, front[2][1] / 2];
     S.rect = /hs_glass|md_lens|ed_lens/.test(rear[0]);
     S.slot = 'optic';
     S.bone = o.bones[0];

@@ -62,6 +62,11 @@ Both squads run on the same brain (`src/ops/ai.js`): it sees, hears and remember
 
 None of this knows the house: it reads rooms, doors and cover from the map.
 
+### What takes their senses
+- **A light in the eyes** (`src/lamps/bots.js`, `Brain.dazzled`): he flinches, turns his face away or ducks, fires late and wide at where it comes from. By day too.
+- **A flashbang** (`flashAt` in `src/game/gadgets.js`): blind and deaf for up to four seconds, then a blur for two more. With his back to it, or round a corner, less.
+- **A noise** turns his head and his gun, not his feet. Only what somebody has seen brings others (`snd` in `src/ops/know.js` marks what was only heard).
+
 ## Huntdown
 `src/hunt`: the building is full of men, spread over all of its rooms (`places` in `foes.js`). Clear them, set the defuser, hold for a minute. Alone (`solo`) or with
 the squad. How many, how sharp and how many come afterwards is in `TUNE` in `src/hunt/index.js`. They are the guards of the rescue until they notice something;
@@ -71,6 +76,11 @@ only for sieges.
 ## How the guns feel
 `src/tps/feel.js`: climb, sideways pull, how far the aimed cone opens while the trigger is held, how much of the climb his arms take back, the jolt of the picture and of
 the gun, per class. The guns' own strength is in `src/arsenal/data.js`. Bots do not use it, so tuning it leaves the difficulty of their shooting alone.
+A gun keeps its general pattern, but every round lands somewhere off that line (`hop()`): that part cannot be learned, only built away. In the Gunsmith it is
+"Recoil jump" (`j` in `src/arsenal/data.js`): grips, handstops, brakes, stocks and bipods take from it, short barrels and folding stocks add to it.
+
+Lenses are one material (`src/arsenal/glass.js`): the room reflected in coated glass. At rest a sight is a tube one looks into (`src/tps/sight.js`); the picture through a
+magnified scope with its eyepiece, its marks and the shadow that slides in is `.t3scope` in `src/tps/hud.js` and `tps.css`.
 
 ## Voices and music
 All of it was recorded or composed by people who gave it away under CC0: `CREDITS.md` says who. No synthetic speech. `tools/voice/build.py` cuts the

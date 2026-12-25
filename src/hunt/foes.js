@@ -163,7 +163,8 @@ function press(B, k) {
       c = nav.cell(a.set(at.x + R(-e, e), at.y, at.z + R(-e, e)), 4, true);
     s.p = c >= 0 ? nav.pos(c) : at.clone();
   }
-  B.move(s.p, D > 10 ? 5 : 3, { danger: 0.7, loose: 1.4 });
+  // the last ones come looking for us on their toes. Only for the bomb do they run
+  B.move(s.p, H.stage === 'clear' && k === 'press' ? 2.2 : D > 10 ? 5 : 3, { danger: 0.7, loose: 1.4 });
   B.careful = D < 10;
   if (B.arrived) B.sweep();
 }
