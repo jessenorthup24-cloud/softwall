@@ -571,6 +571,7 @@ export function stats(spec) {
     light,
     single: ['pump', 'lever'].includes(D.action) || !!D.tube, // loaded round by round
     tube: !!D.tube,
+    self: !!D.ways?.[b.modes[0]]?.self,
   };
   if (spec.family === 'breakaction') s.mag = 2;
   const bar = (x, a, z) => clamp((x - a) / (z - a), 0.04, 1);
@@ -586,6 +587,17 @@ export function stats(spec) {
   if (cacheS.size > 300) cacheS.clear();
   cacheS.set(k, s);
   return s;
+}
+/** The numbers of a gun that works in more than one way (family.ways: mode -> factors), in one of its modes. Every other gun: the same object */
+export function inMode(st, mode) {
+  const w = FAMILIES[st.family]?.ways?.[mode];
+  if (!w || mode === st.modes[0]) return st;
+  const c = (st.by ||= {});
+  if (!c[mode]) {
+    c[mode] = { ...st, by: undefined, self: !!w.self };
+    for (const k in w) if (typeof w[k] === 'number') c[mode][k] = k === 'rpm' ? Math.round(st[k] * w[k]) : st[k] * w[k];
+  }
+  return c[mode];
 }
 /** the same gun with a light and a laser on it, if there is a free place for them and nothing else has to come off */
 export function withLamp(spec) {

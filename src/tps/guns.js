@@ -98,8 +98,9 @@ function define(spec, U) {
   const m = { ...e, R: e.R, L: e.L, M: e.M };
   // ---- hands
   if (H.r) {
-    const D = turnM(m2.copy(H.r.M).multiply(new M4().copy(r.h.r.M).invert())).clone();
-    m.R = moved(e.R, D);
+    const w = refs[EXTRA[fam]?.hand]?.[0] || r, // some take the grip pose from another family than everything else
+      D = turnM(m2.copy(H.r.M).multiply(new M4().copy(w.h.r.M).invert())).clone();
+    m.R = moved(w.e.R, D);
   }
   const ls = H.l?.s || 'underhand';
   if (ls === 'pistol_support') m.L = moved(e.L, turnM(new M4().copy(H.r.M).multiply(new M4().copy(r.h.r.M).invert())));
@@ -114,7 +115,7 @@ function define(spec, U) {
       // anywhere along the barrel is fine: keep Deadweight's reach unless the part is shorter, but follow its height
       const z = -H.l.M.elements[14];
       d[0] = 0;
-      d[2] = q.f === fam ? Math.min(0, z + 0.02 - q.e.L.p[2]) : clamp(z - 0.06, 0.2, 0.36) - q.e.L.p[2];
+      d[2] = q.f === fam ? Math.min(EXTRA[fam]?.reach || 0, z + 0.02 - q.e.L.p[2]) : clamp(z - 0.06, 0.2, 0.36) - q.e.L.p[2];
     }
     m.L = { ...q.e.L, p: q.e.L.p.map((v, i) => v + d[i]) };
   }
@@ -211,6 +212,9 @@ function define(spec, U) {
     pellets: st.pellets,
     reload: st.reload,
     shells: !!st.single,
+    self: st.self, // a pump gun that also works by itself: in this mode it does (hold.js)
+    bolt: EXTRA[fam]?.bolt, // and how far bolt and forend travel
+    stroke: EXTRA[fam]?.stroke,
     mode: 'semi',
     zoom: st.zoom,
     spread: Math.max(0.0006, st.spreadAds * 0.6),

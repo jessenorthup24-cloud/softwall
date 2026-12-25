@@ -329,6 +329,7 @@ export class Hold {
       if (e === 'shell') {
         g.ammo++;
         g.reserve--;
+        if (g.self && g.ammo === 1) emit('mech', { char: this.c, gun: g, kind: 'bolt', point: this.at(t0) }); // the bolt was open and closes on it
       }
     }
     if (r.t >= 1) {
@@ -669,7 +670,7 @@ export class Hold {
       L.p.set(s.p);
       L.q.set(s.q);
       L.a.set(s.a);
-      if (this.m.pump) L.p[2] -= this.m.pump * 0.095;
+      if (this.m.pump) L.p[2] -= this.m.pump * (g.stroke || 0.095);
     }
     if (this.lb < 1) {
       this.lb = Math.min(1, this.lb + dt / 0.2);
@@ -980,7 +981,8 @@ export class Hold {
       const l = g.act === 'slide' ? 0.045 : 0.04;
       m.slide = pulse(s, 0, l * 0.35, l * 0.45, l * 1.4);
       if (g.act === 'slide' && g.ammo === 0 && !this.rl) m.slide = 1;
-    } else m.slide = 0;
+    } else if (g.self) m.slide = g.ammo === 0 ? 1 : pulse(s, 0, 0.035, 0.05, 0.13); // open on an empty tube
+    else m.slide = 0;
     if (g.act === 'revolver') {
       m.cyl += (m.cylT - m.cyl) * Math.min(1, dt * 22);
       m.hammer = s < 0.05 ? 0 : 0;
@@ -1054,12 +1056,12 @@ export class Hold {
     if (g.mode === 'burst') {
       if (--this.burst <= 0) this.wait = 0.2;
     }
-    if (g.act === 'pump' || g.act === 'lever' || g.act === 'bolt') {
+    if ((g.act === 'pump' && !g.self) || g.act === 'lever' || g.act === 'bolt') {
       this.cyc = 0;
     }
     if (g.act === 'revolver') this.m.cylT += (2 * Math.PI) / g.mag;
     (G.fire || fire)(this);
-    if (g.act === 'slide' || g.act === 'gas') emit('casing', { char: c, gun: g, p: this.op, q: this.oq, v: c.root });
+    if (g.act === 'slide' || g.act === 'gas' || g.self) emit('casing', { char: c, gun: g, p: this.op, q: this.oq, v: c.root });
     this.punch();
   }
   /** recoil: a shove along the bore and a lever arm about the grip. Direction wanders by itself, never the same pattern twice */
@@ -1243,7 +1245,8 @@ export class Hold {
     M.part('trigger', 0, 0, -0.004 * (m.trig || 0), g.family === 'Revolver' ? 0.35 * (m.trig || 0) : 0);
     if (act === 'slide') M.part('slide', 0, 0, -0.036 * Math.max(m.slide, m.charge));
     else if (act === 'gas') M.part('charge', 0, 0, -0.062 * m.charge - (g.family === 'AK_Rifle' ? 0.055 * m.slide : 0));
-    if (act === 'pump') M.part('pump', 0, 0, -0.095 * m.pump);
+    if (act === 'pump') M.part('pump', 0, 0, -(g.stroke || 0.095) * m.pump);
+    if (g.bolt) M.part('charge', 0, 0, -g.bolt * Math.max(m.slide, m.charge, m.pump)); // in its port, whoever moves it
     if (act === 'lever') {
       M.part('lever', 0, 0, 0, -0.85 * m.lever);
       M.part('charge', 0, 0, -0.075 * m.charge);
