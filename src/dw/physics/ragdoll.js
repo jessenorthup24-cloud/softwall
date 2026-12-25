@@ -2186,7 +2186,9 @@ class Body {
       lx = Math.cos(y),
       lz = -Math.sin(y),
       up = A.up,
-      r = 0.36 + 0.16 * up;
+      r = 0.52,
+      H = A.hand.R,
+      pull = (1 - up) * (1 - smooth(0, 1, A.back)); // crawling, this arm works too: fist and elbow on the floor, the gun still where he looks
     let dx = im.aim[0] - w[a],
       dy = im.aim[1] - w[a + 1],
       dz = im.aim[2] - w[a + 2];
@@ -2199,12 +2201,12 @@ class Body {
     armTo(
       o,
       'R',
-      w[a] + dx * r + lx * 0.06,
-      Math.max(this.gy + 0.14, w[a + 1] + dy * r - 0.1 * (1 - up)),
-      w[a + 2] + dz * r + lz * 0.06,
-      -lx * 0.5,
-      -1,
-      -lz * 0.5,
+      w[a] + (dx * r + lx * 0.06) * (1 - pull) + (H.x - w[a]) * pull,
+      Math.max(this.gy + 0.1, w[a + 1] + (dy * r - 0.06 * (1 - up)) * (1 - pull) + (H.y + 0.1 - w[a + 1]) * pull),
+      w[a + 2] + (dz * r + lz * 0.06) * (1 - pull) + (H.z - w[a + 2]) * pull,
+      -lx * (0.5 + 0.5 * pull),
+      -1 + 0.75 * pull,
+      -lz * (0.5 + 0.5 * pull),
       0.93,
       q,
       k,
