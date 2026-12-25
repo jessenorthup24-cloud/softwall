@@ -13,7 +13,9 @@ import { room, tip, TIP } from '../body/room.js';
 import { Reticle } from './sight.js';
 import { glass } from './glass.js';
 import { feelOf } from './feel.js';
+import { heft, flow } from '../core/weight.js';
 import { EXTRA } from '../arsenal/families/index.js';
+import { settings } from '../ui/settings.js';
 const V3 = THREE.Vector3,
   Q4 = THREE.Quaternion,
   D = Math.PI / 180,
@@ -66,6 +68,126 @@ const LOAD = {
   revolver: [0.0, 0.0, -0.14, -0.08, 0.2, -0.3],
   break: [-0.03, 0.0, -0.08, -0.05, 0.16, -0.16],
 };
+/* What the gun does while the hands work on it, on top of LOAD: [time, x, y, z, pitch, yaw, roll]. It gives when the magazine is pulled, is held up to be
+   looked into, takes the push of the new one, and turns over for the hand that goes to the bolt */
+const WORK = {
+  mag: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.14, 0.004, 0.004, 0, 0.03, 0, 0.03],
+    [0.2, 0, 0.006, 0, 0.05, 0, -0.03],
+    [0.28, 0.004, -0.02, 0.004, -0.09, 0.03, -0.12],
+    [0.47, -0.008, -0.012, 0.008, 0.05, 0.06, -0.2],
+    [0.66, -0.004, -0.008, 0.002, 0.05, 0.03, -0.12],
+    [0.76, 0, 0.016, -0.002, 0.11, 0, -0.03],
+    [0.86, 0, 0, 0, 0.02, -0.02, 0.05],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  magc: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.11, 0.004, 0.004, 0, 0.03, 0, 0.03],
+    [0.16, 0, 0.006, 0, 0.05, 0, -0.03],
+    [0.23, 0.004, -0.02, 0.004, -0.09, 0.03, -0.12],
+    [0.4, -0.008, -0.012, 0.008, 0.05, 0.06, -0.2],
+    [0.55, -0.004, -0.008, 0.002, 0.05, 0.03, -0.12],
+    [0.64, 0, 0.016, -0.002, 0.11, 0, -0.03],
+    [0.79, 0.012, -0.012, 0.01, -0.06, -0.06, 0.34],
+    [0.87, 0.012, -0.012, 0.028, -0.02, -0.08, 0.38],
+    [0.92, 0.006, -0.006, -0.008, -0.05, -0.04, 0.26],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  belt: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.12, 0, -0.004, 0.004, 0.04, 0, 0.02],
+    [0.3, 0.004, -0.014, 0.004, -0.05, 0.02, -0.05],
+    [0.5, -0.004, -0.01, 0.006, 0.03, 0.03, -0.08],
+    [0.68, 0, 0.01, 0, 0.06, 0, -0.02],
+    [0.88, 0, -0.012, 0, -0.05, 0, 0.02],
+    [0.95, 0.004, -0.004, 0.02, 0, -0.02, 0.05],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  shell: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.36, 0, -0.007, 0.002, -0.035, 0.01, -0.03],
+    [0.78, 0, 0.001, 0, 0.012, 0, 0.012],
+    [0.92, 0.001, 0.01, -0.004, 0.055, 0, 0.03],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  rev: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.12, 0, 0.006, 0, 0.06, 0, -0.1],
+    [0.27, 0.004, 0.03, 0.01, 0.5, 0.03, -0.12],
+    [0.4, 0, 0.004, 0.004, 0.05, 0.04, -0.08],
+    [0.72, 0, -0.004, 0, -0.12, 0.02, -0.05],
+    [0.88, -0.004, 0.004, 0, 0.03, 0, 0.16],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  brk: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.16, 0, -0.008, 0.004, -0.06, 0.02, -0.03],
+    [0.3, 0, 0.012, 0.012, 0.1, 0.03, -0.06],
+    [0.6, 0, -0.004, 0, 0, 0.02, -0.05],
+    [0.86, 0, 0.02, -0.002, 0.12, 0, 0.02],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+};
+// he looks his gun over: one side, the other, and back into the shoulder
+const OVER = {
+  dur: 4.2,
+  long: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.07, 0.006, -0.012, 0.006, -0.05, -0.05, 0.05],
+    [0.2, -0.05, 0.052, -0.05, 0.3, 0.86, -0.3],
+    [0.3, -0.054, 0.06, -0.05, 0.36, 0.95, -0.42],
+    [0.4, -0.05, 0.056, -0.052, 0.3, 0.9, -0.34],
+    [0.55, -0.1, 0.06, -0.06, 0.3, -0.72, 0.52],
+    [0.67, -0.104, 0.068, -0.06, 0.38, -0.84, 0.64],
+    [0.78, -0.1, 0.062, -0.06, 0.3, -0.76, 0.54],
+    [0.9, 0.004, -0.014, 0.01, -0.08, 0.05, -0.06],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  pistol: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.07, 0.004, -0.01, 0.006, -0.05, -0.05, 0.05],
+    [0.2, -0.05, 0.03, 0.09, 0.3, 1.0, -0.2],
+    [0.3, -0.05, 0.036, 0.09, 0.4, 1.1, -0.35],
+    [0.4, -0.05, 0.032, 0.09, 0.32, 1.04, -0.25],
+    [0.55, -0.07, 0.036, 0.08, 0.36, -0.75, 0.6],
+    [0.67, -0.072, 0.042, 0.08, 0.44, -0.86, 0.75],
+    [0.78, -0.07, 0.038, 0.08, 0.36, -0.78, 0.62],
+    [0.9, 0.004, -0.012, 0.01, -0.08, 0.05, -0.06],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+};
+/* A blow with the gun: it is drawn back over the shoulder, the stock comes round and through, stops dead in what it hits (src/tps/acts.js holds the clock)
+   and is pulled home. A pistol comes down from above */
+const BLOW = {
+  long: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.12, 0.04, -0.01, 0.03, 0.08, -0.14, 0.12],
+    [0.25, 0.09, -0.02, 0.07, 0.16, -0.32, 0.24],
+    [0.345, 0.05, 0.085, -0.21, 0.16, 1.62, 0.3],
+    [0.44, -0.08, 0.075, -0.24, 0.1, 2.0, 0.26],
+    [0.62, -0.07, -0.02, -0.06, 0.02, 0.9, 0.12],
+    [0.84, 0.004, -0.02, 0.014, -0.08, -0.05, -0.04],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+  pistol: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0.13, 0.03, 0.05, 0.05, 0.5, -0.1, 0.1],
+    [0.25, 0.05, 0.11, 0.09, 1.05, -0.15, 0.2],
+    [0.345, -0.07, -0.005, -0.16, -0.32, 0.34, 0.42],
+    [0.44, -0.13, -0.07, -0.13, -0.5, 0.5, 0.55],
+    [0.62, -0.05, -0.05, 0, -0.1, 0.2, 0.2],
+    [0.84, 0.004, -0.012, 0.01, 0.05, -0.03, -0.03],
+    [1, 0, 0, 0, 0, 0, 0],
+  ],
+};
+const F0 = [0, 0, 0, 0, 0, 0],
+  F1 = [0, 0, 0, 0, 0, 0],
+  F2 = [0, 0, 0, 0, 0, 0],
+  NIL = [0, 0, 0, 0, 0, 0];
+/** a value that is brought somewhere by hand: k stiffness, z how much of it swings (1 = not at all) */
+const ease = (s, to, k, z, dt) => spring(s, to, k, 2 * z * Math.sqrt(k), dt);
 const KIND = { dot: 1, holo: 2, prism: 3, scope: 4, mil: 5 };
 // Where the eye is while the hands do something else, in the frame of a standing man (up, forward): he looks down at work on the floor, and
 // the animations of src/tps/acts.js are made for his whole body, so each is brought to where it can be seen
@@ -100,7 +222,7 @@ const relief = (s, cls) =>
           ? 0.13
           : 0.185;
 const mk = () => ({ x: 0, v: 0 }),
-  K = { px: mk(), py: mk(), pz: mk(), rx: mk(), ry: mk(), rz: mk(), lx: mk(), ly: mk(), land: mk(), tilt: mk() };
+  K = { px: mk(), py: mk(), pz: mk(), rx: mk(), ry: mk(), rz: mk(), lx: mk(), ly: mk(), land: mk(), tilt: mk(), run: mk(), safe: mk(), one: mk(), work: mk(), hop: mk(), low: mk(), back: mk(), out: mk(), look: mk(), tuck: mk() };
 let on = false,
   view = null, // his arms
   who = null, // whose
@@ -112,11 +234,14 @@ let on = false,
   W = null, // the same in the world
   L = null, // what he sees of himself when he looks down
   sprintE = 0,
-  crouchE = 0,
   safeE = 0,
   vE = 0,
   oneE = 0,
   workE = 0,
+  crouchE = 0,
+  breath = 0,
+  over = null, // he looks his gun over: how far, 0..1
+  seated = false,
   wallE = 0,
   eyeH = [...EYE],
   lastYaw = 0,
@@ -226,6 +351,23 @@ export const eyes = {
   get on() {
     return on;
   },
+  /** how far the gun is still away from where it could be fired: carried on the run, being looked at */
+  get away() {
+    return on ? Math.max(sprintE, K.look.x) : 0;
+  },
+  /** the gun has met something that did not give way. x: how hard */
+  jar(x) {
+    K.pz.v += 1.5 * x;
+    K.rx.v -= 5 * x;
+    K.rz.v += 6 * x;
+    K.py.v += 0.35 * x;
+  },
+  /** look the gun over. false: leave it */
+  look(go = true) {
+    if (!go) over = null;
+    else if (over == null) over = 0;
+    return over != null;
+  },
   /** the frame is ready, the camera is where it belongs */
   update(dt) {
     const go = wanted();
@@ -275,61 +417,94 @@ export const eyes = {
     const pr = I.pistol ? 1 : 0,
       z = I.st.zoom,
       il = 1 - ae * 0.78,
-      Q = PUNCH[I.st.cls] || PUNCH.rifle;
-    // ---- what moves it: turning, steps, landing, the shot
-    K.lx.v += clamp(dy, -0.12, 0.12) * 14;
-    K.ly.v += clamp(dp, -0.12, 0.12) * 14;
-    spring(K.lx, 0, 110, 15, dt);
-    spring(K.ly, 0, 110, 15, dt);
-    const Lx = clamp(K.lx.x, -0.14, 0.14) * il,
-      Ly = clamp(K.ly.x, -0.14, 0.14) * il;
+      Q = PUNCH[I.st.cls] || PUNCH.rifle,
+      H = heft(I.st), // a heavy gun trails further behind and takes longer to come to rest
+      m = settings.reduceMotion ? 0.35 : 1;
+    // ---- what moves it: turning, steps, starting and stopping, landing, the shot
+    K.lx.v += clamp(dy, -0.12, 0.12) * (11 + 4 * H);
+    K.ly.v += clamp(dp, -0.12, 0.12) * (11 + 4 * H);
+    ease(K.lx, 0, 98 / H, 0.62, dt);
+    ease(K.ly, 0, 98 / H, 0.66, dt);
+    const Lx = clamp(K.lx.x, -0.17, 0.17) * il,
+      Ly = clamp(K.ly.x, -0.17, 0.17) * il;
+    // his body goes, the gun wants to stay where it was
+    ease(K.back, clamp(P.accF || 0, -13, 13) * m, 74 / H, 0.55, dt);
+    ease(K.out, clamp(P.accR || 0, -13, 13) * m, 74 / H, 0.55, dt);
     if (P.grounded !== wasGround) {
       wasGround = P.grounded;
-      K.land.v += P.grounded ? -clamp(-(P.vel.y || -3) * 0.11, 0.25, 0.9) - 0.15 : 0.22;
+      K.land.v += P.grounded ? (-clamp(-(P.vel.y || -3) * 0.14, 0.3, 1.2) - 0.2) * Math.sqrt(H) : 0.3;
+      if (P.grounded) K.rz.v += 0.9;
+    }
+    if (P.tread) {
+      // a boot comes down
+      K.land.v -= 0.17 * P.tread * m * il;
+      P.tread = 0;
     }
     const cr = (P.crouch || 0) > 0.5;
     if (cr !== lastCr) {
       lastCr = cr;
-      K.land.v += cr ? -0.34 : 0.24;
-      K.rz.v += cr ? -0.5 : 0.35;
+      K.land.v += (cr ? -0.42 : 0.3) * il;
+      K.rz.v += (cr ? -0.8 : 0.5) * il;
     }
     const aim = !!G.input.toggles?.ads && G.gun.free;
     if (aim !== lastAds) {
       lastAds = aim;
-      K.rz.v += aim ? 0.5 : -0.4;
+      K.rz.v += aim ? 0.7 : -0.6;
+      seated = seated && aim;
+      if (!aim) K.rx.v -= 0.5;
     }
-    spring(K.land, 0, 120, 13, dt);
-    spring(K.tilt, clamp((P.vel.x * Math.cos(yaw) - P.vel.z * Math.sin(yaw)) / 4, -1, 1), 80, 14, dt);
+    if (!seated && aim && ae > 0.93) {
+      // it comes to rest against his cheek
+      seated = true;
+      K.pz.v += 0.075 * H;
+      K.py.v -= 0.07 * H;
+      K.rx.v -= 0.55 * H;
+      K.rz.v -= 0.4;
+    }
+    ease(K.land, 0, 96 / H, 0.5, dt);
+    ease(K.tilt, clamp((P.vel.x * Math.cos(yaw) - P.vel.z * Math.sin(yaw)) / 3.5, -1, 1), 58, 0.7, dt);
     spring(K.pz, 0, 420 * Q.f, 30 * Q.d, dt);
     spring(K.py, 0, 260, 26, dt);
     spring(K.px, 0, 260, 24, dt);
     spring(K.rx, 0, (pr ? 250 : 300) * Q.f, (pr ? 22 : 25) * Q.d, dt);
     spring(K.ry, 0, 260, 21, dt);
-    spring(K.rz, 0, 230, 17, dt);
+    spring(K.rz, 0, 210, 15, dt);
     K.pz.x = Math.min(K.pz.x, 0.1);
     const O = h.over && !h.over.end ? h.over : null,
       two = O?.free || h.slung,
       melee = O?.A.gun ? O.k : -1,
       loading = h.rl ? 1 : 0;
-    sprintE = damp(sprintE, P.sprint && !two ? 1 - 0.65 * loading : 0, P.sprint ? 11 : 16, dt);
-    crouchE = damp(crouchE, P.crouch || 0, 9, dt);
-    safeE = damp(safeE, P.safe && !O ? 1 : 0, P.safe ? 8 : 15, dt);
-    vE = damp(vE, P.vaulting ? 1 : 0, 12, dt);
-    oneE = damp(oneE, O && !two && melee < 0 ? 1 : 0, 10, dt); // the left hand is busy: the gun waits lower
-    workE = damp(workE, two ? 1 : 0, two ? 14 : 10, dt);
+    // nothing snaps into place: it is lifted, carried down, brought up, and swings a little when it gets there
+    sprintE = ease(K.run, P.sprint && !two ? 1 - 0.65 * loading : 0, P.sprint ? 58 / H : 104 / H, 0.74, dt);
+    crouchE = P.crouch || 0;
+    safeE = ease(K.safe, P.safe && !O ? 1 : 0, P.safe ? 44 / H : 80 / H, 0.8, dt);
+    vE = ease(K.hop, P.vaulting ? 1 : 0, P.vaulting ? 130 : 70 / H, 0.75, dt);
+    oneE = ease(K.one, O && !two && melee < 0 ? 1 : 0, 82, 0.8, dt); // the left hand is busy: the gun waits lower
+    workE = clamp(ease(K.work, two ? 1 : 0, two ? 150 : 84, 0.88, dt), 0, 1.02);
+    if (over != null && (P.sprint || P.safe || P.vaulting || O || two || h.rl || h.sw || h.cyc >= 0 || h.wish || !P.op.alive || P.downed || (over += dt / OVER.dur) >= 1)) over = null;
+    const lk = ease(K.look, over != null ? 1 : 0, over != null ? 90 : 120, 0.95, dt),
+      ov = lk > 0.002 ? flow(pr ? OVER.pistol : OVER.long, over ?? this.o0 ?? 0, F2) : NIL;
+    if (over != null) this.o0 = over;
+    ease(K.tuck, clamp(P.leanV || 0, -5, 5), 90, 0.7, dt);
+    breath += dt * (1.45 + 2.9 * (P.effort || 0) - 0.35 * crouchE);
     const t = G.time,
       hip = I.hip,
-      bt = P.bobT || 0,
-      bob = P.bob || 0,
+      bt = (P.bobT || 0) - 0.3 * H, // the gun comes a little after the step
+      bob = (P.bob || 0) * m,
+      pant = 1 + 3.2 * (P.effort || 0),
       sw = I.st.sway * lerp(1, 0.22, ae) * (1 - 0.3 * crouchE),
-      br = Math.sin(t * 1.55) * 0.0021 * sw,
-      bs = Math.sin(t * 0.83 + 1.1) * 0.0016 * sw,
-      bx = Math.sin(bt) * bob,
-      by = -Math.abs(Math.cos(bt)) * bob,
+      br = (Math.sin(breath) + 0.22 * Math.sin(breath * 2 + 0.7)) * 0.0023 * sw * pant,
+      bs = (Math.sin(t * 0.83 + 1.1) + 0.5 * Math.sin(t * 1.37)) * 0.0014 * sw,
+      sb = Math.sin(bt),
+      up2 = 0.5 - 0.5 * Math.cos(2 * bt),
+      bx = sb * bob,
+      by = (up2 - 1) * bob,
+      bq = Math.cos(2 * bt - 0.7) * bob, // the muzzle nods after the grip
       se = sprintE * (1 - ae),
       bw = 1 - 0.4 * se,
-      sb = Math.sin(bt),
-      up2 = Math.abs(Math.cos(bt)),
+      ha = K.back.x * il, // how hard he starts or stops
+      hs = K.out.x * il,
+      lv = K.tuck.x * il,
       fa = safeE * (1 - ae),
       ln = (P.lean || 0) * (1 - ae * 0.7),
       dn = P.low * P.low * (3 - 2 * P.low);
@@ -337,88 +512,124 @@ export const eyes = {
     const ct = h.cant || 0,
       act = h.gun?.act,
       load = h.gun?.family === 'LMG' ? LOAD.belt : LOAD[act] || LOAD.mag,
-      cyc = h.cyc >= 0 ? Math.sin(Math.PI * clamp(h.cyc, 0, 1)) : 0;
+      cyc = h.cyc >= 0 ? Math.sin(Math.PI * clamp(h.cyc, 0, 1)) : 0,
+      wk = h.rl && WORK[h.rl.kind] ? flow(WORK[h.rl.kind], clamp(h.rl.t, 0, 1), F0) : NIL,
+      mw = melee < 0 ? NIL : flow(pr ? BLOW.pistol : BLOW.long, clamp(melee, 0, 1), F1);
     // swap: down with one, up with the other
     const s0 = h.sw ? h.sw.t / h.sw.dur : -1,
       sk = s0 < 0 ? 0 : s0 < 0.45 ? smooth(s0 / 0.45) : 1 - smooth((s0 - 0.45) / 0.55);
-    // a blow with the gun: back, then straight out
-    const m1 = melee < 0 ? 0 : Math.sin(Math.PI * smooth(clamp(melee / 0.3, 0, 1))) * (melee < 0.3 ? 1 : 0),
-      m2 = melee < 0 ? 0 : melee < 0.2 ? 0 : melee < 0.42 ? smooth((melee - 0.2) / 0.22) : 1 - smooth((melee - 0.42) / 0.5);
     const px =
         hip[0] +
-        bx * 0.0095 * bw +
+        bx * 0.0135 * bw +
         bs -
-        Lx * 0.11 -
-        K.tilt.x * 0.004 +
-        ln * 0.012 +
-        se * (pr ? 0.03 + sb * 0.01 : -0.058 + sb * 0.026) +
+        Lx * 0.12 -
+        K.tilt.x * 0.006 -
+        hs * 0.00115 +
+        ln * 0.014 -
+        lv * 0.0042 +
+        se * (pr ? 0.03 + sb * 0.013 : -0.058 + sb * 0.032) +
         vE * 0.02 +
         fa * (pr ? -0.03 : -0.026) +
         ct * load[0] +
-        oneE * 0.03 -
-        m2 * 0.07 +
+        wk[0] +
+        oneE * 0.03 +
+        mw[0] +
+        ov[0] * lk +
         dn * 0.02,
       py =
         hip[1] +
-        by * 0.0085 +
+        by * 0.0125 +
         br -
-        Ly * 0.1 +
-        K.land.x * 0.055 -
-        crouchE * 0.006 +
-        se * (pr ? -0.055 + up2 * 0.02 : -0.03 + up2 * 0.026) -
+        Ly * 0.11 +
+        K.land.x * 0.075 -
+        crouchE * 0.006 -
+        Math.abs(ln) * 0.008 +
+        ha * 0.0004 +
+        se * (pr ? -0.055 + up2 * 0.024 : -0.034 + up2 * 0.03) -
         vE * 0.1 +
         fa * (pr ? -0.05 : -0.044) +
-        ct * load[1] -
+        ct * load[1] +
+        wk[1] -
         sk * 0.28 -
         oneE * 0.055 -
         workE * 0.42 +
-        m2 * 0.05,
+        mw[1] +
+        ov[1] * lk,
       pz =
-        hip[2] + se * (pr ? 0.055 - sb * 0.03 : 0.05 - sb * 0.018) + vE * 0.05 + fa * (pr ? 0.075 : 0.04) + ct * load[2] + sk * 0.08 + m1 * 0.1 - m2 * 0.2;
+        hip[2] +
+        ha * 0.0016 +
+        se * (pr ? 0.055 - sb * 0.03 : 0.05 - sb * 0.022) +
+        vE * 0.05 +
+        fa * (pr ? 0.075 : 0.04) +
+        ct * load[2] +
+        wk[2] +
+        sk * 0.08 +
+        mw[2] +
+        ov[2] * lk;
     const rx =
         hip[3] +
-        Ly * 0.62 +
-        K.land.x * 0.1 +
-        br * 2 +
-        by * 0.008 +
-        se * (pr ? 0.62 + sb * 0.1 : -0.16 - up2 * 0.07) -
+        Ly * 0.66 +
+        K.land.x * 0.17 +
+        br * 2.4 -
+        bq * 0.013 +
+        ha * 0.0044 +
+        se * (pr ? 0.62 + sb * 0.1 : -0.17 - up2 * 0.08) -
         vE * 0.5 +
         fa * (pr ? -0.62 : -0.46) +
-        ct * load[3] -
+        ct * load[3] +
+        wk[3] -
         sk * 0.7 -
         oneE * 0.12 -
         workE * 0.6 +
         cyc * 0.05 * (1 - ae) +
-        m2 * 0.35,
+        mw[3] +
+        ov[3] * lk,
       ry =
-        hip[4] + Lx * 0.62 + bx * 0.012 + se * (pr ? -0.05 + sb * 0.05 : 0.8 + sb * 0.1) + vE * 0.5 + fa * (pr ? 0.42 : 0.5) + ct * load[4] - sk * 0.2 + m2 * 0.75,
+        hip[4] +
+        Lx * 0.66 +
+        bx * 0.02 +
+        hs * 0.0022 +
+        se * (pr ? -0.05 + sb * 0.05 : 0.8 + sb * 0.12) +
+        vE * 0.5 +
+        fa * (pr ? 0.42 : 0.5) +
+        ct * load[4] +
+        wk[4] -
+        sk * 0.2 +
+        mw[4] +
+        ov[4] * lk,
       rz =
         hip[5] +
-        Lx * 0.42 -
-        K.tilt.x * 0.055 -
-        ln * 0.085 +
-        bx * 0.02 +
-        se * (pr ? 0.1 + sb * 0.06 : 0.2 + sb * 0.09) +
+        Lx * 0.46 -
+        K.tilt.x * 0.07 -
+        hs * 0.0052 -
+        ln * 0.1 +
+        lv * 0.017 +
+        bx * 0.034 +
+        se * (pr ? 0.1 + sb * 0.06 : 0.2 + sb * 0.11) +
         vE * 0.25 +
         fa * (pr ? -0.1 : -0.16) +
         ct * load[5] +
+        wk[5] +
         sk * 0.4 +
         cyc * (act === 'bolt' ? -0.1 : 0.05) +
-        m2 * 0.5 +
+        mw[5] +
+        ov[5] * lk +
         dn * 0.12;
     a.set(px, py, pz);
     qa.setFromEuler(eu.set(rx, ry, rz, 'YXZ'));
     // ---- sights: the line of the eye goes exactly through the middle of the picture, with only a little life on top
     b.copy(I.p);
-    b.x += bs * 0.55 + bx * 0.0016 - Lx * 0.012;
-    b.y += br * 0.5 + by * 0.0014 - Ly * 0.012 + K.land.x * 0.01;
-    b.z += cyc * 0.02;
-    qb.setFromEuler(eu.set(Ly * 0.05 + br * 0.6 + cyc * 0.03, Lx * 0.05 + bs * 0.6, Lx * 0.16 - K.tilt.x * 0.02 + cyc * 0.06, 'YXZ')).multiply(I.q);
+    b.x += bs * 0.55 + bx * 0.0042 - Lx * 0.014 - hs * 0.0006;
+    b.y += br * 0.5 + (by + 0.5 * bob) * 0.0044 - Ly * 0.014 + K.land.x * 0.022;
+    b.z += cyc * 0.02 + ha * 0.0012;
+    qb.setFromEuler(eu.set(Ly * 0.05 + br * 0.6 + cyc * 0.03, Lx * 0.05 + bs * 0.6, Lx * 0.2 - K.tilt.x * 0.024 - hs * 0.004 + lv * 0.02 + cyc * 0.06, 'YXZ')).multiply(I.q);
     const arc = Math.sin(ae * Math.PI);
+    // the stock comes up into the shoulder first, the eye finds the sight last
     a.lerp(b, ae);
-    a.y -= arc * 0.008;
-    qa.slerp(qb, ae);
-    qa.multiply(qb.setFromEuler(eu.set(arc * 0.03, 0, -arc * 0.1 * (aim ? 1 : 0.6), 'YXZ')));
+    a.y -= arc * 0.011 * H;
+    a.z += arc * 0.016;
+    qa.slerp(qb, 1 - Math.pow(1 - ae, 1.3));
+    qa.multiply(qb.setFromEuler(eu.set(arc * 0.045, 0, -arc * 0.13 * (aim ? 1 : 0.6), 'YXZ')));
     // ---- a wall in front: the same as his body does with the real one, drawn in and then lowered or raised
     wallE = damp(wallE, two || melee >= 0 ? 0 : room.held(h), 24, dt);
     if (wallE > 0.003) {
@@ -688,7 +899,9 @@ export const eyes = {
         K.rx.v += k === 'rack' ? 0.6 : -0.8;
       } else if (/[12]$/.test(k)) K.pz.v += k.endsWith('1') ? 0.22 : -0.22;
     });
+    G.on('playerHurt', () => (over = null));
     G.on('phase', () => {
+      over = null;
       for (const k in K) K[k].x = K[k].v = 0;
     });
   },

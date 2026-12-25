@@ -10,6 +10,7 @@ import { eyes } from './eyes.js';
 import { acts } from './acts.js';
 import { FAMILIES } from '../arsenal/data.js';
 import { feelOf, climb, rest, open, hop } from './feel.js';
+import { reach } from '../core/weight.js';
 const V = THREE.Vector3,
   D = Math.PI / 180,
   a = new V(),
@@ -126,7 +127,9 @@ export const gun = {
   reload() {
     const g = cur(),
       h = hold();
-    if (!g || !h || h.rl || h.sw || G.player.safe || acts.busy(G.player.op) || g.reserve <= 0 || g.ammo >= g.st.mag) return false;
+    if (!g || !h || h.rl || h.sw || G.player.safe || acts.busy(G.player.op)) return false;
+    if (g.ammo >= g.st.mag) return this.inspect(); // nothing to load: he looks it over
+    if (g.reserve <= 0) return false;
     burst = 0;
     if (h.cyc >= 0) {
       wantRl = 0.8; // work the action first
@@ -139,13 +142,23 @@ export const gun = {
     if (!cur() || P.safe || P.busy || acts.busy(P.op)) return;
     hold()?.stopReload();
     readyT = Math.max(readyT, 1.2);
-    acts.play(P.op, 'melee', 0.56, { ev: [[0.36, doMelee]] });
-    cam3.kick(-0.012, 0.012);
-    G.audio.play('swing', { own: true, vol: 0.7 });
+    acts.play(P.op, 'melee', BLOW.dur, {
+      ev: [
+        [0.22, lunge],
+        [0.33, doMelee],
+      ],
+    });
+    // he winds up: the picture goes with his shoulder
+    cam3.kick(0.012, -0.03);
+    G.audio.play('cloth', { own: true, vol: 0.9 });
   },
   inspect() {
-    // the gun is in plain view now, so this only lets him raise it once
+    const P = G.player,
+      h = hold();
+    if (!h || h.rl || h.sw || h.cyc >= 0 || P.sprint || P.busy || P.safe || P.ads > 0.2 || acts.busy(P.op) || !eyes.look()) return false;
     readyT = Math.max(readyT, 1.6);
+    G.audio.play('cloth', { own: true, vol: 0.5 });
+    return true;
   },
   toggleLight() {
     const st = cur()?.st,
@@ -308,6 +321,7 @@ function can(h, alt) {
     !h.sw &&
     h.gun?.id === cur().def.id &&
     h.up > 0.55 &&
+    eyes.away < 0.4 && // up from the run, back from looking at it
     h.cyc < 0 &&
     !h.shut &&
     (!h.rl || (h.rl.kind === 'shell' && cur().ammo > 0)) &&
@@ -418,45 +432,122 @@ export function playerFire(h) {
   shotN++;
   bloom = Math.min(1, bloom + F.heat * (g.mode && st.modes[g.mode] === 'semi' ? 1.3 : 1));
 }
+/* The blow: dur seconds in all, reach from his eyes in metres, how far he throws himself after it. The way the gun goes is BLOW in src/tps/eyes.js */
+const BLOW = { dur: 0.84, reach: 2.1, step: 3.6 };
+// a stock sweeps, it does not poke: straight ahead first, then to the sides and down
+const SWEEP = [
+  [0, 0],
+  [0.13, 0],
+  [-0.13, 0],
+  [0, -0.16],
+  [0.27, -0.04],
+  [-0.27, -0.04],
+  [0.44, -0.08],
+  [-0.44, -0.08],
+  [0.1, -0.3],
+  [-0.1, -0.3],
+];
+let mark = null; // whom he swings at
+function struck(reach) {
+  const P = G.player,
+    yaw = P.viewYaw,
+    pit = P.viewPitch;
+  let w0 = null;
+  for (const [y, p] of SWEEP) {
+    const q = clamp(pit + p, -1.4, 1.4);
+    a.set(-Math.sin(yaw + y) * Math.cos(q), Math.sin(q), -Math.cos(yaw + y) * Math.cos(q));
+    const w = G.world.raycast(P.eye, a, reach, {}),
+      h = G.ops.raycast(P.eye, a, w ? w.dist : reach, P.op);
+    if (h && h.op.team !== P.op.team) return { h, w };
+    if (!y && !p) w0 = h ? { h, w } : { w };
+  }
+  // he has stepped aside while the stock was on its way: it comes round after him
+  if (mark?.alive && Math.hypot(mark.pos.x - P.pos.x, mark.pos.z - P.pos.z) < reach - 0.25) {
+    a.copy(mark.pos).setY(mark.pos.y + (mark.downed ? 0.3 : lerp(1.3, 0.8, mark.crouch || 0))).sub(P.eye).normalize();
+    if (-Math.sin(yaw) * a.x - Math.cos(yaw) * a.z > 0.5 * Math.hypot(a.x, a.z)) {
+      const w = G.world.raycast(P.eye, a, reach, {}),
+        h = G.ops.raycast(P.eye, a, w ? w.dist : reach, P.op);
+      if (h?.op === mark) return { h, w };
+    }
+  }
+  P.forward(a);
+  return w0;
+}
+/** his whole weight goes into it */
+function lunge() {
+  const P = G.player;
+  if (!P.alive) return;
+  G.audio.play('swing', { own: true, vol: 1.15, rate: 0.86 });
+  cam3.kick(-0.03, 0.055, 0.5);
+  if (!P.grounded || P.downed) return;
+  mark = null;
+  const s = struck(BLOW.reach + 0.9),
+    v = s?.h ? clamp((s.h.dist - 0.8) * 6, 0.4, BLOW.step) : s?.w ? 0.3 : BLOW.step * 0.55,
+    now = -Math.sin(P.yaw) * P.vel.x - Math.cos(P.yaw) * P.vel.z,
+    add = Math.max(0, v - Math.max(0, now) * 0.6);
+  mark = s?.h && s.h.op.team !== P.op.team ? s.h.op : null;
+  P.vel.x -= Math.sin(P.yaw) * add;
+  P.vel.z -= Math.cos(P.yaw) * add;
+}
 function doMelee() {
   const P = G.player;
   if (!P.alive) return;
-  P.forward(a);
-  const eye = P.eye,
-    w = G.world.raycast(eye, a, 1.75, {}),
-    h = G.ops.raycast(eye, a, w ? w.dist : 1.75, P.op);
+  const s = struck(BLOW.reach),
+    h = s?.h,
+    w = s?.w,
+    eye = P.eye,
+    act = hold()?.over;
   if (h) {
+    // the stock comes from his right: the man goes back, round and off his feet
+    const dir = a.clone(),
+      side = c.set(-Math.cos(P.viewYaw), 0, Math.sin(P.viewYaw)),
+      push = dir.clone().multiplyScalar(0.9).addScaledVector(side, 0.42).setY(dir.y * 0.5 + 0.2).normalize(),
+      zone = h.zone === 'head' ? 'head' : 'torso';
     const r =
       G.ops.damage(h.op, {
-        amount: 110,
-        zone: h.zone,
+        amount: 130,
+        zone,
         joint: h.joint,
-        impulse: 60,
-        dir: a.clone(),
+        impulse: 135,
+        dir: push,
         point: h.point,
         shooter: P.op,
         stats: { name: 'Melee', melee: true },
       }) || {};
     G.emit('opHit', {
       op: h.op,
-      zone: h.zone,
+      zone,
       point: h.point.clone(),
       normal: h.normal,
-      dir: a.clone(),
-      amount: 110,
+      dir: push.clone(),
+      amount: 130,
       killed: !!r.killed,
       shooter: P.op,
       own: true,
       melee: true,
       dist: h.dist,
     });
-    P.shake(0.25);
-    G.audio.play('meleeHit', { own: true });
+    act?.jam?.(0.075);
+    cam3.kick(0.05, 0.03, -1.3);
+    P.shake(0.5);
+    P.vel.x *= 0.3;
+    P.vel.z *= 0.3;
+    G.audio.play('meleeHit', { own: true, vol: 1.25 });
+    G.audio.play('flesh', { own: true, vol: 0.9 });
+    G.audio.play('thud', { own: true, vol: 0.8, rate: 0.8, delay: 0.012 });
+    eyes.jar(1);
   } else {
+    P.forward(a);
     const q = G.world.melee?.(eye, a, 1, !w) || w;
     if (!q) return;
-    P.shake(0.2);
-    G.audio.play('meleeWall', { own: true, pos: q.point.clone() });
+    act?.jam?.(0.055);
+    cam3.kick(0.035, -0.02, -0.9);
+    P.shake(0.38);
+    P.vel.x *= 0.3;
+    P.vel.z *= 0.3;
+    G.audio.play('meleeWall', { own: true, pos: q.point.clone(), vol: 1.15 });
+    G.audio.play('thud', { own: true, vol: 0.55, rate: 0.9 });
+    eyes.jar(0.75);
   }
 }
 // ------------------------------------------------------------------ per frame
@@ -522,6 +613,7 @@ function step(me, dt) {
     if (I.pressed('reload')) me.reload();
     if (I.pressed('swap') && !P.busy && !working) me.equip(me.slot === 'primary' ? 'secondary' : 'primary');
     if (I.pressed('melee')) me.melee();
+    if (I.pressed('inspect')) me.inspect();
   }
   if (h.rl) {
     if (P.sprint && h.rl.kind !== 'shell' && h.rl.t < 0.12) h.stopReload(); // sprinting off right away cancels, later he finishes on the run
@@ -574,7 +666,7 @@ function step(me, dt) {
   me.free = !h.shut && !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
   const canAds = !!T.ads && me.free;
   adsT = clamp(adsT + (canAds ? dt / (g.st.adsTime / 1000) : -dt / ((g.st.adsTime / 1000) * 0.82)), 0, 1);
-  const ae = smooth(adsT);
+  const ae = reach(adsT);
   P.ads = me.ads = ae;
   if (canAds !== lastAds) {
     lastAds = canAds;

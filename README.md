@@ -93,6 +93,10 @@ Lenses are one material (`src/arsenal/glass.js`): the room reflected in coated g
 only the glass magnifies: `src/tps/glass.js` draws the scene once more through a narrow camera into a small picture, `src/tps/sight.js` puts it on the lens and draws the lit
 dot, ring or arrow. How much a sight magnifies is `zoom` in `src/arsenal/data.js`.
 
+How heavy people are is in `src/core/weight.js`: how they push off, brake, crouch, lean and turn, for the player and every soldier, and how much a gun trails behind the
+hands. How fast everybody is altogether is `PACE` in `src/core/ctx.js`. What the gun does in a reload, a look over it (X, or reload with a full magazine) and a blow are
+rows of keys at the top of `src/tps/eyes.js`. What a round is worth once it is through a vest: `src/ops/vest.js`.
+
 A gun light starts at the lens one sees and shines at what one aims at (`src/lamps/index.js`). The haze in a beam is drawn as sheets one behind the other that write their own
 depth, so a wall hides it from every side, in the round and in replays. The three later guns, and how to make more: `tools/guns/README.md`.
 

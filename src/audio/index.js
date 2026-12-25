@@ -1400,7 +1400,7 @@ export async function initAudio() {
     }
     if (e.point && !limited('flesh', 40)) {
       const v = e.own ? 0.7 : 1,
-        plate = e.zone === 'torso' && e.op?.armor < 0.9;
+        plate = e.zone === 'torso' && e.op?.armor < 1 && !e.op.downed;
       audio.play(plate ? 'plateHit' : e.zone === 'head' && e.op?.armor < 1 ? 'helmet' : 'flesh', { pos: e.point, vol: v });
       if (!plate && (e.zone === 'head' || e.killed)) audio.play('flesh', { pos: e.point, vol: v * 0.7, rate: 0.72, delay: 0.05 });
     }

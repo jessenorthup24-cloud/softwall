@@ -1,6 +1,8 @@
 // G.ops: spawning, movement body, hit zones, damage, death, rendering and level of detail for every operator.
 import * as THREE from 'three';
-import { G, PACE, clamp, damp, lerp, wrapAngle } from '../core/ctx.js';
+import { G, PACE, clamp, damp, lerp, spring, wrapAngle } from '../core/ctx.js';
+import { BODY, STANCE, stride } from '../core/weight.js';
+import { through } from './vest.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { litMaterial, glowMaterial } from '../core/materials.js';
 import { LOOKS } from './looks.js';
@@ -24,9 +26,9 @@ export const RADIUS = 0.27,
   STAND = 1.74,
   CROUCH = 1.12,
   LOW = 0.6, // capsule height while downed
-  TRADE = { attack: 0.46, defend: 0.4 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
+  TRADE = { attack: 0.62, defend: 0.54 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
 // a handful against a building full of them
-const HUNT = { attack: 0.8, defend: 0.26 };
+const HUNT = { attack: 1.1, defend: 0.35 };
 const headless = typeof document === 'undefined';
 let uid = 0,
   blob = null,
@@ -235,13 +237,13 @@ export const ops = {
   damage(op, h) {
     if (!op || !op.alive || !(h.amount > 0)) return { killed: false };
     if (op.downed && G.downed.shielded(op, h)) return { killed: false };
-    let amt = h.amount * (h.zone === 'head' ? 1 : op.armor);
+    let amt = h.amount * through(op, h);
     if (h.shooter && h.shooter !== op && h.shooter.team === op.team && !h.blast) amt *= h.shooter.isPlayer ? 0.5 : 0.15;
     if (h.zone === 'head' && !h.blast && h.amount > 40 && h.shooter?.team !== op.team) amt = Math.max(amt, 101);
     const sh = h.shooter;
     if (sh && !sh.isPlayer && !h.blast) {
       if (op.civ) amt = Math.min(amt, 48);
-      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 1.6, 101) : Math.min(amt * (G.hunt?.on ? HUNT : TRADE)[sh.team], 48); // caught unawares: no trade at all
+      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 2.6, 101) : Math.min(amt * (G.hunt?.on ? HUNT : TRADE)[sh.team], 48); // caught unawares: no trade at all
       else if (h.zone === 'head' && G.match.cfg?.difficulty !== 'elite') amt = Math.min(amt, G.match.cfg?.difficulty === 'recruit' ? 38 : 62);
     } // bots trade slowly with each other so the player decides fights; no cheap one-taps on the player below elite
 
@@ -249,12 +251,12 @@ export const ops = {
     op.lastHit = { t: G.time, dir: h.dir ? (op.lastHitDir ||= new V()).copy(h.dir) : null, shooter: h.shooter };
     const dir = h.dir || ZERO;
     if (!op.isPlayer) {
-      if (amt > 45 || h.blast) op.stagger = Math.max(op.stagger, h.blast ? 0.8 : 0.38);
+      if ((h.stats?.damage ? h.amount : amt) > 45 || h.blast) op.stagger = Math.max(op.stagger, h.blast ? 0.8 : 0.38);
       if (h.zone === 'leg') op.limp = G.time + 2.2;
       op.brain?.onHurt(h, amt);
     } else G.emit('playerHurt', { amount: amt, dir: h.dir, shooter: h.shooter });
     if (op.hp > 0) {
-      G.humans.hit(op, h, amt);
+      G.humans.hit(op, h, h.stats?.damage ? Math.max(amt, h.amount * 0.9) : amt); // his body feels all of it
       return { killed: false };
     }
     if (!op.downed && !op.civ && G.downed?.take?.(op, h, amt)) return { killed: false, downed: true };
@@ -360,8 +362,13 @@ export const ops = {
     }
     const st = op.stagger > 0 || op.stunT > 0,
       k = (low ? 1 : PACE) * (op.slow ?? 1) * (st ? 0.35 : 1) * (op.limp > G.time ? 0.75 : 1);
-    op.vel.x = damp(op.vel.x, op.want.x * k, op.grounded ? 11 : 2, dt);
-    op.vel.z = damp(op.vel.z, op.want.z * k, op.grounded ? 11 : 2, dt);
+    const F = (op.feel ||= { ax: 0, az: 0, knee: { x: op.crouch, v: 0 }, hip: { x: op.lean, v: 0 } });
+    if (op.grounded) stride(op.vel, op.want.x * k, op.want.z * k, F, BODY.bot, (op.stats?.moveMul ?? 1) < 0.9 ? 0.85 : 1, dt);
+    else {
+      op.vel.x = damp(op.vel.x, op.want.x * k, 2, dt);
+      op.vel.z = damp(op.vel.z, op.want.z * k, 2, dt);
+      F.ax = F.az = 0;
+    }
     if (op.stagger > 0) {
       op.stagger -= dt;
       if (op.lastHitDir) {
@@ -371,8 +378,10 @@ export const ops = {
     }
     if (!op.grounded) op.vel.y -= 13.5 * dt;
     else if (op.vel.y <= 0) op.vel.y = -0.5;
-    op.crouch = damp(op.crouch, op.wantCrouch, 9, dt);
-    op.lean = damp(op.lean, op.wantLean, 9, dt);
+    if (Math.abs(F.knee.x - op.crouch) > 0.06) F.knee.x = op.crouch;
+    if (Math.abs(F.hip.x - op.lean) > 0.06) F.hip.x = op.lean;
+    op.crouch = clamp(spring(F.knee, op.wantCrouch, ...STANCE.bot, dt), 0, 1);
+    op.lean = clamp(spring(F.hip, op.wantLean, ...STANCE.botLean, dt), -1, 1);
     const fall = op.vel.y,
       was = op.grounded;
     if (was && !low) G.room?.step(op, op.vel);

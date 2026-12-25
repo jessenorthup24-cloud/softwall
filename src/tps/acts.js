@@ -300,20 +300,33 @@ class Act {
     const l = this.A.loop;
     return l && this.loop ? (this.t / l) % 1 : clamp(this.t / this.dur, 0, 1);
   }
+  /** what he hit stops his arms dead for a moment */
+  jam(s) {
+    this.stuck = s;
+  }
   tick(h, dt) {
+    if (this.stuck > 0) dt *= (this.stuck -= dt) > 0 ? 0.04 : 1;
     this.t += dt;
     while (this.ev.length && this.t >= this.ev[0][0] * this.dur) this.ev.shift()[1]();
     if (!this.loop && this.t >= this.dur) this.end = true;
     const ready = !this.free || h.slung;
     this.w = clamp(this.w + (this.end ? -dt / 0.16 : ready ? dt / 0.13 : 0), 0, 1);
     this.wl = this.A.gun ? 0 : Math.max(this.w, this.free ? 0 : this.end ? 0 : 0.6);
-    if (this.A.gun && !this.hitGun && this.t > 0.1) {
-      // the gun itself is the club: a shove along its own line with a twist, the springs of the hold do the rest
-      this.hitGun = true;
-      h.v[2] += 6.5;
-      h.v[1] += 1.1;
-      h.w[1] += 7;
-      h.w[0] -= 5;
+    if (this.A.gun) {
+      // the gun itself is the club: drawn back over the shoulder, then the stock comes round. The springs of the hold do the rest
+      const k = this.k;
+      if (k < 0.24) {
+        h.v[2] -= 34 * dt;
+        h.v[1] += 9 * dt;
+        h.w[0] -= 26 * dt;
+        h.w[1] -= 22 * dt;
+      } else if (!this.hitGun) {
+        this.hitGun = true;
+        h.v[2] += 9.5;
+        h.v[1] += 1.6;
+        h.w[1] += 13;
+        h.w[0] -= 8;
+      }
     }
     return this.end && this.w <= 0;
   }

@@ -2,6 +2,7 @@
 import { S } from '../core/pose.js';
 import { qm, qv, qvi, qmc, nl, lp3, v3, q4, cp, set3, ax, basis } from './vq.js';
 import { HAND, RELAX } from './hand.js';
+import { join } from '../../core/weight.js';
 const smooth = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x)),
   ramp = (t, a, b) => smooth((t - a) / (b - a)),
   pulse = (t, a, b, c, d) => (t < b ? ramp(t, a, b) : 1 - ramp(t, c, d));
@@ -132,7 +133,10 @@ export function targets(d) {
   return T;
 }
 const A = mk(new Float32Array(21)),
-  B = mk(new Float32Array(21));
+  B = mk(new Float32Array(21)),
+  O = mk(new Float32Array(21)),
+  C = mk(new Float32Array(21)),
+  clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 /** named target → o (gun space). Chest-space ones are brought into gun space with the current goal of the gun. */
 function resolve(h, name, o) {
   const T = h.T;
@@ -323,17 +327,52 @@ export function reloadPose(h, kind, t) {
   while (i < K.length - 2 && t > K[i + 1][0]) i++;
   const a = K[i],
     b = K[i + 1],
-    u = smooth((t - a[0]) / (b[0] - a[0]));
+    w = b[0] - a[0],
+    v = clamp01((t - a[0]) / w),
+    u = smooth(v),
+    L = h.L,
+    o = K[i - 1],
+    c = K[i + 2],
+    hold = a[1] === b[1];
   resolve(h, a[1], A);
   resolve(h, b[1], B);
-  const L = h.L;
-  lp3(L.p, A.p, B.p, u);
-  nl(L.q, A.q, B.q, u);
-  for (let k = 0; k < 21; k++) L.a[k] = A.a[k] + (B.a[k] - A.a[k]) * Math.min(1, u * 1.3);
-  const arc = Math.sin(Math.PI * u) * (a[1] === b[1] ? 0 : Math.min(0.05, Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1], A.p[2] - B.p[2]) * 0.2));
+  // one movement, not a row of them: the hand slows down where it takes hold of something and passes through everything else
+  const in_ = !hold && o && o[1] !== a[1],
+    out = !hold && c && c[1] !== b[1];
+  if (in_) resolve(h, o[1], O);
+  if (out) resolve(h, c[1], C);
+  const v2 = v * v,
+    v3_ = v2 * v,
+    h1 = 3 * v2 - 2 * v3_,
+    h2 = (v3_ - 2 * v2 + v) * w,
+    h3 = (v3_ - v2) * w;
+  for (let k = 0; k < 3; k++) {
+    const d = (B.p[k] - A.p[k]) / w;
+    L.p[k] = A.p[k] + (B.p[k] - A.p[k]) * h1 + h2 * (in_ ? join((A.p[k] - O.p[k]) / (a[0] - o[0]), d) : 0) + h3 * (out ? join(d, (C.p[k] - B.p[k]) / (c[0] - b[0])) : 0);
+  }
+  {
+    // the wrist: the same, on the four numbers of its turn, all on one side of the sphere
+    const near = (x, y) => (x[0] * y[0] + x[1] * y[1] + x[2] * y[2] + x[3] * y[3] < 0 ? -1 : 1),
+      sb = near(A.q, B.q),
+      so = in_ ? near(A.q, O.q) : 1,
+      sc = out ? near(B.q, C.q) * sb : 1;
+    let l = 0;
+    for (let k = 0; k < 4; k++) {
+      const x = A.q[k],
+        y = B.q[k] * sb,
+        d = (y - x) / w;
+      L.q[k] = x + (y - x) * h1 + h2 * (in_ ? join((x - O.q[k] * so) / (a[0] - o[0]), d) : 0) + h3 * (out ? join(d, (C.q[k] * sc - y) / (c[0] - b[0])) : 0);
+      l += L.q[k] * L.q[k];
+    }
+    l = 1 / Math.sqrt(l || 1);
+    for (let k = 0; k < 4; k++) L.q[k] *= l;
+  }
+  // the fingers are ready before the hand is there
+  for (let k = 0; k < 21; k++) L.a[k] = A.a[k] + (B.a[k] - A.a[k]) * smooth(Math.min(1, v * 1.35));
+  const arc = Math.sin(Math.PI * u) ** 2 * (a[1] === b[1] ? 0 : Math.min(0.05, Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1], A.p[2] - B.p[2]) * 0.2));
   L.p[0] += arc * 0.8;
   L.p[1] -= a[1] === 'sup' || b[1] === 'sup' ? arc * 0.5 : 0;
-  h.cant = pulse(t, 0, 0.12, 0.85, 1);
+  h.cant = kind === 'shell' ? (h.rl?.n ? 1 : pulse(t, 0, 0.3, 2, 3)) : pulse(t, 0, 0.17, 0.82, 1);
   m.magHand = 0;
   m.magGone = false;
   if (kind === 'mag' || kind === 'magc' || kind === 'belt') {

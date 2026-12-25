@@ -1091,6 +1091,9 @@ function desktop() {
         else if (e.code === 'KeyG' && G.gadgets.throwable?.()) gHeld = true;
         else input.press(KEYS[e.code]);
         break;
+      case 'KeyX':
+        if (!isSafe()) input.press('inspect');
+        break;
       case 'KeyB':
         G.gun.cycleMode?.();
         break;

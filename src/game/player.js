@@ -1,6 +1,8 @@
 import { back } from '../tps/feel.js';
+import { settings } from '../ui/settings.js';
 import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, spring, standing } from '../core/ctx.js';
+import { BODY, STANCE, stride as walk } from '../core/weight.js';
 const V = THREE.Vector3,
   f = new V(),
   r = new V(),
@@ -17,10 +19,19 @@ export const STAND = 1.74,
   RADIUS = 0.3,
   EYE_L = 0.45, // lying down
   LOW = 0.6;
-const SPEED = { walk: 3.5, sprint: 5.7, crouch: 1.75, ads: 2.1 };
+const SPEED = { walk: 3.5, sprint: 5.7, crouch: 1.7, ads: 1.95 },
+  SIDE = 0.88, // sidesteps, and backwards
+  BACK = 0.72,
+  FALL = 15; // gravity, a little more than there is: jumps are short and land hard
+const push = { ax: 0, az: 0 }, // what his legs are doing right now
+  knee = { x: 0, v: 0 },
+  hip = { x: 0, v: 0 },
+  way = { x: 0, z: 0 };
 const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9, rest: 0.1, back: 1 },
   land = { x: 0, v: 0 },
+  nod = { x: 0, v: 0 },
   roll = { x: 0, v: 0 };
+const still = () => (settings.reduceMotion ? 0.3 : 1);
 let stride = 0,
   vaulting = null,
   airT = 0,
@@ -100,6 +111,9 @@ export const player = {
   bob: 0,
   bobY: 0,
   view: 'player',
+  effort: 0, // 0 rested, 1 out of breath
+  accF: 0, // how hard he speeds up, forward and to the right, metres per second squared
+  accR: 0,
   roll: 0, // how far the head tips with a sidestep, a vault, a crawl
   low: 0, // 1 = eye on the floor
   get downed() {
@@ -147,6 +161,8 @@ export const player = {
     this.edge = this.stageT = 0;
     this.stepOff = 0;
     this.low = 0;
+    this.effort = this.accF = this.accR = 0;
+    push.ax = push.az = knee.x = knee.v = hip.x = hip.v = 0;
     vaulting = null;
     deadT = 0;
     this.skipFall = false;
@@ -237,8 +253,13 @@ export const player = {
     // ---- stance
     const canStand = !blockedAbove(P);
     const wantC = T.crouch || dn || vaulting || LOW_WORK[P.busy] || (P.crouch > 0.5 && !canStand) ? 1 : 0;
-    P.crouch = damp(P.crouch, wantC, 13, dt);
-    if (P.crouch < 0.004) P.crouch = 0;
+    {
+      const [ks, kd] = wantC ? STANCE.crouch : STANCE.stand;
+      if (Math.abs(knee.x - P.crouch) > 0.06) knee.x = P.crouch; // somebody else has put him there
+      spring(knee, wantC, ks, kd, dt);
+      P.crouch = clamp(knee.x, 0, 1);
+      if (!wantC && P.crouch < 0.006 && Math.abs(knee.v) < 0.1) P.crouch = 0;
+    }
     height = dn ? LOW : lerp(STAND, CROUCH, P.crouch);
     const mv = P.control && !P.busy && !P.op?.upset ? I.move : { x: 0, y: 0 },
       mag = Math.min(1, Math.hypot(mv.x, mv.y));
@@ -253,15 +274,28 @@ export const player = {
     let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch);
     sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * PACE * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
     if (dn) sp = 0.55 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
-    if (mv.y < -0.2) sp *= 0.85;
+    if (!dn && mag > 0.05) sp *= lerp(1, mv.y < 0 ? lerp(SIDE, BACK, clamp(-mv.y / mag, 0, 1)) : SIDE, mv.y < 0 ? 1 : Math.abs(mv.x) / (Math.abs(mv.x) + mv.y + 1e-4));
     f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
     r.set(-f.z, 0, f.x);
     want.copy(f).multiplyScalar(mv.y).addScaledVector(r, mv.x);
     if (want.lengthSq() > 1) want.normalize();
     want.multiplyScalar(sp);
-    const acc = P.grounded ? (mag > 0.05 ? 13 : 17) : 2.2;
-    P.vel.x = damp(P.vel.x, want.x, acc, dt);
-    P.vel.z = damp(P.vel.z, want.z, acc, dt);
+    way.x = P.vel.x;
+    way.z = P.vel.z;
+    if (P.grounded) walk(P.vel, want.x, want.z, push, BODY.player, dn ? 0.6 : clamp(1 - (1 - mm) * 1.6, 0.6, 1.1) * (P.stunned > 0 ? 0.7 : 1), dt);
+    else {
+      P.vel.x = damp(P.vel.x, want.x, 1.6, dt);
+      P.vel.z = damp(P.vel.z, want.z, 1.6, dt);
+      push.ax = push.az = 0;
+    }
+    if (dt > 0) {
+      const ax = (P.vel.x - way.x) / dt,
+        az = (P.vel.z - way.z) / dt;
+      P.accF = damp(P.accF, ax * f.x + az * f.z, 18, dt);
+      P.accR = damp(P.accR, ax * r.x + az * r.z, 18, dt);
+    }
+    // a sprint is felt in the arms for a while
+    P.effort = clamp(P.effort + (P.sprint && P.speed > 2 ? dt / 7 : -dt / (P.crouch > 0.5 || mag < 0.05 ? 6 : 10)), 0, 1);
     // ---- vault / jump
     if (vaulting) {
       doVault(P, dt);
@@ -275,12 +309,12 @@ export const player = {
         } else if (T.crouch) {
           T.crouch = false;
         } else if (P.grounded) {
-          P.vel.y = 4.1;
+          P.vel.y = 4.3;
           P.grounded = false;
           G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 0.7 });
         }
       }
-      if (!P.grounded) P.vel.y -= 13.5 * dt;
+      if (!P.grounded) P.vel.y -= FALL * dt;
       else if (P.vel.y <= 0) P.vel.y = -0.5;
       fallV = Math.min(fallV, P.vel.y);
       const y0 = P.pos.y;
@@ -297,9 +331,11 @@ export const player = {
       if (res.surface) P.surface = res.surface;
       if (P.grounded) {
         if (!was && airT > 0.12) {
-          land.v -= clamp(-fallV * 0.055, 0.04, 0.5);
+          land.v -= clamp(-fallV * 0.085, 0.06, 0.8);
+          P.vel.x *= 0.62; // the knees take it, and most of his way with it
+          P.vel.z *= 0.62;
           G.emit('footstep', { op: P.op, own: true, pos: P.pos, surface: P.surface || 'wood', loud: 1, land: true });
-          if (fallV < -9.5) G.ops.damage(P.op, { amount: (-fallV - 9) * 9, zone: 'leg', dir: up, shooter: null, fall: true });
+          if (fallV < -10) G.ops.damage(P.op, { amount: (-fallV - 9.5) * 9, zone: 'leg', dir: up, shooter: null, fall: true });
         }
         airT = 0;
         fallV = 0;
@@ -313,9 +349,9 @@ export const player = {
     // ---- lean, eased and stopped by walls
     let ln = P.sprint ? 0 : clamp(I.leanDir || 0, -1, 1);
     let most = 1; // how far the head may be out right now: walking past a door frame while leaning, easing back is too slow
-    const way = Math.sign(ln || P.lean);
-    if (way && P.crouch < 2 && (ln || Math.abs(P.lean) > 0.02)) {
-      dirv.copy(r).multiplyScalar(way);
+    const side = Math.sign(ln || P.lean);
+    if (side && P.crouch < 2 && (ln || Math.abs(P.lean) > 0.02)) {
+      dirv.copy(r).multiplyScalar(side);
       // here, and where he will be in a moment, so that he is already back when the frame comes
       for (const ahead of [0, 0.07, 0.15]) {
         tmp.copy(P.pos).addScaledVector(P.vel, ahead);
@@ -324,20 +360,40 @@ export const player = {
         if (!h) continue;
         const k = clamp((h.dist - 0.16) / 0.42, 0, 1);
         if (!ahead) most = k;
-        if (ln) ln = way * Math.min(Math.abs(ln), k);
+        if (ln) ln = side * Math.min(Math.abs(ln), k);
       }
     }
-    P.lean = damp(P.lean, ln, Math.abs(ln) < Math.abs(P.lean) ? 16 : 11, dt);
-    if (Math.abs(P.lean) > most) P.lean = way * most;
+    {
+      const [ks, kd] = Math.abs(ln) < Math.abs(P.lean) ? STANCE.unlean : STANCE.lean;
+      if (Math.abs(hip.x - P.lean) > 0.02) hip.x = P.lean;
+      spring(hip, ln, ks, kd, dt);
+      if (Math.abs(hip.x) > most) {
+        hip.x = side * most;
+        hip.v = 0;
+      }
+      P.lean = clamp(hip.x, -1, 1);
+      P.leanV = hip.v;
+    }
     // ---- footsteps and bob
     if (P.grounded && P.speed > (dn ? 0.2 : 0.6)) {
       stride += P.speed * dt;
       const len = dn ? 0.55 : P.sprint ? 1.35 : P.crouch > 0.5 ? 0.85 : 1.0;
       bobT += ((P.speed * dt) / len) * Math.PI;
-      const hm = P.op?.human;
+      const hm = P.op?.human,
+        lc = hm?.anim?.loco;
+      // his head goes with his own boots: lowest when one of them has just come down
+      if (lc?.moving && !dn) {
+        const d = (lc.phase - 0.07) * 2 * Math.PI - bobT;
+        bobT += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-5 * dt));
+      }
       if (stride > len * 1.4 || (stride > len * 0.45 && hm?.step)) {
         if (hm) hm.step = false;
         stride = 0;
+        if (!dn) {
+          const hard = clamp(P.speed / 4.4, 0.25, 1.1) * (P.crouch > 0.5 ? 0.6 : 1) * (1 - P.ads * 0.6);
+          land.v -= 0.16 * hard * still();
+          P.tread = hard; // src/tps/eyes.js: the gun feels it too
+        }
         G.emit('footstep', {
           op: P.op,
           own: true,
@@ -347,19 +403,21 @@ export const player = {
         });
       }
     }
-    const ba = clamp(P.speed / PACE / 5.5, 0, 1) * (1 - P.ads * 0.85) * (P.grounded ? 1 : 0);
-    P.bob = damp(P.bob, ba, 9, dt);
+    const ba = clamp(P.speed / PACE / 5.5, 0, 1) * (1 - P.ads * 0.74) * (P.grounded ? 1 : 0);
+    P.bob = damp(P.bob, ba, 6, dt);
     P.bobT = bobT;
-    spring(land, 0, 130, 15, dt);
-    spring(roll, clamp(-(P.vel.x * r.x + P.vel.z * r.z) * 0.0035, -0.02, 0.02), 90, 16, dt);
+    spring(land, 0, 112, 13.5, dt);
+    spring(roll, clamp(-(P.vel.x * r.x + P.vel.z * r.z) * 0.0036 - P.accR * 0.0011, -0.024, 0.024), 62, 11.5, dt);
+    spring(nod, clamp(-P.accF * 0.0021, -0.026, 0.026), 70, 12, dt);
     // ---- eye
     P.eye.copy(P.pos);
     const lw = P.low * P.low * (3 - 2 * P.low),
       crawl = dn ? clamp(P.speed / 0.6, 0, 1) * lw : 0;
-    P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L, lw) + land.x * (1 - lw * 0.7) + P.stepOff + Math.abs(Math.sin(bobT)) * lerp(-0.028 * P.bob, 0.05, crawl);
-    P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.012 * P.bob);
+    P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L, lw) + land.x * (1 - lw * 0.7) + P.stepOff + (crawl > 0 ? Math.abs(Math.sin(bobT)) * 0.05 * crawl : 0) - (0.5 + 0.5 * Math.cos(2 * bobT)) * 0.034 * P.bob * still() * (1 - lw);
+    P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.019 * P.bob * still());
+    P.eye.addScaledVector(f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), nod.x * still()); // the head is the last to start and the last to stop
     P.eye.y -= Math.abs(P.lean) * 0.07;
-    P.roll = roll.x + lw * 0.085 + Math.sin(bobT) * 0.035 * crawl + Math.sin(P.low * Math.PI) * 0.09;
+    P.roll = roll.x * (0.4 + 0.6 * still()) + Math.sin(bobT + 0.5) * 0.0042 * P.bob * still() + lw * 0.085 + Math.sin(bobT) * 0.035 * crawl + Math.sin(P.low * Math.PI) * 0.09;
     if (P.op) copyOp(P);
   },
   /** a camera of its own (drone). Everything with a body in it is src/tps/camera.js */
@@ -417,7 +475,7 @@ function blockedAbove(P) {
   return !!h;
 }
 function startVault(P, v) {
-  vaulting = { from: P.pos.clone(), to: v.to.clone(), top: v.top, t: 0, dur: v.kind === 'vault' ? 0.5 : 0.62, kind: v.kind };
+  vaulting = { from: P.pos.clone(), to: v.to.clone(), top: v.top, t: 0, dur: v.kind === 'vault' ? 0.64 : 0.78, kind: v.kind };
   P.vel.set(0, 0, 0);
   G.gun.vault?.(vaulting.dur);
   G.emit('vault', { op: P.op, own: true, pos: P.pos });

@@ -111,6 +111,7 @@ const SHEET = [
       ['I', 'Launcher'],
       ['L', 'Light, laser'],
       ['V', 'Melee'],
+      ['X', 'Look the gun over, or R with a full magazine'],
     ],
   ],
   [

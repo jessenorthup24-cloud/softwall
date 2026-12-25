@@ -12,7 +12,7 @@ const V = THREE.Vector3,
   rnd = Math.random,
   R = (x, y) => x + rnd() * (y - x),
   hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
-export const TIME = { in: 300, out: 180 };
+export const TIME = { in: 330, out: 200 };
 // ride: seconds after the hostage is free before somebody is there to take them away: until then they have to be kept alive
 // eyes: how fast a guard at ease notices, radio: seconds from seeing something to telling everybody, harm: what a stray round does to the hostage
 export const TUNE = {

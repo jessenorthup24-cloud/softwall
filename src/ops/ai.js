@@ -2,6 +2,7 @@
 // aims through a spring with human error. Team "plans" only hand out intentions (entries, tasks, roles); every bot decides for itself how to act.
 import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, wrapAngle, standing } from '../core/ctx.js';
+import { TURN } from '../core/weight.js';
 import { U } from '../core/materials.js';
 import { mind as lampMind, shown as lampShown } from '../lamps/bots.js';
 import { nav } from './nav.js';
@@ -2796,7 +2797,11 @@ export class Brain {
       z = 0.8 * 2 * Math.sqrt(stiff);
     this.ay.v += (clamp(D0, -1.1, 1.1) * stiff - this.ay.v * z) * h;
     this.ap.v += ((clamp(tp, -1.35, 1.35) - this.ap.x) * stiff - this.ap.v * z) * h;
-    this.ay.v = clamp(this.ay.v, -9, 9);
+    {
+      // a man with a rifle does not spin: quick at an enemy, unhurried otherwise
+      const w = o.stunT > 0 ? 9 : n || this.wall || G.time - (this.hurtT || -9) < 1.2 ? TURN.fight : TURN.calm;
+      this.ay.v = clamp(this.ay.v, -w, w);
+    }
     this.ay.x += this.ay.v * h;
     this.ap.x += this.ap.v * h;
     this.recP = damp(this.recP, 0, 6.5, dt);

@@ -4,6 +4,7 @@ import { assets, rec, iconSheetUrl, ROOT } from './assets.js';
 import { FAMILIES, SLOTS, slotOf, isRequired, partMods, prosCons, pretty, FINISHES } from './data.js';
 import { clamp } from '../core/ctx.js';
 import { EXTRA } from './families/index.js';
+import { SLOW } from '../core/weight.js';
 const STATE = /_(Folded|Down|Upright|Flipped|Flipped_Left|Open|Irons_Up|NoFrontSight)$/,
   KEEPSTATE = /Stock/,
   BIGOPT = /^Optic_/;
@@ -557,9 +558,10 @@ export function stats(spec) {
     pattern: D.pattern,
     mag,
     reserve: b.mag * b.mags + reserveAdd,
-    reload: +mul(b.reload, m.reload).toFixed(2),
-    reloadEmpty: +mul(b.empty, m.reload).toFixed(2),
-    adsTime: Math.round(clamp(mul(b.ads_t, m.ads), 140, 640)),
+    // hands with gloves on: see src/core/weight.js
+    reload: +(mul(b.reload, m.reload) * SLOW.reload).toFixed(2),
+    reloadEmpty: +(mul(b.empty, m.reload) * SLOW.reload).toFixed(2),
+    adsTime: Math.round(clamp(mul(b.ads_t, m.ads) * SLOW.aim, 170, 760)),
     moveMul: +clamp(mul(b.move, m.move), 0.74, 1.12).toFixed(3),
     pen: b.pen,
     caliber: b.caliber * breach,
@@ -586,7 +588,7 @@ export function stats(spec) {
     accuracy: 1 - bar(s.spreadAds * 57 + s.spreadHip * 57 * 0.25, 0.2, 2.2),
     control: 1 - bar((s.recoilV * Math.pow(Math.min(s.rpm, 400) / 400, 0.7) + s.recoilH) * (0.55 + 0.45 * s.recoilJ), 0.25, 2.4),
     mobility: bar(s.moveMul, 0.76, 1.1),
-    handling: 1 - bar(s.adsTime, 150, 560),
+    handling: 1 - bar(s.adsTime, 150 * SLOW.aim, 560 * SLOW.aim),
   };
   if (cacheS.size > 300) cacheS.clear();
   cacheS.set(k, s);

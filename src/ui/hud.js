@@ -89,7 +89,7 @@ export const fmt = t => {
   t = Math.max(0, Math.ceil(t));
   return ((t / 60) | 0) + ':' + String(t % 60).padStart(2, '0');
 };
-export const vest = e => e.zone === 'torso' && (e.op?.armor > 2 || e.op?.armor < 0.9); // ops.armor is a damage multiplier; heavy vests sound and look different
+export const vest = e => e.zone === 'torso' && !e.op?.downed && !e.op?.civ && !e.melee; // ops.armor is a damage multiplier; heavy vests sound and look different
 const team = () => G.match.side,
   isUs = o => o?.team === team(),
   nm = o => (o ? (o.isPlayer ? 'You' : o.name || 'Operator') : ''),
