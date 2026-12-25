@@ -136,7 +136,7 @@ function build() {
       void main(){
       #ifdef TORCH
         // equal angles as the lamp sees them: the sheets are close together where the light is. x: a place in depth, 0..1
-        vec3 A=uTorP[SLOT].xyz, D=uTorD[SLOT]; float n=float(STEPS), j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+vI*.618);
+        vec3 A=uTorP[SLOT].xyz, D=uTorD[SLOT]; float n=float(STEPS), j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
         vec3 ca=(uEye*vec4(A,1.)).xyz; float R=length(vR), zc=dot(ca,vR)/(R*R), H=length(ca-vR*zc)/R+.12/R;
         float ta=atan((uZ.x-zc)/H), tb=atan((uZ.y-zc)/H), st=(tb-ta)/n, u=H*tan(ta+st*(vI+j)), z=zc+u; if(z<.02) discard;
         vec3 v=vR*z; if(z*R<uFrom) discard; vec3 p=(uCam*vec4(v,1.)).xyz, l=p-A; float al=dot(l,D); if(al<=0.||al>uLen||al*al<dot(l,l)*${(cos ** 2).toFixed(5)}) discard;
@@ -144,7 +144,7 @@ function build() {
         vec3 rd=normalize(p-cameraPosition); float ph=.30+1.9*pow(max(0.,.5-.5*dot(d,-rd)),6.), sm=smokeAt(p);
         k*=ph*(uDust*(.45+.9*aN(p*1.7+vec3(uTime*.11,uTime*.07,0.)))+sm*1.3*(.5+aN(p*2.6-uTime*.2)))*(H*H+u*u)/H*R*smoothstep(uLen,uLen*.75,al);
         vec4 c=uProj*vec4(v,1.); gl_FragDepth=clamp(c.z/c.w*.5+.5,0.,1.);
-        vec3 L=uTorC[SLOT]*k*st*uK; gl_FragColor=vec4(tone(L*n)/n,1.);
+        vec3 L=uTorC[SLOT]*k*st*uK; float m=max(2.,n*.36); gl_FragColor=vec4(tone(L*m)/m,1.); // sheets add up on the screen, where light is no longer linear: as if a third of them carried it all
       #else
         discard;
       #endif
@@ -357,6 +357,13 @@ function laser(s, e, dt) {
     if (x > 0.985 && sight(s, from, dt) > 0.1) flare(from, 0.02 + D2 * 0.05, 0.25, s.see * clamp((x - 0.985) / 0.0148, 0, 1) ** 3 * 1.4, 60, s.seed, [2.2, 0.12, 0.08]);
   }
 }
+const SPOTS = [
+  [0, 0],
+  [0.09, 0.05],
+  [-0.09, 0.05],
+  [0.05, -0.09],
+  [-0.05, -0.09],
+];
 /** can the camera see the lamp? Looked up a few times a second, faded in between */
 function sight(s, p, dt) {
   if (s.sT !== tick) {
@@ -364,10 +371,14 @@ function sight(s, p, dt) {
     if ((s.seeT -= dt) <= 0) {
       s.seeT = 0.07;
       const C = G.camera.position;
-      s.seeOn = G.world.los(C, a.copy(p).addScaledVector(b.copy(C).sub(p).normalize(), 0.05));
+      // through a slit between two boards only a little of it gets here
+      a.copy(p).addScaledVector(b.copy(C).sub(p).normalize(), 0.05);
+      s.seeOn = 0;
+      for (const [x, y] of SPOTS) if (G.world.los(C, d.set(a.x + b.z * x, a.y + y, a.z - b.x * x))) s.seeOn += 1 / SPOTS.length;
+      s.seeOn *= s.seeOn;
       s.inSmoke = G.gadgets.smokeBlocks?.(C, p) ? 0.25 : 1;
     }
-    s.see = damp(s.see, s.seeOn ? s.inSmoke : 0, 22, dt);
+    s.see = damp(s.see, s.seeOn * s.inSmoke, 22, dt);
   }
   return s.see;
 }

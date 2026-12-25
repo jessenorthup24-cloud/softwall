@@ -38,3 +38,8 @@ Folding sights: X and X_Folded, both made; the folded one shows when an optic is
 ## Before it is done
 `look.py <id> check` says OK. Every picture of shop, every slot, hand and body has been looked at, large, and nothing floats, clips badly, shows a hole, has its text mirrored
 or z-fights. The sight picture is free with irons and with each optic. Case ejection, muzzle flash and magazine are where they should be.
+
+## After every build
+
+Run `python3 tools/guns/share.py` last: it puts the mini dot and the enclosed dot on every gun again (their pixels are a strip at the foot of every atlas), then
+`node tools/build-sw.mjs`.
