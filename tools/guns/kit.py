@@ -395,7 +395,8 @@ class Stock:
     def geo(s, f, i):
         k, e = s.rec(f, i); b = s.bin(k); n = e['v'][1]
         a = np.frombuffer(b, np.int16, n * 8, e['v'][0]).reshape(n, 8); u = np.frombuffer(b, np.uint8, n * 16, e['v'][0]).reshape(n, 16)
-        return dict(pos=a[:, :3] / SCALE, grp=u[:, 6].copy(), cls=u[:, 7].copy(), nor=u[:, 8:11].astype(np.int8), gl=u[:, 11].copy(), uv=a[:, 6:8].astype(np.uint16) / UVS,
+        up = [0, s.man['families']['ar']['strip'] if e.get('strip') else 0]   # the small sights of share.py
+        return dict(pos=a[:, :3] / SCALE, grp=u[:, 6].copy(), cls=u[:, 7].copy(), nor=u[:, 8:11].astype(np.int8), gl=u[:, 11].copy(), uv=a[:, 6:8].astype(np.uint16) / UVS + up,
                     idx=np.frombuffer(b, np.uint16, e['i'][1], e['i'][0]).astype(int), big=e['i'][2], tex=s.atlas('ar' if k == 'common' else k))
 _stock = None
 def stock():
@@ -418,7 +419,7 @@ class Gun:
         return s
     def use_all(s):
         """every shared part except the long-range scopes"""
-        return s.use(*[i for i in stock().man['common']['parts'] if not any(k in i for k in ('Fixed_10x', 'LR_Scope', 'NV_ClipOn', 'Vintage', 'Rangefinder', 'Round_', 'Shell'))])
+        return s.use(*[i for i, q in stock().man['common']['parts'].items() if not q.get('strip') and not any(k in i for k in ('Fixed_10x', 'LR_Scope', 'NV_ClipOn', 'Vintage', 'Rangefinder', 'Round_', 'Shell'))])
     def borrow(s, fam, id, new, cat=None, mounts=None, shift=(0, 0, 0), keep=None):
         """a part of another family with its own pixels, under a new id (keep the words after the prefix: the shop reads them). shift moves it, sockets and all.
         keep(centre xyz of a triangle, its group) -> bool leaves triangles out. Shapes made on the returned part are added to it (an adapter for a stock ...)"""

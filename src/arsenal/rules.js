@@ -1,6 +1,6 @@
 // Which part fits where. A spec is always resolved through place(): it walks the socket graph from the receiver outwards.
 import * as THREE from 'three';
-import { assets, rec, iconSheetUrl } from './assets.js';
+import { assets, rec, iconSheetUrl, ROOT } from './assets.js';
 import { FAMILIES, SLOTS, slotOf, isRequired, partMods, prosCons, pretty, FINISHES } from './data.js';
 import { clamp } from '../core/ctx.js';
 import { EXTRA } from './families/index.js';
@@ -23,6 +23,9 @@ export function buildFamilies() {
     for (const e of M.list) I[e.id] ||= e;
     const icon = id => {
       const r = M.icons.r[id];
+      const c = assets.man.common.icons,
+        k = !r && c?.r[id]; // the small sights every gun shares have a sheet of their own
+      if (k) return { sheet: ROOT + c.sheet, x: k[0], y: k[1], w: k[2], h: k[3], sw: c.w, sh: c.h };
       return r ? { sheet: iconSheetUrl(f), x: r[0], y: r[1], w: r[2], h: r[3], sw: M.icons.w, sh: M.icons.h } : null;
     };
     const slots = {},
@@ -65,7 +68,7 @@ export function buildFamilies() {
         pc = prosCons(d, baseMag);
       S.options.push({
         id: e.id,
-        name: pretty(e.id),
+        name: f === 'pistol' && /^Optic_(Mini|Encl)/.test(e.id) ? pretty(e.id) + ' on kit' : pretty(e.id.replace(/_Dot_Low$/, '_Dot')),
         icon: icon(e.id),
         mods: d,
         pros: pc.pros,
@@ -235,6 +238,7 @@ function clash(spec) {
     const ou = /_OU/.test(b);
     if (/_OU/.test(p.barrel) !== ou) return ['base', 'barrel'];
     if (/_OU/.test(p.handguard) !== ou) return ['base', 'handguard'];
+    if (p.optic && p.irons) return ['optic', 'irons']; // both want the same end of the rib
   }
   if (f === 'sniper') {
     if (/Bases$/.test(p.optic) !== (b === 'Sniper_Base_Bases') && /Vintage/.test(p.optic)) return ['optic', 'base'];

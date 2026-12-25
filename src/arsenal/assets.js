@@ -1,6 +1,6 @@
 // Loads and decodes the packed gun data. Everything that touches the network goes through loadBin / loadImage.
 import * as THREE from 'three';
-const ROOT = new URL('../../assets/guns/', import.meta.url).href;
+export const ROOT = new URL('../../assets/guns/', import.meta.url).href;
 import { loadPacked } from '../core/bin.js';
 export async function loadBin(url) {
   if (url.endsWith('.bin')) return loadPacked(url + '.json');
@@ -92,7 +92,10 @@ export function geo(f, id) {
   let g = h.parts.get(id);
   if (!g) {
     const own = assets.man.families[f].parts[id];
-    g = decode(own ? h.bin : assets.common, own || assets.man.common.parts[id], assets.man);
+    const e = own || assets.man.common.parts[id];
+    g = decode(own ? h.bin : assets.common, e, assets.man);
+    // the small sights (tools/guns/share.py): their pixels lie in a strip at the foot of every gun's picture
+    if (e.strip) for (let i = 1; i < g.uv.length; i += 2) g.uv[i] += assets.man.families[f].strip;
     h.parts.set(id, g);
   }
   return g;
