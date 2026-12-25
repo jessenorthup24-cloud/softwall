@@ -211,6 +211,9 @@ function define(spec, U) {
     pellets: st.pellets,
     reload: st.reload,
     shells: !!st.single,
+    self: st.self, // a pump gun that also works by itself: in this mode it does (hold.js)
+    bolt: EXTRA[fam]?.bolt, // and how far bolt and forend travel
+    stroke: EXTRA[fam]?.stroke,
     mode: 'semi',
     zoom: st.zoom,
     spread: Math.max(0.0006, st.spreadAds * 0.6),

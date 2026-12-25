@@ -2,7 +2,7 @@
 // this decides when it may fire, where the bullets go, what is in the magazine, and tells the rest of the game about it.
 import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, smooth } from '../core/ctx.js';
-import { validate, defaultSpec, stats as statsOf } from '../arsenal/rules.js';
+import { validate, defaultSpec, stats as statsOf, inMode } from '../arsenal/rules.js';
 import { defOf } from './guns.js';
 import { aim, muzzleOf } from './aim.js';
 import { cam3 } from './camera.js';
@@ -173,6 +173,8 @@ export const gun = {
     const g = cur();
     if (!g || g.st.modes.length < 2) return null;
     g.mode = (g.mode + 1) % g.st.modes.length;
+    this.stats = g.st = inMode(g.def.st, g.st.modes[g.mode]); // some guns work differently
+    if (G.player.op?.spec === g.spec) G.player.op.stats = g.st;
     G.audio.play('click', { own: true, vol: 0.4 });
     G.hud.toast?.(g.st.modes[g.mode].toUpperCase(), 'info');
     return g.st.modes[g.mode];
@@ -488,6 +490,10 @@ function step(me, dt) {
     h.equip(g.def.id, true, g);
   }
   fresh = false;
+  if (h.gun?.id === g.def.id) {
+    h.gun.self = g.st.self; // by itself or by hand
+    h.gun.rpm = g.st.rpm;
+  }
   const live = P.alive && P.view !== 'drone' && G.match.phase !== 'menu' && !hidden,
     it = h.c.intent;
   cool = Math.max(cool - dt, -0.05);

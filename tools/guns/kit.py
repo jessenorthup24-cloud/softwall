@@ -98,6 +98,10 @@ class Solid:
     def hole(s, side, u0, v0, u1, v1):
         """really open: nothing is drawn there. Whoever looks in sees what is behind; put something behind it"""
         s.ops.append((side, 'hole', (u0, v0, u1, v1))); return s
+    def vents(s, side, u0, u1, n, fill=.6, margin=1, shift=0):
+        """a row of n openings really cut through every long strip that looks to `side`, for perforated shrouds built from flat strips. fill: how much of the
+        pitch is open, margin: pixels of metal left on both long edges of a strip, shift: moves the row by that part of a pitch"""
+        s.ops.append((side, 'vents', (u0, u1, n, fill, margin, shift))); return s
     def paint(s, fn, side='*'):
         """fn(img, U, V, face) draws by itself: img h*w*3 uint8, U V the gun-space place of every pixel on this side"""
         s.ops.append((side, 'fn', (fn,))); return s
@@ -324,6 +328,11 @@ def _op(img, alpha, U, V, r, up, side, s, kind, A, rng, x0, y0, h):
         out = ~ok; out[ok] = ~m[y2[ok], x2[ok]]; q[ys[out], xs[out]] = True; return q
     if kind == 'rect': m = _box(U, V, *A[:4]); img[m] = C(A[4])
     elif kind == 'hole': alpha[_box(U, V, *A[:4])] = 0
+    elif kind == 'vents':
+        u0, u1, n, fill, mg, sh = A; H, W = U.shape; u0, u1 = sorted((u0, u1)); w = (u1 - u0) / n; k = (U - u0) / w - sh
+        m = (k >= 0) & (k < n) & (np.abs(k - np.floor(k) - .5) < fill / 2); m[:mg] = m[H - mg:] = False
+        if H - 2 * mg >= 3: m &= ~(rim(m, 1, 0) | rim(m, -1, 0)) | (np.arange(H)[:, None] > mg) & (np.arange(H)[:, None] < H - mg - 1)  # round ends
+        alpha[m] = 0; lo = np.zeros_like(m); lo[1:] = m[:-1] & ~m[1:]; img[lo] = C(3); up_ = np.zeros_like(m); up_[:-1] = m[1:] & ~m[:-1]; img[up_] = C(1)
     elif kind == 'frame':
         m = _box(U, V, *A[:4]); hi, lo = A[4], A[5]
         img[rim(m, 0, 1) | rim(m, -1, 0)] = C(lo); img[rim(m, 0, -1) | rim(m, 1, 0)] = C(hi)

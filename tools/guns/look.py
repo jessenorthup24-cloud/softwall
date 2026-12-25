@@ -3,6 +3,7 @@
   python3 tools/guns/look.py <family> shop  out.png [port]     every preset, right side, three quarters from front and back, left side
   python3 tools/guns/look.py <family> slot:<slot> out.png      every option of one slot on the default gun (slot ids: optic, muzzle, stock ...)
   python3 tools/guns/look.py <family> hand  out.png            first person: carried, aimed, shooting, then through a reload; tactical and empty
+  python3 tools/guns/look.py <family> moves out.png            the action, first person, in every fire mode: the shot, the stroke or the bolt, then rounds going in one by one; also prints what moved
   python3 tools/guns/look.py <family> body  out.png            another soldier holding it: from the side, front, back, close to the hands
   python3 tools/guns/look.py <family> check                    every option of every slot, on every base, all finishes, random builds, both levels of detail
 The canvas is software-rendered: a sheet takes half a minute to two minutes."""
@@ -16,6 +17,10 @@ HAND = """async([sp,what,empty])=>{const P=G.player,g=G.gun;if(window.LAST!==JSO
 if(what==='fire'||what==='adsfire'){G.input.held.fire=true;st(4);G.input.held.fire=false}
 if(what.startsWith('r')){const f=+what.slice(1);if(f===0){st(60);const c=g.state?.()||null;P.op.human.hold.gun.ammo=empty?0:Math.max(1,(g.stats.mag/2)|0);P.op.human.hold.gun.reserve=200;if(!empty||!P.op.human.hold.rl)g.reload();window.RT=0}const D=(empty?g.stats.reloadEmpty:g.stats.reload)||2.2,want=f*D;while(window.RT<want){G.step(1/60);window.RT+=1/60}}
 G.render();return document.getElementById('view').toDataURL('image/png')}"""
+MOVES = """async([sp,mode,what,n])=>{const P=G.player,g=G.gun,h=()=>P.op.human.hold,st=k=>{for(let i=0;i<k;i++)G.step(1/60)};if(window.LAST!==JSON.stringify(sp)){await g.setLoadout(sp,null);window.LAST=JSON.stringify(sp);st(140)}
+while(g.mode!==mode)g.cycleMode();G.input.held.fire=false;G.input.toggles.ads=false;h().stopReload();g.current.ammo=5;g.current.reserve=30;st(100);h().stopReload();
+if(what==='shot'){const a=g.current.ammo=5;G.input.held.fire=true;let k=0;while(g.current.ammo===a&&k++<60)st(1);G.input.held.fire=false;st(n)}else{g.current.ammo=2;g.reload();let k=0;while(!h().rl&&k++<90)st(1);if(h().rl)st(Math.round(n*h().rl.dur*60))}
+G.render();const m=h().m;return[document.getElementById('view').toDataURL('image/png'),`${mode} ${what} ${n}: ammo ${g.current.ammo} pump ${m.pump.toFixed(2)} bolt ${Math.max(m.slide,m.charge).toFixed(2)}`]}"""
 CHECK = """async([f])=>{const A=G.arsenal,R=await import('/src/arsenal/rules.js'),{buildGun}=await import('/src/arsenal/build.js'),{FINISHES}=await import('/src/arsenal/data.js'),bad=[],F=A.families[f],n={};if(!F)return{bad:['family not in the shop']};let tested=0,most=0;
 const go=async(sp,w)=>{try{const q=R.place(sp);if(q.free.length)bad.push(w+': no place for '+q.free);for(const l of[0,1]){const g=await buildGun(sp,{lod:l});const U=g.userData||g;const m=(U.mesh||g).geometry;if(l===0)most=Math.max(most,m.index.count/3);for(const v of m.attributes.position.array)if(!(Math.abs(v)<3)){bad.push(w+': bad vertex');break}if(l===0&&U.nodes&&U.nodes.length>=14)bad.push(w+': '+U.nodes.length+' bones, 14 is the limit')}const s=A.stats(sp);for(const k in s)if(typeof s[k]==='number'&&!Number.isFinite(s[k]))bad.push(w+': stat '+k);tested++}catch(e){bad.push(w+': '+(e.stack||e).slice(0,260))}};
 for(const p of F.presets){await go(p.spec,'preset '+p.id)}
@@ -51,6 +56,11 @@ def main():
             for em in (False, True):
                 for f in (0, .12, .25, .4, .55, .7, .82, .93): S.append((f"reload {'empty' if em else ''} {f}", crop(im(g.evaluate(HAND, [sp, f'r{f}', em])))))
                 g.evaluate("()=>{for(let i=0;i<400;i++)G.step(1/60)}")
+            sheet(S, 4, 560, out)
+        elif what == 'moves':
+            g.evaluate(START); sp = pre[0][1]
+            for mode in g.evaluate("sp=>G.arsenal.stats(sp).modes", sp):
+                for w, n in (('shot', 2), ('shot', 14), ('shot', 20), ('shot', 26), ('load', .5), ('load', .75), ('load', .88)): u, t = g.evaluate(MOVES, [sp, mode, w, n]); print(t); S.append((t, crop(im(u))))
             sheet(S, 4, 560, out)
         elif what == 'body':
             g.evaluate(START)
