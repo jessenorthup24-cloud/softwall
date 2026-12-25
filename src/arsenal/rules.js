@@ -124,7 +124,7 @@ function fromPreset(f, p) {
       k = slotOf('', s, f);
     if (k && !/SlingRing/.test(id)) parts[k] = id;
   }
-  return { family: f, base: p.base.replace(/_(Irons_Up|NoIrons)$/, m => '_Irons'), parts, finish: FIN[p.fin] || 'factory' };
+  return { family: f, base: p.base.replace(/_(Irons_Up|NoIrons)$/, m => '_Irons'), parts, finish: FIN[p.fin] || (FINISHES.some(x => x.id === p.fin) ? p.fin : 'factory') };
 }
 const has = (f, id) => !!opt(f, id);
 // visual state of a part inside this build (flip sights fold down under an optic, bipods are carried folded ...)
@@ -384,7 +384,7 @@ export function validate(spec, keep = null, log = null) {
     });
     if (o && f !== 'pistol' && f !== 'breakaction') s.parts.irons = o.id;
   }
-  if (f === 'ar' && /NoFSB/.test(s.base) && !s.parts.front && !s.parts.optic) {
+  if ((f === 'ar' ? /NoFSB/.test(s.base) : EXTRA[f] && F.slots.front) && !s.parts.front && !s.parts.optic) {
     s.parts.front = F.slots.front.options[0].id;
     if (place(s).free.includes('front')) delete s.parts.front;
   }
