@@ -215,7 +215,7 @@ class Part:
         return s
 
     # ---- cost
-    def tris(s): return len(s.raw['idx']) // 3 if s.raw else sum(len(f.p) - 2 for o in s.solids for f in o.faces)
+    def tris(s): return (len(s.raw['idx']) // 3 if s.raw else 0) + sum(len(f.p) - 2 for o in s.solids for f in o.faces)
 
 
 def Face_n(p):
@@ -409,7 +409,7 @@ class Gun:
         return s.use(*[i for i in stock().man['common']['parts'] if not any(k in i for k in ('Fixed_10x', 'LR_Scope', 'NV_ClipOn', 'Vintage', 'Rangefinder', 'Round_', 'Shell'))])
     def borrow(s, fam, id, new, cat=None, mounts=None, shift=(0, 0, 0), keep=None):
         """a part of another family with its own pixels, under a new id (keep the words after the prefix: the shop reads them). shift moves it, sockets and all.
-        keep(centre xyz of a triangle, its group) -> bool leaves triangles out"""
+        keep(centre xyz of a triangle, its group) -> bool leaves triangles out. Shapes made on the returned part are added to it (an adapter for a stock ...)"""
         S = stock(); k, e = S.rec(fam, id); g = S.geo(fam, id); L = next(q for q in S.man['families'][fam]['list'] if q['id'] == id)
         p = Part(new, cat or L['cat'], L['m'] if mounts is None else mounts); d = np.array(shift, float); g['pos'] = g['pos'] + d
         if keep:
@@ -421,14 +421,15 @@ class Gun:
         if 'ir' in e: p.ir = {q: (mv(v) if q != 'k' else v) for q, v in e['ir'].items()}
         s.parts.append(p); return p
     def preset(s, name, base, parts, fin='black'):
-        """a finished gun for the shop and the bots. parts: {socket name: part id}. fin: black | fde | od | grey | silver"""
+        """a finished gun for the shop and the bots. parts: {socket name: part id}. fin: black | fde | od | grey | silver, or the id of a finish in src/arsenal/data.js (twotone: only the furniture is tan)"""
         s.presets.append(dict(n=name, base=base, parts=parts, fin=fin)); return s
 
     # ------------------------------------------------------------ build
     def build(s, icons=True):
         S = stock(); tiles = []; geos = {}
         for p in s.parts:
-            if p.raw: geos[p.id] = _borrowed(p, tiles)
+            if p.raw and p.solids: geos[p.id] = _join(_borrowed(p, tiles), _own(p, tiles))
+            elif p.raw: geos[p.id] = _borrowed(p, tiles)
             else: geos[p.id] = _own(p, tiles)
         pos, H = _pack([t.shape[:2] for t in tiles])
         H = math.ceil(H / 64) * 64; assert H <= 2048, f'atlas is {H} high: fewer or simpler parts'
@@ -507,6 +508,10 @@ def _borrowed(p, tiles):
         for v in L: tile[v] = key[k]; uv[v] = g['uv'][v] - [x0, y0]
     if not tiles: tiles.append(np.zeros((1, 1, 4), np.uint8))
     return dict(pos=g['pos'], nor=g['nor'].astype(float), uv=uv, tile=tile, grp=g['grp'], cls=g['cls'], gl=g['gl'], idx=g['idx'], big=g['big'])
+def _join(a, b):
+    """two geometries as one, big triangles of both first"""
+    n = len(a['pos']); i, j, A, B = a['idx'], b['idx'] + n, a['big'], b['big']; o = {k: np.concatenate([a[k], b[k]]) for k in ('pos', 'nor', 'uv', 'grp', 'cls', 'gl')}
+    return dict(o, tile=[*a['tile'], *b['tile']], idx=np.concatenate([i[:A], j[:B], i[A:], j[B:]]), big=A + B)
 def _pack(sz, top=TOP, gap=1, W=512):
     """shelves, tallest first"""
     o = sorted(range(len(sz)), key=lambda i: (-sz[i][0], -sz[i][1])); pos = [None] * len(sz); sh = []; y = top
@@ -537,7 +542,7 @@ def place(S, fam, preset):
     if todo: print('   !! no place for', preset['n'], todo)
     return at
 def _shot(S, fam, parts, fin='black'):
-    X = []; tint = {'fde': (1.0, .86, .62), 'od': (.80, .86, .60)}.get(fin)
+    X = []; tint = {'fde': (1.0, .86, .62), 'twotone': (1.0, .86, .62), 'od': (.80, .86, .60)}.get(fin)
     for i, M in parts:
         g = S.geo(fam, i); p = g['pos'] @ M[:3, :3].T + M[:3, 3]; n = (g['nor'] / 127.) @ M[:3, :3].T; furn = tint and any(w in i for w in ('Grip', 'Stock', 'Handguard', 'Forend', 'Mag_'))
         X.append((p, n, g, furn))
@@ -561,7 +566,8 @@ def _shot(S, fam, parts, fin='black'):
             t = tex[np.clip(uv[..., 1].astype(int), 0, th - 1), np.clip(uv[..., 0].astype(int), 0, tw - 1)]
             ok &= (t[..., 3] > 127) & (z > Z[j0:j1 + 1, i0:i1 + 1])
             q = t[..., :3].astype(float) * (1.32 + .30 * nn[1])
-            if furn and np.ptp(t[..., :3].astype(int), axis=2).mean() < 24: q = q * 2.1 * np.array(tint)
+            if g['cls'][a] == 1: q = q * .84  # dull: dimmed, and no finish touches it
+            elif furn and np.ptp(t[..., :3].astype(int), axis=2).mean() < 24: q = q * 2.1 * np.array(tint)
             sl = np.s_[j0:j1 + 1, i0:i1 + 1]; Z[sl][ok] = z[ok]; O[sl][ok] = np.dstack([np.clip(q, 0, 255), np.full(z.shape, 255)])[ok].astype(np.uint8)
     ys, xs = np.nonzero(O[..., 3]); 
     return O[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(ys) else np.zeros((1, 1, 4), np.uint8)
