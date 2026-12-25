@@ -970,6 +970,7 @@ S.settings = {
           'Off shows dust and sparks where shots land',
         );
         slide('Field of view', 'fov', 60, 95, 1, v => v + '°');
+        slide('Shot shake', 'gunShake', 0, 1, 0.1, pct, 'How much the picture jolts when you fire. The recoil stays the same');
         choice(
           'Key hints',
           'keyHints',

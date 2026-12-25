@@ -1,3 +1,4 @@
+import { back } from '../tps/feel.js';
 import * as THREE from 'three';
 import { G, PACE, clamp, damp, lerp, spring, standing } from '../core/ctx.js';
 const V = THREE.Vector3,
@@ -17,7 +18,7 @@ export const STAND = 1.74,
   EYE_L = 0.45, // lying down
   LOW = 0.6;
 const SPEED = { walk: 3.5, sprint: 5.7, crouch: 1.75, ads: 2.1 };
-const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9 },
+const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9, rest: 0.1, back: 1 },
   land = { x: 0, v: 0 },
   roll = { x: 0, v: 0 };
 let stride = 0,
@@ -104,7 +105,8 @@ export const player = {
   get downed() {
     return !!this.op?.downed;
   },
-  recoil(dp, dy) {
+  /** rest: seconds until his arms bring it down again, n: which round of the burst this is */
+  recoil(dp, dy, rest = 0.1, n = 1) {
     if (this.downed) {
       dp *= 1.5;
       dy *= 1.5;
@@ -112,6 +114,8 @@ export const player = {
     kick.tp += dp;
     kick.ty += dy;
     kick.last = G.time;
+    kick.rest = rest;
+    kick.back = back(n, G.input.touch);
   },
   shake(a) {
     G.cam3.shake(a * 0.8);
@@ -208,13 +212,21 @@ export const player = {
     }
     P.pitch = clamp(P.pitch + ly, -1.4, 1.4);
     const idle = G.time - kick.last;
-    if (idle > 0.09) {
-      const k = Math.exp(-dt * 7.5);
-      kick.tp *= k;
-      kick.ty *= k;
+    if (idle > kick.rest) {
+      // he brings most of it back down himself; the rest is where he looks now
+      const k = 1 - Math.exp(-dt * 7),
+        p = kick.tp * k,
+        y = kick.ty * k,
+        keep = 1 - kick.back;
+      kick.tp -= p;
+      kick.ty -= y;
+      kick.p -= p * keep;
+      kick.y -= y * keep;
+      P.pitch = clamp(P.pitch + p * keep, -1.4, 1.4);
+      P.yaw += y * keep;
     }
-    kick.p = damp(kick.p, kick.tp, 38, dt);
-    kick.y = damp(kick.y, kick.ty, 38, dt);
+    kick.p = damp(kick.p, kick.tp, 52, dt);
+    kick.y = damp(kick.y, kick.ty, 52, dt);
     P.viewYaw = P.yaw + kick.y + (P.swayX || 0);
     P.viewPitch = clamp(P.pitch + kick.p + (P.swayY || 0), -1.45, 1.45);
     if (dn) {

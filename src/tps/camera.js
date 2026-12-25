@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { G, clamp, damp, lerp } from '../core/ctx.js';
 import { aim } from './aim.js';
+import { settings } from '../ui/settings.js';
 const V = THREE.Vector3,
   D = Math.PI / 180;
 // d back, s to the side, h above the chest, f vertical field of view (at the default setting)
@@ -45,6 +46,7 @@ let snap = true,
   deadY = 0,
   fell = 0;
 const kick = { p: 0, y: 0, pv: 0, yv: 0, f: 0, fv: 0 };
+const calm = () => (settings.reduceMotion ? 0.3 : 1) * (settings.gunShake ?? 1);
 const ray = (p, dir, l) => G.world.raycast(p, dir, l, {});
 /** where somebody's chest really is; the bodies come from src/body, before they exist (or for people without one) it is worked out from the feet */
 export function chestOf(op, out) {
@@ -77,6 +79,17 @@ export const cam3 = {
     kick.pv += p * 26;
     kick.yv += y * 26;
     kick.fv += z;
+  },
+  /** the jolt of a shot. p, y: radians at its peak, f: how hard it shoves him forward into the picture */
+  jolt(p, y, f = 0) {
+    const m = calm();
+    kick.pv += p * 36 * m;
+    kick.yv += y * 36 * m;
+    kick.fv += f * 0.4 * m;
+  },
+  /** a gun that keeps firing shakes him this much and no more */
+  rattle(x) {
+    trauma = Math.max(trauma, x * calm());
   },
   /** the springs of a shot and what shakes him, the same for both cameras */
   shove(dt) {

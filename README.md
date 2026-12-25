@@ -68,6 +68,10 @@ the squad. How many, how sharp and how many come afterwards is in `TUNE` in `src
 word goes from room to room, not through the whole house. `G.job` is whichever mission is on (`G.rescue` or `G.hunt`) and null in a siege: ask that when a rule is
 only for sieges.
 
+## How the guns feel
+`src/tps/feel.js`: climb, sideways pull, how far the aimed cone opens while the trigger is held, how much of the climb his arms take back, the jolt of the picture and of
+the gun, per class. The guns' own strength is in `src/arsenal/data.js`. Bots do not use it, so tuning it leaves the difficulty of their shooting alone.
+
 ## Voices and music
 All of it was recorded or composed by people who gave it away under CC0: `CREDITS.md` says who. No synthetic speech. `tools/voice/build.py` cuts the
 lines into `assets/voice`, `src/audio/talk.js` says who shouts what and when. The radio text on the screen is exact ("Two in the kitchen"), what is heard is the short

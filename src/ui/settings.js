@@ -54,6 +54,7 @@ export const DEFAULTS = {
   touchV: 2, // which set of touch buttons buttonLayout was made for
   hitSound: true,
   reduceMotion: false,
+  gunShake: 1, // how much a shot shakes the picture, 0: not at all. Recoil itself stays
   showFps: false,
   scopeSens: 1,
   tapFire: false,

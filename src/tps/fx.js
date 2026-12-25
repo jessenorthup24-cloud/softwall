@@ -59,8 +59,8 @@ export function shot(p, d, st = {}, def = null, own = false, size = 1) {
   if (!sup)
     G.lights.flash(
       b.copy(p).addScaledVector(d, 0.22),
-      st.flashHider ? [1.9, 1.25, 0.62] : [3.6, 2.3, 1.05],
-      (st.flashHider ? 3 : 4.4) + big,
+      st.flashHider ? [2.3, 1.5, 0.74] : [4.8, 3.05, 1.35],
+      (st.flashHider ? 3.2 : 5) + big,
       0.045,
       own ? 1.6 : 1,
     );
@@ -270,7 +270,7 @@ export const gunFx = {
       if (e.seen && G.replay?.split)
         G.replay.split(
           () => shot(e.pos, b.clone(), e.stats, h?.gun, true),
-          () => shot(e.seen, e.dir.clone(), e.stats, h?.gun, true, 0.62 * (1 - 0.8 * (G.cam3?.scope || 0))),
+          () => shot(e.seen, e.dir.clone(), e.stats, h?.gun, true, 0.86 * (1 - 0.55 * (G.gun?.ads || 0)) * (1 - 0.6 * (G.cam3?.scope || 0))),
         );
       else shot(e.pos, b.clone(), e.stats, h?.gun, e.own);
     });

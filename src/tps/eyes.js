@@ -11,6 +11,7 @@ import { makeView } from '../dw/body/index.js';
 import { store, HeldGun } from './guns.js';
 import { room, tip, TIP } from '../body/room.js';
 import { Reticle } from './sight.js';
+import { feelOf } from './feel.js';
 const V3 = THREE.Vector3,
   Q4 = THREE.Quaternion,
   D = Math.PI / 180,
@@ -183,14 +184,15 @@ function arm(id) {
 /** a shot: back, then up and round, the first one harder. Springs bring it home */
 function punch(st, first, ads) {
   const Q = PUNCH[st.cls] || PUNCH.rifle,
-    k = Math.min(3.4, st.kick) * (first ? 1.28 : 1),
-    A = lerp(1, st.zoom >= 2.2 ? 0.42 : 0.5, ads),
+    F = feelOf(st),
+    k = Math.min(3.4, st.kick) * (first ? 1.28 : 1) * (0.88 + Math.random() * 0.24),
+    A = lerp(1, st.zoom >= 2.2 ? 0.42 : 0.62, ads),
     s = Math.random() < 0.5 ? -1 : 1;
-  K.pz.v += (0.8 + Math.random() * 0.14) * k * Q.z * lerp(1, 0.88, ads);
+  K.pz.v += (0.8 + Math.random() * 0.14) * k * Q.z * F.z * lerp(1, 0.88, ads);
   K.py.v += 0.11 * k * A * Q.y;
-  K.rx.v += (st.cls === 'pistol' ? 7.4 : 2.7) * Math.min(k, 2.6) * A * Q.r;
-  K.rz.v += s * (1.4 + Math.random() * 1.5) * Math.min(k, 2) * A * Q.s;
-  K.ry.v += (Math.random() - 0.5) * 1.9 * Math.min(k, 2) * A * Q.s;
+  K.rx.v += (st.cls === 'pistol' ? 7.4 : 2.7) * Math.min(k, 2.6) * A * Q.r * F.r;
+  K.rz.v += s * (1.4 + Math.random() * 1.5) * Math.min(k, 2) * A * Q.s * F.s;
+  K.ry.v += (Math.random() - 0.5) * 1.9 * Math.min(k, 2) * A * Q.s * F.s;
   K.px.v += (Math.random() - 0.5) * 0.07 * k * A * Q.s;
 }
 const wanted = () => {
@@ -298,7 +300,7 @@ export const eyes = {
     spring(K.rx, 0, (pr ? 250 : 300) * Q.f, (pr ? 22 : 25) * Q.d, dt);
     spring(K.ry, 0, 260, 21, dt);
     spring(K.rz, 0, 230, 17, dt);
-    K.pz.x = Math.min(K.pz.x, 0.085);
+    K.pz.x = Math.min(K.pz.x, 0.1);
     const O = h.over && !h.over.end ? h.over : null,
       two = O?.free || h.slung,
       melee = O?.A.gun ? O.k : -1,

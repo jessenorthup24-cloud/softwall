@@ -865,6 +865,9 @@ export const audio = {
       const run = t - lastOwn < 0.13;
       lastOwn = t;
       start(take, { vol: K.vol * rnd(0.93, 1), rate: rnd(0.978, 1.022) * snub, bus: bus.own, pr: 9, wet: run ? 0.72 : 1 });
+      // what is felt in the chest rather than heard: a short low blow under the recording, and in a long burst the edge of each round
+      const heavy = clamp(0.55 + (stats.kick || 1) * 0.22, 0.6, 1.25);
+      start(thump(), { vol: 0.62 * heavy * (sm ? 0.35 : 1) * (run ? 0.8 : 1), rate: rnd(0.95, 1.06) / Math.pow(heavy, 0.7), bus: bus.own, pr: 8 });
       if (!sm) {
         duck(bus.world, 0.5, 0.14);
         duck(amb, (amb._v || 0) * 0.3, 0.5);
@@ -1115,6 +1118,22 @@ function setMusic(n) {
   music = [s, g];
   mus._v = settings.music * 0.5;
   mus.gain.setTargetAtTime(mus._v, t, 0.1);
+}
+let blow = null;
+/** the low blow of the player's own shot: 170 Hz falling to 52 in a blink. Overdriven, so that a phone's small speaker has something to play too */
+function thump() {
+  if (blow) return blow;
+  const sr = ctx.sampleRate,
+    n = (sr * 0.17) | 0,
+    b = ctx.createBuffer(1, n, sr),
+    x = b.getChannelData(0);
+  let ph = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    ph += (6.2832 * (52 + 118 * Math.exp(-t * 34))) / sr;
+    x[i] = Math.tanh(Math.sin(ph) * 2.6) * Math.min(1, t / 0.0012) * Math.exp(-t * 26) * Math.min(1, (0.17 - t) / 0.02);
+  }
+  return (blow = b);
 }
 function duckAll(k, back) {
   duck(bus.world, k, back);

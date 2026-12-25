@@ -8,6 +8,8 @@ import { aim, muzzleOf } from './aim.js';
 import { cam3 } from './camera.js';
 import { eyes } from './eyes.js';
 import { acts } from './acts.js';
+import { FAMILIES } from '../arsenal/data.js';
+import { feelOf, climb, rest, open } from './feel.js';
 const V = THREE.Vector3,
   D = Math.PI / 180,
   a = new V(),
@@ -30,6 +32,7 @@ let token = 0,
   shotN = 0,
   lastShot = -9,
   bloom = 0,
+  drift = 0, // which way the last rounds pulled
   adsT = 0,
   hidden = false,
   altCool = 0,
@@ -93,7 +96,7 @@ export const gun = {
     this.equip('primary', true);
   },
   reset() {
-    cool = bloom = shotN = adsT = burst = 0;
+    cool = bloom = shotN = adsT = burst = drift = 0;
     fresh = true;
     hidden = false;
     readyT = 0;
@@ -387,14 +390,19 @@ export function playerFire(h) {
     i = Math.min(shotN, 40),
     pt = pat[i < pat.length ? i : pat.length - 6 + ((((i - pat.length) % 6) + 6) % 6)] || pat[i % pat.length],
     one = 1 + h.one * 0.7,
-    kk = lerp(1.05, 0.86, gun.ads) * (1 - 0.14 * (P.crouch || 0)) * one,
+    F = feelOf(st),
+    kk = lerp(1.05, 0.86, gun.ads) * (1 - 0.2 * (P.crouch || 0)) * (1 + 0.15 * clamp((P.speed || 0) / PACE / 4.2, 0, 1)) * one * (G.input.touch ? 0.88 : 1),
     zk = 1 / Math.pow(Math.max(1, lerp(1, st.zoom, gun.ads)), 0.35);
-  P.recoil(st.recoilV * D * pt[1] * kk * zk * (0.94 + Math.random() * 0.12), -st.recoilH * D * (pt[0] + (Math.random() - 0.5) * 0.35) * kk * zk);
-  const K = Math.min(3.2, st.kick) * (shotN ? 1 : 1.2) * zk * one;
-  cam3.kick(0.0042 * K, (Math.random() - 0.5) * 0.0036 * K, 0.11 * K);
-  P.shake(clamp(0.03 + st.kick * 0.035 * (n > 1 ? 1.5 : 1), 0.04, 0.3) * (st.suppressed ? 0.8 : 1));
+  // it leans to one side for a few rounds, then to the other: a pattern to learn, and never quite the same twice
+  drift = clamp(drift * 0.72 + (Math.random() - 0.5) * 1.1, -1, 1);
+  P.recoil(climb(st.recoilV) * (F.up || 1) * D * pt[1] * kk * zk * (0.88 + Math.random() * 0.24), -st.recoilH * F.side * D * (pt[0] + drift * 0.8) * kk * zk, rest(st.rpm), shotN + 1);
+  // and the jolt that is over at once, the first round of a burst harder
+  const soft = st.suppressed ? 0.8 : 1,
+    K = (shotN ? 1 : 1.3) * zk * one * soft * lerp(1, 0.85, gun.ads);
+  cam3.jolt(F.snap * D * K, (Math.random() - 0.5) * 1.1 * F.snap * D * K, F.push * K);
+  cam3.rattle(F.rattle * zk * soft * (0.75 + 0.25 * bloom));
   shotN++;
-  bloom = Math.min(1, bloom + (n > 1 ? 0.5 : g.pistol ? 0.22 : 0.1 + st.kick * 0.03));
+  bloom = Math.min(1, bloom + F.heat * (g.mode && st.modes[g.mode] === 'semi' ? 1.3 : 1));
 }
 function doMelee() {
   const P = G.player;
@@ -541,8 +549,9 @@ function step(me, dt) {
     if (mode !== 'auto' || !fire) buf = 0;
   }
   if (g.ammo <= 0) burst = 0;
-  if (G.time - lastShot > 0.22) shotN = 0;
-  bloom = Math.max(0, bloom - dt * (G.time - lastShot > 0.1 ? 4.2 : 1.2));
+  const quiet = G.time - lastShot;
+  if (quiet > Math.max(0.22, rest(g.st.rpm))) shotN = 0;
+  if (quiet > rest(g.st.rpm)) bloom = Math.max(0, bloom - dt * 3.4);
   // ---- sights
   me.free = !h.shut && !P.safe && !P.sprint && vaultT <= 0 && !P.busy && !working && !h.sw && (!h.rl || g.st.single);
   const canAds = !!T.ads && me.free;
@@ -581,9 +590,9 @@ function step(me, dt) {
     v = h.c.body?.vitals,
     hurt = v ? 1 - v.arm.R : 0,
     hs = g.st.spreadHip * 0.8 * (1 + mv * 0.55 + air * 1.6 - 0.22 * P.crouch) * (P.spreadMul || 1),
-    as = g.st.spreadAds * (1 + mv * 1.3 + air * 5);
+    as = g.st.spreadAds * (1 + mv * 1.3 + air * 5) + open(g.st, FAMILIES[g.spec.family]?.st.v, bloom) * (1 + mv * 0.5);
   me.spread =
-    lerp(hs, as, smooth(clamp((ae - 0.4) / 0.6, 0, 1))) * (1 + bloom * lerp(0.75, g.st.pellets > 1 ? 0 : 1.1, ae)) * (1 + h.one * 0.8 + hurt * 0.9);
+    lerp(hs, as, smooth(clamp((ae - 0.4) / 0.6, 0, 1))) * (1 + bloom * lerp(g.st.pellets > 1 ? 0.35 : 0.85, 0, ae)) * (1 + h.one * 0.8 + hurt * 0.9);
   // ---- a breathing scope moves the picture, dot and bullet stay together
   const sway = g.st.zoom >= 2.2 ? ae * 0.0011 * g.st.sway * (1 - 0.45 * P.crouch) * (1 + clamp(P.speed / PACE, 0, 3) * 0.35) * (1 + hurt) : 0;
   P.swayX = (Math.sin(G.time * 0.71) + 0.5 * Math.sin(G.time * 1.63 + 2)) * sway;
