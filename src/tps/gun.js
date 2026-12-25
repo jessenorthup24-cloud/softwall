@@ -321,6 +321,7 @@ function can(h, alt) {
     !h.sw &&
     h.gun?.id === cur().def.id &&
     h.up > 0.55 &&
+    !(P.downed && P.beyond > 0) && // on the floor: only at what his body can turn the gun to
     eyes.away < 0.4 && // up from the run, back from looking at it
     h.cyc < 0 &&
     !h.shut &&
@@ -345,7 +346,7 @@ export function playerFire(h) {
   readyT = 2.4;
   // from the muzzle to what the dot is on. What the arms cannot hold (hits, one hand, a knock) is carried over from the real barrel
   muzzleOf(P.op, mz);
-  const m = h.oq,
+  const m = P.downed && h.rq ? h.rq : h.oq, // on the floor: the gun as it is seen (steady() in src/dw/physics/ragdoll.js)
     bx = 2 * (m[0] * m[2] + m[3] * m[1]),
     by = 2 * (m[1] * m[2] - m[3] * m[0]),
     bz = 1 - 2 * (m[0] * m[0] + m[1] * m[1]);

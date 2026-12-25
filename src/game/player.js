@@ -1,8 +1,9 @@
 import { back } from '../tps/feel.js';
 import { settings } from '../ui/settings.js';
 import * as THREE from 'three';
-import { G, PACE, clamp, damp, lerp, spring, standing } from '../core/ctx.js';
+import { G, PACE, clamp, damp, lerp, spring, standing, wrapAngle } from '../core/ctx.js';
 import { BODY, STANCE, stride as walk } from '../core/weight.js';
+import { REACH, LOOK } from '../dw/motion/crawl.js';
 const V = THREE.Vector3,
   f = new V(),
   r = new V(),
@@ -227,6 +228,8 @@ export const player = {
       ly += eat;
     }
     P.pitch = clamp(P.pitch + ly, -1.4, 1.4);
+    if (dn) lying(P, dt);
+    else P.beyond = off0 = 0;
     const idle = G.time - kick.last;
     if (idle > kick.rest) {
       // he brings most of it back down himself; the rest is where he looks now
@@ -273,7 +276,8 @@ export const player = {
       mm = stats.moveMul ?? 1;
     let sp = P.sprint ? SPEED.sprint : lerp(SPEED.walk, SPEED.crouch, P.crouch);
     sp = lerp(sp, Math.min(sp, SPEED.ads), P.ads) * mm * PACE * P.slowMul * (P.stunned > 0 ? 0.6 : 1);
-    if (dn) sp = 0.55 * P.slowMul * (0.62 + 0.55 * Math.abs(Math.sin(bobT))); // pull, rest, pull
+    const act = dn ? P.op?.human?.anim?.act : null;
+    if (dn) sp = (act?.go ?? 0) * (act?.pull ?? 1) * P.slowMul; // pull, rest, pull: src/dw/motion/crawl.js
     if (!dn && mag > 0.05) sp *= lerp(1, mv.y < 0 ? lerp(SIDE, BACK, clamp(-mv.y / mag, 0, 1)) : SIDE, mv.y < 0 ? 1 : Math.abs(mv.x) / (Math.abs(mv.x) + mv.y + 1e-4));
     f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
     r.set(-f.z, 0, f.x);
@@ -412,12 +416,14 @@ export const player = {
     // ---- eye
     P.eye.copy(P.pos);
     const lw = P.low * P.low * (3 - 2 * P.low),
-      crawl = dn ? clamp(P.speed / 0.6, 0, 1) * lw : 0;
-    P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L, lw) + land.x * (1 - lw * 0.7) + P.stepOff + (crawl > 0 ? Math.abs(Math.sin(bobT)) * 0.05 * crawl : 0) - (0.5 + 0.5 * Math.cos(2 * bobT)) * 0.034 * P.bob * still() * (1 - lw);
-    P.eye.addScaledVector(r, P.lean * 0.42 + Math.sin(bobT) * 0.019 * P.bob * still());
+      crawl = dn ? (act?.mov ?? 0) * lw * still() : 0, // his chest comes up with every pull and goes down again
+      heave = act?.pull ? (act.pull - 0.35) / 1.55 : 0,
+      rock = act?.ph != null ? Math.sin(act.ph * 2 * Math.PI) : 0;
+    P.eye.y += lerp(lerp(EYE_S, EYE_C, P.crouch), EYE_L + (P.sat = act?.hand ? damp(P.sat || 0, act.back, 9, dt) : 0) * 0.27, lw) + land.x * (1 - lw * 0.7) + P.stepOff + (heave * 0.055 - 0.035) * crawl - (0.5 + 0.5 * Math.cos(2 * bobT)) * 0.034 * P.bob * still() * (1 - lw);
+    P.eye.addScaledVector(r, rock * 0.03 * crawl + P.lean * 0.42 + Math.sin(bobT) * 0.019 * P.bob * still());
     P.eye.addScaledVector(f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), nod.x * still()); // the head is the last to start and the last to stop
     P.eye.y -= Math.abs(P.lean) * 0.07;
-    P.roll = roll.x * (0.4 + 0.6 * still()) + Math.sin(bobT + 0.5) * 0.0042 * P.bob * still() + lw * 0.085 + Math.sin(bobT) * 0.035 * crawl + Math.sin(P.low * Math.PI) * 0.09;
+    P.roll = roll.x * (0.4 + 0.6 * still()) + Math.sin(bobT + 0.5) * 0.0042 * P.bob * still() + lw * 0.06 + rock * 0.045 * crawl + Math.sin(P.low * Math.PI) * 0.09;
     if (P.op) copyOp(P);
   },
   /** a camera of its own (drone). Everything with a body in it is src/tps/camera.js */
@@ -457,6 +463,36 @@ export const player = {
     this.viewPitch = clamp(this.viewPitch + ly, -1.2, 1.0);
   },
 };
+/* On the floor he sees what his neck and back allow, and his body has to come round for the rest: it does (src/dw/motion/crawl.js), as fast as a man
+   on his elbows can, and his view is held back until then. What he aims at is what everybody else sees him aim at.
+   P.beyond: how far he looks past where his gun can go, right after a fall for instance: no shot until he has turned */
+let off0 = 0;
+function lying(P, dt) {
+  const c = P.op?.human,
+    st = c?.state;
+  if (!c || c.body.light || (st !== 'crawl' && st !== 'down')) {
+    P.beyond = 1; // still falling
+    off0 = 9;
+    return;
+  }
+  const at = wrapAngle(c.body.facing() - Math.PI),
+    o = wrapAngle(P.yaw - at),
+    most = Math.max(LOOK, Math.min(off0, Math.PI)),
+    k = clamp(o, -most, most);
+  const A = c.anim.act;
+  if (st === 'down' || A?.over) {
+    // rolling over: his head is free, his gun is not
+    P.beyond = 1;
+    off0 = 9;
+  } else {
+    P.yaw += k - o;
+    off0 = Math.abs(k);
+    P.beyond = Math.max((c.body.sure || 0) < 0.85 ? 0.01 : 0, off0 - REACH - 0.12); // and not before the gun is up
+  }
+  const back = A?.back > 0.5,
+    p = clamp(P.pitch, back ? -0.75 : -0.6, back ? 1.2 : 0.8);
+  P.pitch = damp(P.pitch, p, 10, dt);
+}
 function copyOp(P) {
   const o = P.op;
   o.pos.copy(P.pos);

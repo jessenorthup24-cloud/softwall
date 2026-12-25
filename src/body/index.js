@@ -1,7 +1,7 @@
 // Every operator is a Deadweight human: this is the bridge. It owns the physics clock, tells each body what its operator wants, decides how much
 // simulation a man gets, and hands back what happened to him. G.humans.
 import * as THREE from 'three';
-import { G, clamp, damp, wrapAngle } from '../core/ctx.js';
+import { G, clamp, damp, wrapAngle, smooth } from '../core/ctx.js';
 import { litMaterial } from '../core/materials.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { G as D, on, emit } from '../dw/core/ctx.js';
@@ -422,6 +422,7 @@ export const humans = {
         }
         o.fk();
         if (!c.drive.over) room.trunk(c, o);
+        if (op.downed && op.alive) c.body.steady(o, dt);
         c.hold.render(k, dt, o);
         room.mind(c.hold);
         HELD.R = !!c.hold.gun && c.hold.rw > 0.5 && !c.hold.slung;
@@ -454,6 +455,7 @@ export const humans = {
 const sp = new V(),
   sv = new V(),
   SO = { step: 0.22 }, // a stair behind him, not a crate
+  LIES = { down: 1, crawl: 1 },
   WORK = { revive: 1, plant: 1, defuse: 1 };
 /** An operator is the point he looks from. His body stands so that its eyes are there, and not its hips: a man with a gun at his shoulder leans into
  *  it, and with the hips on the spot his head and arms were a foot further on than he could see from, through every corner and board. So he
@@ -484,27 +486,52 @@ function stand(op, c, dt, now) {
       if (op.crouch > 0.9 && !c.drive.air) c.ed = clamp((c.ed || 0) + (eyeP[1] - op.eye.y) * Math.min(1, 5 * dt), 0, 0.2);
     }
   }
-  if (c.sw < 0.01) {
+  // on the floor he looks out of his head as well, and that is as far from his hips as he is long: his legs lie behind the point, and swing round it
+  // when he turns. On his way up again it comes back over his boots
+  const lies = op.downed && op.alive && LIES[c.state],
+    L = (c.lie ||= [0, 0]);
+  {
+    let ax = 0,
+      az = 0;
+    if (lies) {
+      // away from his head
+      const A = c.state === 'crawl' && c.anim.act,
+        s = A?.hand ? -0.5 + smooth(A.back) * (0.1 + 0.22 * A.spin) : -0.5;
+      let y = A?.ax;
+      if (y === undefined) {
+        const [x, z] = c.body.headXZ();
+        y = Math.atan2(x, z);
+      }
+      ax = Math.sin(y) * s;
+      az = Math.cos(y) * s;
+    }
+    const k = now ? 1 : 1 - Math.exp(-(c.state === 'crawl' ? 14 : 5) * dt);
+    L[0] += (ax - L[0]) * k;
+    L[1] += (az - L[1]) * k;
+  }
+  const down = Math.hypot(L[0], L[1]) > 0.01;
+  if (c.sw < 0.01 && !down) {
     c.sx = c.sz = 0;
     return;
   }
-  let x = (op.eye.x - op.pos.x - (cy * c.eh[0] - sy * c.eh[1])) * c.sw,
-    z = (op.eye.z - op.pos.z - (-sy * c.eh[0] - cy * c.eh[1])) * c.sw;
+  let x = (op.eye.x - op.pos.x - (cy * c.eh[0] - sy * c.eh[1])) * c.sw + L[0],
+    z = (op.eye.z - op.pos.z - (-sy * c.eh[0] - cy * c.eh[1])) * c.sw + L[1];
   const l = Math.hypot(x, z);
-  if (l > 0.45) {
-    x *= 0.45 / l;
-    z *= 0.45 / l;
+  const far = down ? 0.52 : 0.45;
+  if (l > far) {
+    x *= far / l;
+    z *= far / l;
   }
   // on a stair the step behind him is higher or lower: there his hips stay nearly over his feet, or his legs run into it and he stumbles
   const dh = Math.abs(G.world.floorAt(op.pos.x + x, op.pos.z + z, op.pos.y + 0.6) - op.pos.y),
-    sf = 1 - 0.8 * clamp((dh - 0.06) / 0.1, 0, 1);
+    sf = down ? 1 : 1 - 0.8 * clamp((dh - 0.06) / 0.1, 0, 1);
   c.sf = now ? sf : damp(c.sf, sf, sf < c.sf ? 14 : 5, dt);
   x *= c.sf;
   z *= c.sf;
   // never through a wall behind him
   sp.copy(op.pos);
   sv.set(x, -0.01, z);
-  G.world.moveCapsule(sp, 0.24, op.crouch > 0.5 ? 1.0 : 1.6, sv, 1, SO);
+  G.world.moveCapsule(sp, down ? 0.16 : 0.24, down ? 0.5 : op.crouch > 0.5 ? 1.0 : 1.6, sv, 1, SO);
   c.sx = sp.x - op.pos.x;
   c.sz = sp.z - op.pos.z;
 }
@@ -534,6 +561,8 @@ function intent(op, c, dt, now, ticks = 1) {
     d.vx = d.vz = 0;
     if (!c.body.light) c.body.fresh = true;
   }
+  d.wx = P ? P.vel.x : op.vel?.x || 0;
+  d.wz = P ? P.vel.z : op.vel?.z || 0;
   d.px = d.x = X;
   d.pz = d.z = Z;
   const n = Math.max(1, ticks);

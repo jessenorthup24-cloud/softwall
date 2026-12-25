@@ -29,6 +29,10 @@ export const RADIUS = 0.27,
   TRADE = { attack: 0.62, defend: 0.54 }; // bot against bot. Attackers walk into held rooms, this keeps rounds even
 // a handful against a building full of them
 const HUNT = { attack: 1.1, defend: 0.35 };
+const drag = op => {
+  const A = op.human?.anim?.act; // pull, rest, pull: src/dw/motion/crawl.js
+  op.want.clampLength(0, A?.go ?? 0.3).multiplyScalar(A?.pull ?? 1);
+};
 const headless = typeof document === 'undefined';
 let uid = 0,
   blob = null,
@@ -355,7 +359,7 @@ export const ops = {
       return;
     }
     const low = op.downed;
-    if (low) op.want.clampLength(0, 0.55);
+    if (low) drag(op);
     if (op.upset) {
       op.want.set(0, 0, 0); // knocked about: his body is not his own for a moment
       op.stunT = Math.max(op.stunT, 0.12);

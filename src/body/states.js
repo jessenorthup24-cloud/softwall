@@ -27,7 +27,15 @@ export function goDown(op, h, wake) {
   b.kneelNo = true;
   c.rise = 0;
   if (h?.dir && h.dir.lengthSq() > 1e-6) b.push([h.dir.x, 0.05, h.dir.z], h.blast ? 60 : 16);
-  if (b.st === 'up' || b.st === 'stumble') b.goDown();
+  if (b.st === 'up' || b.st === 'stumble') {
+    // the blow and the way he was going decide how he falls: hit from the front he sits down on his back, his legs out before him; hit from behind, or
+    // running, he goes over his knees onto his front
+    const v = op.isPlayer ? G.player.vel : op.vel,
+      k = h?.blast ? 1.6 : 1,
+      d = h?.dir && h.dir.lengthSq() > 1e-6 ? h.dir : null,
+      l = d ? Math.hypot(d.x, d.z) || 1 : 1;
+    b.goDown((d ? (d.x / l) * k : 0) + (v?.x || 0) * 0.42, (d ? (d.z / l) * k : 0) + (v?.z || 0) * 0.42);
+  }
 }
 export function getUp(op) {
   const c = op.human,
@@ -94,6 +102,12 @@ export function follow(c, dt) {
       q.kz *= f;
       if (Math.hypot(q.kx, q.kz) < 0.05) q.kx = q.kz = 0;
     }
+  }
+  // nobody who is down stands about
+  if (op.downed && (st === 'up' || st === 'stumble') && !c.body.light) {
+    c.body.pinned = true;
+    c.body.goDown();
+    return;
   }
   // never lose anybody: a body that has left its man is brought back to him
   const o = c.body.h.o,

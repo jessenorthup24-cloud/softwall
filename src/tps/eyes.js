@@ -7,6 +7,7 @@ import { S, Pose } from '../dw/core/pose.js';
 import { v3, q4, qv, qm, set3, cp } from '../dw/weapons/vq.js';
 import { ARM, armIK, fkr } from '../dw/weapons/arms.js';
 import { setFingers } from '../dw/weapons/hand.js';
+import { handQ } from '../dw/physics/reflex.js';
 import { makeView } from '../dw/body/index.js';
 import { store, HeldGun } from './guns.js';
 import { room, tip, TIP } from '../body/room.js';
@@ -222,7 +223,7 @@ const relief = (s, cls) =>
           ? 0.13
           : 0.185;
 const mk = () => ({ x: 0, v: 0 }),
-  K = { px: mk(), py: mk(), pz: mk(), rx: mk(), ry: mk(), rz: mk(), lx: mk(), ly: mk(), land: mk(), tilt: mk(), run: mk(), safe: mk(), one: mk(), work: mk(), hop: mk(), low: mk(), back: mk(), out: mk(), look: mk(), tuck: mk() };
+  K = { px: mk(), py: mk(), pz: mk(), rx: mk(), ry: mk(), rz: mk(), lx: mk(), ly: mk(), land: mk(), tilt: mk(), run: mk(), safe: mk(), one: mk(), work: mk(), hop: mk(), low: mk(), back: mk(), out: mk(), look: mk(), tuck: mk(), roll: mk() };
 let on = false,
   view = null, // his arms
   who = null, // whose
@@ -507,7 +508,12 @@ export const eyes = {
       lv = K.tuck.x * il,
       fa = safeE * (1 - ae),
       ln = (P.lean || 0) * (1 - ae * 0.7),
-      dn = P.low * P.low * (3 - 2 * P.low);
+      dn = P.low * P.low * (3 - 2 * P.low),
+      // on the floor (src/dw/motion/crawl.js): the pistol goes along with elbow and shoulder, and down while he rolls over
+      FL = P.downed ? h.c?.anim?.act : null,
+      cw = FL?.hand ? (1 - FL.back) * FL.mov * il : 0,
+      cs = cw && Math.sin(FL.ph * 6.2832),
+      lo = ease(K.roll, P.downed && P.beyond > 0 ? 1 : 0, 70, 0.8, dt);
     // reload: up into the picture and over to the working hand. The hold says how far
     const ct = h.cant || 0,
       act = h.gun?.act,
@@ -535,7 +541,9 @@ export const eyes = {
         oneE * 0.03 +
         mw[0] +
         ov[0] * lk +
-        dn * 0.02,
+        dn * 0.02 +
+        cs * 0.022 * cw -
+        lo * 0.03,
       py =
         hip[1] +
         by * 0.0125 +
@@ -554,7 +562,9 @@ export const eyes = {
         oneE * 0.055 -
         workE * 0.42 +
         mw[1] +
-        ov[1] * lk,
+        ov[1] * lk -
+        (0.02 + cs * 0.02) * cw -
+        lo * 0.13,
       pz =
         hip[2] +
         ha * 0.0016 +
@@ -583,7 +593,9 @@ export const eyes = {
         workE * 0.6 +
         cyc * 0.05 * (1 - ae) +
         mw[3] +
-        ov[3] * lk,
+        ov[3] * lk -
+        cs * 0.07 * cw -
+        lo * 0.75,
       ry =
         hip[4] +
         Lx * 0.66 +
@@ -614,7 +626,9 @@ export const eyes = {
         cyc * (act === 'bolt' ? -0.1 : 0.05) +
         mw[5] +
         ov[5] * lk +
-        dn * 0.12;
+        dn * 0.12 +
+        cs * 0.16 * cw +
+        lo * 0.35;
     a.set(px, py, pz);
     qa.setFromEuler(eu.set(rx, ry, rz, 'YXZ'));
     // ---- sights: the line of the eye goes exactly through the middle of the picture, with only a little life on top
@@ -778,7 +792,7 @@ export const eyes = {
       setFingers(V.q, 'L', h.fa);
       fkr(V, J.thumb1L, J.pinky3L);
       if (lw < 1) this.away('L', 1 - lw);
-    } else this.rest('L');
+    } else if (!this.floor(P, h)) this.rest('L');
     // ---- other work, on the same arms
     if (w > 0) {
       // the work is brought up to where he can see it, the shoulders stay below the lens
@@ -832,6 +846,28 @@ export const eyes = {
     for (let i = 0; i < 3; i++) V.wp[k + i] += (t1[i] / l) * ex;
     fkr(V, A.a, A.end);
   },
+  /** crawling: the free hand goes out ahead, takes hold and comes back under him, where his body really has it */
+  floor(P, h) {
+    const A = P.downed ? h.c?.anim?.act : null,
+      k = A?.hand ? smooth(clamp(A.mov * 1.4 - 0.2, 0, 1)) * (1 - smooth(clamp(A.back * 2, 0, 1))) : 0;
+    if (k < 0.02) return false;
+    const H = A.hand.L,
+      C = G.camera,
+      w = P.op.human.root.yaw,
+      out = 0.24; // so that he sees it: his eyes are a little further on than the hands are
+    a.set(H.x + Math.sin(w) * out, H.y + 0.05 + H.air * 0.1 - (1 - k) * 0.4, H.z + Math.cos(w) * out).sub(C.position);
+    qb.copy(C.quaternion).invert();
+    a.applyQuaternion(qb);
+    b.set(H.fx, -0.5 * H.air, H.fz).applyQuaternion(qb);
+    c.set(0, -1, 0).applyQuaternion(qb);
+    handQ(q0, 'L', -b.x, b.y, -b.z, -c.x, c.y, -c.z);
+    set3(t0, -a.x, a.y, -a.z);
+    this.reach('L', t0);
+    armIK(V, 'L', t0, q0, set3(pole, 0.8, -0.5, -0.3), 1);
+    setFingers(V.q, 'L', h.fa);
+    fkr(V, S.J.thumb1L, S.J.pinky3L);
+    return true;
+  },
   /** arm down and out of the picture */
   rest(s) {
     const x = s === 'L' ? 1 : -1;
@@ -849,16 +885,18 @@ export const eyes = {
   self() {
     const P = G.player,
       h = P.op.human,
+      A = h.anim.act,
+      sat = P.downed && A?.hand && A.back > 0.94 && !A.half, // on his back his legs are right in front of him
       up = h.state === 'up' && P.low < 0.05 && !P.vaulting,
       C = G.camera;
-    own((showing = up && P.viewPitch < -0.45 ? 'legs' : 'none'));
+    own((showing = sat || (up && P.viewPitch < -0.45) ? 'legs' : 'none'));
     if (showing !== 'legs') return void (h.view.dirty = false);
     const o = h.out,
       J = S.J;
     L.copy(o);
     // the small of his back just behind the lens: what is above it is not drawn anyway
-    const n = J.spine1 * 3,
-      f = 0.2,
+    const n = (sat ? J.head : J.spine1) * 3,
+      f = sat ? 0.02 : 0.2,
       dx = C.position.x + Math.sin(P.viewYaw) * f - L.wp[n],
       dz = C.position.z + Math.cos(P.viewYaw) * f - L.wp[n + 2];
     for (let j = 0; j < S.N; j++) {

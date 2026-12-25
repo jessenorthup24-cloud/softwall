@@ -8,6 +8,7 @@ import { S, Pose, clamp, wrap, smooth, qrot, qaxis, qmul, qnlerp, damp } from '.
 import { Human, NB, BI, BPAR, BMASS, MASS, BNAME, SOLE } from './human.js';
 import { LAYER } from './world.js';
 import { bend, setLocal, handQ, copyLimb, armTo, legTo, curl } from './reflex.js';
+import { REACH } from '../motion/crawl.js';
 const GR = 9.81,
   SIDES = ['L', 'R'],
   OTHER = { L: 'R', R: 'L' },
@@ -1793,6 +1794,7 @@ class Body {
       setLocal(p, J['foot' + s], 0.1, 0, 0);
     }
     if (this.kneel) this.kneeling(p, dt, fx, fz, lx, lz);
+    if (this.thrown) this.tipping(dt);
     p.fk();
     // arms go for the ground (or a wall) ahead of the shoulders
     const wall = this.nearWall(dt);
@@ -1876,7 +1878,7 @@ class Body {
     const slow = Math.hypot(...vel) < 0.55;
     this.calm = slow && (com[1] < Y0 + 0.55 || this.t > 1.2) ? this.calm + dt : 0;
     if (this.calm > 0.16 || this.t > 3) this.land();
-    else if (!this.dying && !this.legsGone() && this.t > 0.15 && h.o[1] > Y0 + 0.72 && b.support > 0.5 && b.tilt < 1 && b.hipTilt < 0.7) {
+    else if (!this.dying && !this.pinned && !this.legsGone() && this.t > 0.15 && h.o[1] > Y0 + 0.72 && b.support > 0.5 && b.tilt < 1 && b.hipTilt < 0.7) {
       this.support(0, 0, this.air.L + this.air.R < 0.05, b.capture[0], b.capture[2]);
       this.upTry = Math.hypot(b.capture[0] - h.com[0], b.capture[2] - h.com[2]) < 0.35 ? (this.upTry || 0) + dt : 0;
       if (this.upTry > 0.08) {
@@ -2093,6 +2095,128 @@ class Body {
       l = Math.hypot(dx, dz) || 1;
     return [dx / l, dz / l];
   }
+  /** on the floor: hands where src/dw/motion/crawl.js has them. The one with the gun pulls on elbow and fist, and comes up to aim */
+  crawlArms(p) {
+    const A = this.c.anim.act,
+      im = this.c.intent;
+    if (!A?.hand) return;
+    const w = p.wp,
+      B = smooth(0, 1, A.back),
+      y = this.c.root.yaw,
+      fx = Math.sin(y),
+      fz = Math.cos(y),
+      ax = Math.sin(A.ax), // where his head is
+      az = Math.cos(A.ax),
+      ch = S.J.chest * 4;
+    qrot(TV, 0, p.wq, ch, 1, 0, 0);
+    qrot(TV, 3, p.wq, ch, 0, 0, 1);
+    const [lx, ly, lz, nx, ny, nz] = TV; // his left, his front
+    for (const s of SIDES) {
+      const g = SGN[s],
+        H = A.hand[s],
+        a = S.J['arm' + s] * 3,
+        sx = w[a],
+        sy = w[a + 1],
+        sz = w[a + 2];
+      let dx = im.aim[0] - sx,
+        dy = im.aim[1] - sy,
+        dz = im.aim[2] - sz;
+      const l = Math.hypot(dx, dy, dz) || 1,
+        see = (im.aiming || im.ready || im.fire) && !A.over && Math.abs(A.off) < REACH + 0.15;
+      if (see) {
+        dx /= l;
+        dy = clamp(dy / l, -0.55, 0.9);
+        dz /= l;
+      } else {
+        dx = fx + lx * g * 0.2;
+        dy = 0.12;
+        dz = fz + lz * g * 0.2;
+      }
+      const q = this.gunQ(s, dx, dy, dz);
+      if (!q) {
+        // an empty hand: flat on the floor while it holds, trailing its fingers on the way there. Elbow out on his front, behind him on his seat
+        const o = 0.32 * g * (1 - B),
+          k = A.sore;
+        handQ(q4, s, H.fx - lx * o, -0.55 * H.air, H.fz - lz * o, 0, -1, 0);
+        armTo(p, s, H.x, H.y + 0.045, H.z, lx * g * (1 - 0.6 * B) + ax * (-0.25 + 1.2 * B), -0.12 + 0.5 * H.air + 0.2 * B, lz * g * (1 - 0.6 * B) + az * (-0.25 + 1.2 * B), 0.96, q4);
+        if (k > 0.01) {
+          // on the wound
+          const j = S.J.spine1 * 3,
+            r = 0.155;
+          p.fk();
+          handQ(q4, s, -lx * g - 0.25 * ax, -ly * g - 0.25, -lz * g - 0.25 * az, -nx, -ny, -nz);
+          armTo(p, s, w[j] + nx * r + lx * g * 0.1, w[j + 1] + ny * r + ly * g * 0.1, w[j + 2] + nz * r + lz * g * 0.1, lx * g, -0.45, lz * g, 0.96, q4, k);
+        }
+        continue;
+      }
+      if (s === 'R') this.groundAim = see && this.t > 0.3;
+      const k = see ? A.up : 0,
+        r = 0.52, // how far out he holds it
+        // not aiming: fist on the floor on his front, on his lap on his back
+        hx = H.x + (sx + fx * 0.3 - lx * g * 0.04 - H.x) * B,
+        hy = H.y + 0.1 + (sy - 0.2 - H.y - 0.1) * B,
+        hz = H.z + (sz + fz * 0.3 - lz * g * 0.04 - H.z) * B;
+      armTo(
+        p,
+        s,
+        hx + (sx + dx * r - lx * g * 0.06 - hx) * k,
+        hy + (Math.max(this.gy + 0.2, sy + dy * r + 0.02) - hy) * k,
+        hz + (sz + dz * r - lz * g * 0.06 - hz) * k,
+        lx * g * (1 - 0.5 * k) - fx * 0.3 * (1 - k),
+        -0.25 - 0.75 * Math.max(k, B),
+        lz * g * (1 - 0.5 * k) - fz * 0.3 * (1 - k),
+        0.93,
+        q,
+      );
+    }
+    p.fk();
+  }
+  /** the picture of a wounded man (o: the pose that is drawn and recorded): muscles are slow and his own knees are in the way, but where he aims is where
+      everybody has to see the gun. From the shoulder he really has, with the elbow and the wrist he really has */
+  steady(o, dt) {
+    const A = this.st === 'crawl' ? this.c.anim.act : null,
+      im = this.c.intent,
+      on = A?.hand && !A.over && Math.abs(A.off) < REACH + 0.15 && (im.aiming || im.ready || im.fire);
+    this.sure = on ? Math.min(1, (this.sure || 0) + dt / 0.28) : Math.max(0, (this.sure || 0) - dt / 0.2);
+    if (this.sure < 0.01 || !A?.hand) return;
+    const k = smooth(0, 1, this.sure),
+      w = o.wp,
+      a = S.J.armR * 3,
+      y = A.face(),
+      lx = Math.cos(y),
+      lz = -Math.sin(y),
+      up = A.up,
+      r = 0.36 + 0.16 * up;
+    let dx = im.aim[0] - w[a],
+      dy = im.aim[1] - w[a + 1],
+      dz = im.aim[2] - w[a + 2];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    dx /= l;
+    dy = clamp(dy / l, -0.75, 0.92);
+    dz /= l;
+    const q = this.gunQ('R', dx, dy, dz);
+    if (!q) return;
+    armTo(
+      o,
+      'R',
+      w[a] + dx * r + lx * 0.06,
+      Math.max(this.gy + 0.14, w[a + 1] + dy * r - 0.1 * (1 - up)),
+      w[a + 2] + dz * r + lz * 0.06,
+      -lx * 0.5,
+      -1,
+      -lz * 0.5,
+      0.93,
+      q,
+      k,
+    );
+    o.fk();
+  }
+  /** where a man on the floor faces: on his front ahead of his head, on his back over his boots. Same measure as c.root.yaw */
+  facing() {
+    if (this.st === 'crawl') return this.c.anim.act?.face?.() ?? this.c.root.yaw;
+    const [x, z] = this.fwdXZ();
+    return Math.atan2(x, z);
+  }
   s_crawl(dt) {
     const { c, h } = this;
     if (!this.player && this.vitals.blood < 0.44) {
@@ -2117,40 +2241,9 @@ class Body {
       p.blend(this.from, smooth(0, 1, this.blend));
       p.fk();
     }
-    {
-      const y = c.root.yaw,
-        fx = Math.sin(y),
-        fz = Math.cos(y),
-        lx = fz,
-        lz = -fx;
-      for (const s of SIDES) {
-        const g = SGN[s],
-          a = S.J['arm' + s] * 3,
-          j = S.J['hand' + s] * 3,
-          w = p.wp;
-        let dx = w[j] - w[a],
-          dz = w[j + 2] - w[a + 2];
-        const f = dx * fx + dz * fz + 0.24,
-          l = Math.max(-0.06, (dx * lx + dz * lz) * g * 0.6); // the hands work on the floor, never in it, and reach out ahead of the shoulders
-        if (this.gunArm(p, s, fx, fz, lx, lz)) continue;
-        handQ(q4, s, fx - lx * g * 0.35, 0, fz - lz * g * 0.35, 0, -1, 0);
-        armTo(
-          p,
-          s,
-          w[a] + fx * f + lx * g * l,
-          Math.max(this.gy + 0.055, w[j + 1]),
-          w[a + 2] + fz * f + lz * g * l,
-          lx * g - fx * 0.5,
-          0.15,
-          lz * g - fz * 0.5,
-          0.96,
-          q4,
-        );
-      }
-      p.fk();
-    }
+    this.crawlArms(p);
     h.goals(p);
-    for (const s of SIDES) for (const i of LEGB[s]) h.m[i] = Math.max(h.m[i], 0.12) * 0.6;
+    for (const s of SIDES) for (const i of LEGB[s]) h.m[i] = Math.max(h.m[i], 0.2) * 0.75;
     for (const s of SIDES) this.handsBusy[s] = 1;
     // elbows and forearms do the work: trunk is pulled along and carried a little, legs drag
     const ex = p.wp[0] - h.o[0],
@@ -2378,10 +2471,42 @@ class Body {
     }
   }
   /** the legs stop holding him: down through the knees, onto the hands */
-  goDown() {
+  /** his legs give way. x, z: the way he is thrown, 1 for a rifle round */
+  goDown(x = 0, z = 0) {
     for (const k of SIDES) for (const n of LEGB[k]) this.inh[n] = 0.97;
     this.collapse = 1;
     this.fall();
+    const l = Math.hypot(x, z),
+      y = this.c.root.yaw;
+    this.thrown = null;
+    if (l < 0.3) return;
+    x /= l;
+    z /= l;
+    if (x * Math.sin(y) + z * Math.cos(y) > 0.45) return; // forward: over his knees, as the legs do by themselves
+    this.kneel = false;
+    this.thrown = { x, z, y, k: Math.min(1.3, l) };
+  }
+  /** thrown back or aside: the trunk goes over that way while the legs fold and slide out from under him */
+  tipping(dt) {
+    const { h } = this,
+      T = this.thrown,
+      a = 0.15 + 1.35 * smooth(0, 0.75, this.t),
+      k = this.tone * T.k * (1 - smooth(0.7, 1, this.t)),
+      low = h.o[1] < this.gy + 0.3;
+    if (k < 0.02 || this.balance.tilt > 1.4) {
+      this.thrown = null;
+      return;
+    }
+    qaxis(TQ, 0, 0, 1, 0, T.y);
+    qaxis(TQ, 4, T.z, 0, -T.x, a);
+    qmul(TQ, 8, TQ, 4, TQ, 0);
+    h.turn(0, TQ[8], TQ[9], TQ[10], TQ[11], 800 * k, 70 * k, 150 * k);
+    h.turn(1, TQ[8], TQ[9], TQ[10], TQ[11], 900 * k, 75 * k, 190 * k);
+    if (!low) {
+      const v = h.vel[0] * T.x + h.vel[2] * T.z,
+        F = clamp((1.15 - v) * 420, -150, 330) * k;
+      h.addForce(0, T.x * F, MASS * GR * 0.32 * k, T.z * F);
+    }
   }
   /** knocked back a step: the gait itself takes the step */
   knock(dir, J) {

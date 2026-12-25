@@ -570,7 +570,8 @@ export const downed = {
     o.aimUp = d.up;
     if (o.ammo <= 0) B.reload();
     const am = o.ammo;
-    if (G.time - d.t0 > 2.2 && !d.by) B.shoot(dt);
+    const bd = o.human?.body;
+    if (G.time - d.t0 > 2.2 && !d.by && (!bd || bd.sure > 0.85)) B.shoot(dt); // only when everybody can see him aim there
     if (o.ammo < am) B.nextShot = Math.max(B.nextShot, G.time + R(0.8, 1.5));
   },
   // where to crawl: out of the line of fire, or towards the nearest teammate, or nowhere

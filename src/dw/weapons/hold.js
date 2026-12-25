@@ -416,7 +416,7 @@ export class Hold {
     const th = Math.hypot(tx, tz) || 1;
     let yaw = Math.atan2(tx, tz),
       pit = Math.atan2(ty, th);
-    const hy = Math.atan2(2 * (W[0] * W[2] + W[3] * W[1]), 1 - 2 * (W[0] * W[0] + W[1] * W[1])); // facing of the hips
+    const hy = st === 'crawl' ? c.root.yaw : Math.atan2(2 * (W[0] * W[2] + W[3] * W[1]), 1 - 2 * (W[0] * W[0] + W[1] * W[1])); // facing of the hips
     let rel = wrap(yaw - hy);
     const over = Math.max(0, Math.abs(rel) - 1.35);
     rel = clamp(rel, -1.35, 1.35);
@@ -427,11 +427,10 @@ export class Hold {
     const blade = this.long ? 0.6 - 0.25 * one : 0.14 + 0.3 * one,
       cyaw = facing(W, cq);
     this.springKick(dt);
-    if (!down || st === 'crawl') {
-      const f = down ? 0.5 : 1,
-        ty_ = clamp(wrap(yaw - blade - cyaw), -0.95, 0.95) * aimW * f,
+    if (!down) {
+      const ty_ = clamp(wrap(yaw - blade - cyaw), -0.95, 0.95) * aimW,
         relY = this.long ? -0.16 * (1 - up) * (1 - this.run) : 0;
-      let bow = (-pit * 0.72 + (this.long ? 0.1 : 0.07)) * aimW * f - this.kick[0] * 0.8;
+      let bow = (-pit * 0.72 + (this.long ? 0.1 : 0.07)) * aimW - this.kick[0] * 0.8;
       const low = c.stance?.low || 0;
       if (low > 0) {
         // crouched there is only so much back to bend: the rest of the way down (or up) is for the neck and the arms

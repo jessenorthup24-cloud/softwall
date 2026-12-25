@@ -44,7 +44,9 @@ let snap = true,
   who = null,
   scope = 0,
   deadY = 0,
-  fell = 0;
+  fell = 0,
+  lieX = 0,
+  lieZ = 0;
 const kick = { p: 0, y: 0, pv: 0, yv: 0, f: 0, fv: 0 };
 const calm = () => (settings.reduceMotion ? 0.3 : 1) * (settings.gunShake ?? 1);
 const ray = (p, dir, l) => G.world.raycast(p, dir, l, {});
@@ -123,6 +125,23 @@ export const cam3 = {
       w = op.human?.out?.wp;
     fell = damp(fell, w && J && !P.downed && (st === 'falling' || st === 'down' || st === 'getup') ? 1 : 0, 9, dt);
     if (fell > 0.01 && w) o.lerp(t1.set(w[J.head * 3], w[J.head * 3 + 1] + 0.09, w[J.head * 3 + 2]), fell);
+    // on the floor, where walls keep his body from lying where it would like to: he still looks out of his own head
+    {
+      let hx = 0,
+        hz = 0;
+      if (P.downed && w && J && op.human.anim?.act?.hand) {
+        hx = w[J.head * 3] - o.x;
+        hz = w[J.head * 3 + 2] - o.z;
+        const l = Math.hypot(hx, hz),
+          k = clamp((l - 0.12) / 0.2, 0, 1) * (l > 1.6 ? 0 : 1);
+        hx *= k;
+        hz *= k;
+      }
+      lieX = damp(lieX, hx, 9, dt);
+      lieZ = damp(lieZ, hz, 9, dt);
+      o.x += lieX;
+      o.z += lieZ;
+    }
     if (T > 0) {
       o.x += n(34, 1) * 0.012 * T;
       o.y += n(40, 4) * 0.012 * T;
