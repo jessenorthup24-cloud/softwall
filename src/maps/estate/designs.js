@@ -125,6 +125,12 @@ D.uplight = (B, lamp) => {
   const p = B.b(0, 0, 0, 0.16, 0.09, 0.16, MD, Y);
   B.b(0, 0.085, 0, 0.12, 0.012, 0.12, '#glowwarm', { p, ...Y, em: 7, sf: 'glass', lamp });
 };
+/** one tube of the honeycomb in the garage */
+D.hextube = (B, lamp, w = 0.6) => {
+  B.solid = false;
+  const p = B.b(0, 0.018, 0, w, 0.03, 0.05, '#ink', { sf: 'metal', hp: 14 });
+  B.b(0, 0, 0, w - 0.02, 0.026, 0.026, '#snow', { p, sf: 'glass', em: 5.5, lamp, hp: 6 });
+};
 D.neon = (B, lamp) => {
   B.solid = false;
   B.b(0, 0, 0.035, 1.9, 0.57, 0.05, '#black', { f: 'neon_dorada', em: 2.6, sf: 'glass', lamp, flat: 1 });

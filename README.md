@@ -1,6 +1,6 @@
 # Softwall
 
-A tactical shooter that runs in the browser: siege rounds, attacking or defending, hostage rescue (`src/rescue/`), Huntdown (`src/hunt/`) and a sandbox (`src/sandbox/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
+A tactical shooter that runs in the browser: siege rounds, attacking or defending, hostage rescue (`src/rescue/`), Huntdown (`src/hunt/`), the Estate raid (`src/raid/`) and a sandbox (`src/sandbox/`). Every round starts with the house boarded up (`nav.seal`) and 20 seconds of prep: attackers wait outside and look for heat through a tablet (`src/tablet/`), defenders set traps. Plain ES modules, no build step, nothing loaded from other hosts. What a wall, a board or a pane does to a held gun, and what keeps arms, heads and feet on their own side of it, is in `src/body/room.js`: the player's view, the shot, what others see and the replay all go by it. The rule: hands and arms stay on his own side of anything solid, so only what is in front of the forward hand goes through a hole (from about 60 cm across, and at an open window or doorway, the arms fit too). Aiming with no room for that he takes a step back or aside; with nowhere to go the gun comes across his chest. His body stands so that its eyes are where he looks from (`stand()` in `src/body/index.js`), and `reachable()` in `src/dw/weapons/arms.js` holds every living soldier's elbows, wrists and shoulders to what a person can do.
 
 How a man crouches is in `src/body/crouch.js`: still, on his right knee with his back up; walking, on both feet and low. There his trunk has one angle of its own. Don't add another forward bend anywhere else: several of them together used to fold him in half. His hips are as low as the eyes of the game (`op.eye`) take, so the picture from outside and the player's own view agree. The hostage has his old crouch.
 
@@ -46,7 +46,11 @@ Each map is a pack in `src/maps/<id>/index.js`, listed in `src/maps/index.js`, w
 
 After a change to the walls, lamps, sky or surfaces of a map, run `node tools/bake.mjs`: it works out the light beforehand, so the map starts faster. Nothing breaks when it is forgotten, the game then does it while loading.
 
-**Surfaces.** A map may bring its own (`look` in the pack, see `src/maps/works/look.js`): they take the places of the house's in the texture arrays, so a map costs no extra memory. Those of the Calloway Works are drawn from nothing by `tools/look/works.py`, `works_sheets.py` (signs, panels, doors) and `works_sky.py`; `python3 tools/look/build.py works` writes them to `assets/works`. No photograph, model or font of anybody else is in there.
+**Surfaces.** A map may bring its own (`look` in the pack, see `src/maps/works/look.js`): they take the places of the house's in the texture arrays, so a map costs no extra memory. Those of the Calloway Works are drawn from nothing by `tools/look/works.py`, `works_sheets.py` (signs, panels, doors) and `works_sky.py`; `python3 tools/look/build.py works` writes them to `assets/works`. Those of Villa Dorada come from `estate.py`, `estate_sheets.py` and `estate_sky.py` in the same way (`build.py estate`). No photograph, model or font of anybody else is in there.
+
+**Polished floors.** With `mirror: true` in the pack, marble, resin and the pool show what stands above them: the scene is drawn a second time from under the floor at half size (`src/core/mirror.js`). `plane(x, y, z)` in the pack says how high that floor is from here, or null where nothing shines. Only on the high tier (`mirror` in `src/core/quality.js`); on the others they shine from the light grid as everything does.
+
+**The cars of the estate** (`src/maps/estate/cars.js`) are skins over ribs with their lamps, gaps and grilles worked out per pixel. They cannot be broken; the boxes that stop people and bullets are in `layout.js`.
 
 **Lamps.** A lamp with `key` (see `K(...)` in `src/maps/works/props.js`) lights every pixel by itself and throws hard shadows from a picture of what it sees (`src/core/keys.js`). The picture is made once and again when something in its light breaks or walks by; the light grid then only holds what that lamp sends round the corner. On the low tier there are none, and the grid shows all of the light. Shot lamps go out in both.
 
@@ -89,12 +93,18 @@ then up to it, and only then to the body. He skips that when one of ours has the
 ## Huntdown
 `src/hunt`: the building is full of men, spread over all of its rooms (`places` in `foes.js`). Clear them, set the defuser, hold for a minute. Alone (`solo`) or with
 the squad. How many, how sharp and how many come afterwards is in `TUNE` in `src/hunt/index.js`. They are the guards of the rescue until they notice something;
-word goes from room to room, not through the whole house. `G.job` is whichever mission is on (`G.rescue` or `G.hunt`) and null in a siege: ask that when a rule is
+word goes from room to room, not through the whole house. `G.job` is whichever mission is on (`G.rescue`, `G.hunt` or `G.raid`) and null in a siege: ask that when a rule is
 only for sieges.
+
+## Estate raid
+`src/raid`: a mission for one map only. It needs places for the goods (`stashes` in the layout), and so far only Villa Dorada has some; the menu offers it
+there and nowhere else. Men are spread over house, cellar and grounds, the drugs lie in 5 to 8 of 19 places, picked anew every time and never close together.
+Everybody down and everything secured, in any order; a stash is marked once somebody of ours has seen it, and all of them when the last man is down. The men
+want what those of the Huntdown want (`G.purge` is whichever of the two is on). How many there are, and how many stashes, is in `TUNE` in `src/raid/index.js`.
 
 ## Sandbox
 
-`src/sandbox/`. No clock and nothing to lose: a spawn gun, a hand that reaches across the room, slow time and light gravity, on both maps. `G.sandbox` answers to the same names as `G.hunt`, so `match.js`, the brains and the action button need to know nothing more.
+`src/sandbox/`. No clock and nothing to lose: a spawn gun, a hand that reaches across the room, slow time and light gravity, on every map. `G.sandbox` answers to the same names as `G.hunt`, so `match.js`, the brains and the action button need to know nothing more.
 
 - `things.js`: loose objects. Each is one Jolt body made of the parts that `src/house/props.js` and `src/maps/works/designs.js` describe. A part that is shot off is gone, what hung on it falls off as a thing of its own, the rest finds a new balance. How many may exist: `CAP`, by quality tier.
 - `world.js`: while the sandbox is on, the answers of `G.world` (ray, sight, boots, floor, explosions, the blow with a gun) take the loose things into account. `off()` puts the originals back.

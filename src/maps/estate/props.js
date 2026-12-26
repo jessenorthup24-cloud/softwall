@@ -1,6 +1,7 @@
 // What stands in Villa Dorada, room by room, and every lamp.
 import { furnisher } from '../../house/props.js';
 import './designs.js';
+import { HEX, hexEdges } from './cars.js';
 const PI = Math.PI,
   // colours of light (linear)
   CANDLE = [1.0, 0.64, 0.33],
@@ -181,7 +182,9 @@ export function furnish({ rooms, stairs, panels, bricks }) {
   for (const x of [8.125, 10.875, 13.625]) at('trophy', 's', x, 'drapes', 0, 1.75, 2.62, 'velvet_gold');
   for (const [x, z] of [[7.4, 4.3], [13.9, 4.0], [14.6, 6.6], [8.2, 6.6]]) spot('trophy', x, z, 1.3);
   // ════════════════════════ garage
-  for (const x of [18.75, 23.2]) for (const z of [1.2, 3.6, 6.2]) spot('garage', x, z, 2.4, { c: WHITE, out: 58 });
+  // a honeycomb of light tubes on the ceiling, it shows in the paint of the cars
+  hexEdges().forEach(({ x, z, a }, i) => put('hextube', x, HEX.y, z, a, i % 14 ? undefined : 'l_garage' + ((i / 14) | 0)));
+  [[18.0, 1.6], [18.0, 5.4], [20.9, 3.5], [23.6, 1.6], [23.6, 5.4]].forEach(([x, z], i) => K('l_garage' + i, x, 2.6, z, WHITE, 3.0, { dir: [0, -1, 0], out: 80, in: 30, range: 7.5 }, 0.16));
   at('garage', 'n', 20.0, 'toolchest');
   at('garage', 'n', 23.0, 'workrun', 0, 3.2);
   at('garage', 'e', 3.5, 'painting', 1.2, 'crest', 1.0, 1.0);
@@ -442,11 +445,11 @@ export function furnish({ rooms, stairs, panels, bricks }) {
     });
   }
   // ════════════════════════ where the goods may be: src/raid picks some of these
-  stash('great', 'great', 0.0, 0.41, -4.6, PI / 2, 'bricks');
+  stash('great', 'great', 0.0, 0.41, -5.68, 0, 'bricks');
   stash('dining', 'dining', -8.6, 0.85, 1.65, PI, 'bricks');
   stash('kitchen', 'kitchen', -10.0, 0.945, -6.5, 0.2, 'case');
   stash('study', 'study', -15.3, 0.68, 2.45, 0, 'bricks');
-  stash('lounge', 'lounge', 8.4, 0.41, -7.35, 0.1, 'bricks');
+  stash('lounge', 'lounge', 8.74, 0.41, -7.35, PI / 2, 'bricks');
   stash('trophy', 'trophy', 11.9, 0.44, 7.2, 0.5, 'case');
   stash('garage', 'garage', 24.3, 0.93, -0.55, 0, 'duffel');
   stash('master', 'master', -10.6, 0.7, -5.4, 0.4, 'case');
@@ -455,11 +458,11 @@ export function furnish({ rooms, stairs, panels, bricks }) {
   stash('counting', 'counting', 15.35, 0, -1.75, -PI / 2, 'duffel');
   stash('suite', 'suite', 14.7, 0, -7.4, -0.6, 'duffel');
   stash('games', 'games', 13.7, 0.84, 5.25, 0.3, 'bricks');
-  stash('lab', 'lab', 12.3, 0.88, 5.95, 0, 'bricks');
+  stash('lab', 'lab', 15.2, 0, 7.15, -2.2, 'duffel');
   stash('vault', 'vault', 14.3, 0.98, 0.7, 0.1, 'case');
   stash('wine', 'wine', 3.0, 0.94, -0.75, 0.6, 'bricks');
-  stash('plant', 'plant', 7.0, 0.14, -8.1, 0.1, 'duffel');
-  stash('cabana', 'cabana', 14.4, 0.41, -23.3, 0.1, 'case');
+  stash('plant', 'plant', 7.5, 0, -6.9, 0.5, 'duffel');
+  stash('cabana', 'cabana', 14.72, 0.41, -23.3, PI / 2, 'bricks');
   stash('tunnel', 'tunnel', 11.3, 0, -10.4, 1.2, 'duffel');
   finish({
     leaf: o => (/^door_(front|great_[wne])/.test(o.id) ? null : /^door_(kitchen_n|master_terrace|deck|garage_n|cabana)/.test(o.id) ? 'door_iron' : /vault$/.test(o.id) ? null : 'door_salon'),

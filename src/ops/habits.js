@@ -29,7 +29,7 @@ export function habitsTick(dt, D, actT) {
   if (G.match.phase !== 'action' || (tick -= dt) > 0) return;
   tick = 1;
   const now = G.time;
-  if (now - actT < 40 && !G.hunt?.on) outT = now;
+  if (now - actT < 40 && !G.purge) outT = now;
   for (const k of D.contacts.values()) if (now - k.t < 6 && standing(k.op) && !indoors(k.pos)) outT = now;
   // the floor behind an open window costs, to walk over and to stand on. It fades by itself
   if (outside())
@@ -160,7 +160,7 @@ export function flashOut(o, target, at) {
 /** -> true: he stands and looks away */
 export function shield(B) {
   const t = (B.flashAt || 0) - G.time;
-  return t > -0.12 && t < 1.25 && !B.target;
+  return !!B.flashP && t > -0.12 && t < 1.25 && !B.target;
 }
 export function away(B, out) {
   const o = B.op;

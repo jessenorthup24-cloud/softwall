@@ -1,5 +1,5 @@
 // Villa Dorada: the house of a cartel boss above the sea, while the sun goes down.
-import { layout } from './layout.js';
+import { layout, pool } from './layout.js';
 import { buildYard } from './yard.js';
 import { words } from './words.js';
 import { look } from './look.js';
@@ -15,6 +15,14 @@ export default {
   look,
   walls: { low: 'wainscot', high: 'panel_white', at: 0.92, grime: 0, line: [0.42, 0.26, 0.08] },
   mirror: true, // polished floors and the pool show the room upside down (src/core/mirror.js)
+  // which floor that is from here; null: nothing polished in sight, so nothing is drawn for it
+  plane(x, y, z) {
+    if (y < -0.4) return null; // the cellar has stone and concrete
+    const inside = x > -16 && x < 16 && z > -9 && z < 8;
+    if (inside) return y > 3.2 && !(Math.abs(x) < 6 && z < 1.8) ? 3 : 0; // from the gallery one looks down on the great room
+    if (x > 16 && x < 26 && z > -1 && z < 8 && y < 3) return 0; // garage
+    return z < -8.5 ? pool.water : null;
+  },
   dust: 0.12,
   yard: buildYard,
   words,

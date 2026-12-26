@@ -1073,6 +1073,7 @@ function score(m, ph, pl) {
   if (ph === 'menu') return 'mTitle';
   if (ph === 'prep') return 'prep';
   if (ph !== 'action') return '';
+  if (G.raid?.on) return G.raid.left && G.raid.left <= 4 ? 'hold' : 'house';
   if (G.hunt?.on) return G.hunt.stage === 'hold' ? 'hold' : G.maps?.id === 'works' ? 'works' : 'house';
   if (G.rescue?.on) return G.rescue.stage === 'out' || G.rescue.alarm ? 'hold' : G.maps?.id === 'works' ? 'works' : 'house';
   return m.time < 30 || pl ? 'hold' : '';

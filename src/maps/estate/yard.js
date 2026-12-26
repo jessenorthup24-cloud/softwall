@@ -5,12 +5,12 @@ import { G, rng } from '../../core/ctx.js';
 import { litMaterial, U } from '../../core/materials.js';
 import { MIRROR_GLSL, mirrorUniforms } from '../../core/mirror.js';
 import { LAYER_CAST } from '../../core/shadow.js';
-import { LAYERS, LAYER_AVG } from '../../house/textures.js';
+import { LAYERS } from '../../house/textures.js';
 import { CUT } from '../../house/layers.js';
 import { Geo, skyDome } from '../../house/exterior.js';
 import { buildOverlays } from '../../house/overlay.js';
 import { cars, edge, hedges, palms, pool } from './layout.js';
-import { car } from './cars.js';
+import { buildCars, carShade } from './cars.js';
 const PI = Math.PI,
   SKY = { el0: -0.12, el1: 1.5 },
   SEA_Y = -13;
@@ -251,9 +251,6 @@ function build(g, b, l) {
     l.tips(Math.cos(a) * R, 0.26, RING.z + Math.sin(a) * R, 0.38, 0.28, 0.38, i % 2 ? [2.5, 2.2, 1.9] : [2.4, 0.16, 0.3], r, 18, 0.085, 0);
   }
   for (const [x, z, h] of palms) palm(b, l, x, z, h, r);
-  // ── cars
-  const avg = LAYER_AVG[LAYERS.epoxy];
-  for (const k of cars) car(b, k, 1 / Math.max(0.03, (avg[0] + avg[1] + avg[2]) / 3));
 }
 function far(g, l) {
   const r = rng(9);
@@ -320,16 +317,7 @@ export function buildYard(tex, layout) {
     skyOf = { uSky: { value: null } },
     skyGlsl = `vec3 skyAt(vec3 d, float lod){ float el=asin(clamp(d.y,-1.,1.)), u=atan(d.x,d.z)/6.2831853; vec3 c=textureLod(uSky, vec2(u<0.?u+1.:u, clamp((el-(${SKY.el0}))/${SKY.el1 - SKY.el0},.004,.996)), lod).rgb; return c; }`,
     ground = litMaterial({ ...em, gloss: 0.16, fragAlbedo: `emis+=vE; n=normalize(mix(n,gNg,smoothstep(6.,30.,distance(vW,cameraPosition))*.8));` }),
-    // paint and glass of the cars show the sky
-    solid = litMaterial({
-      ...em,
-      gloss: 0.14,
-      uniforms: skyOf,
-      fragHead: `varying float vE; uniform sampler2D uSky; ${skyGlsl}`,
-      fragAlbedo: 'emis+=vE;',
-      fragLight: `if(abs(vLayer-${LAYERS.epoxy}.)<.5){ vec3 q=normalize(vN), rf=reflect(-V,q); float fr=.045+.955*pow(1.-min(1.,abs(dot(q,V))),5.); vec3 s = rf.y>0. ? skyAt(rf,1.) : vec3(.16,.13,.12); s*=s; bool inG = vW.x>16.&&vW.x<26.&&vW.z>-1.&&vW.z<8.;
-        if(inG) s = vec3(.02) + 1.6*smoothstep(.93,.985,rf.y)*vec3(1.,.86,.68) + .5*smoothstep(.75,.95,rf.y)*smoothstep(.2,.9,sin(rf.z*26.))*vec3(1.,.9,.75); c += s*fr*1.5; }`,
-    }),
+    solid = litMaterial({ ...em, gloss: 0.14, fragAlbedo: 'emis+=vE;' }),
     leaf = litMaterial({
       ...em,
       side: THREE.DoubleSide,
@@ -396,6 +384,11 @@ export function buildYard(tex, layout) {
     }),
   );
   group.name = 'yard';
+  const garage = buildCars(cars, sky.material.uniforms.map.value);
+  for (const m of garage) {
+    m.layers.enable(LAYER_CAST);
+    m.renderOrder = 3;
+  }
   yard.layers.enable(LAYER_CAST);
   leaves.layers.enable(LAYER_CAST);
   leaves.userData.shadowMat = new THREE.ShaderMaterial({
@@ -413,7 +406,7 @@ export function buildYard(tex, layout) {
   sea.frustumCulled = false;
   water.renderOrder = 60;
   water.userData.noMirror = true;
-  group.add(floor, yard, leaves, back, backLeaves, sea, water, sky, ...over.meshes);
+  group.add(floor, yard, ...garage, carShade(cars), leaves, back, backLeaves, sea, water, sky, ...over.meshes);
   for (const m of group.children) {
     m.matrixAutoUpdate = false;
     m.updateMatrix();

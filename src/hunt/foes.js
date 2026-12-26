@@ -10,7 +10,7 @@ const V = THREE.Vector3,
   rnd = Math.random,
   R = (x, y) => x + rnd() * (y - x),
   hyp = (p, q) => Math.hypot(p.x - q.x, p.z - q.z),
-  Z = () => G.hunt,
+  Z = () => G.purge, // the Huntdown, or the raid (src/raid), where there is no bomb and the stage is always the first one
   mid = r => new V((r.min[0] + r.max[0]) / 2, r.min[1], (r.min[2] + r.max[2]) / 2),
   size = r => (r.max[0] - r.min[0]) * (r.max[2] - r.min[2]);
 let plans = [];

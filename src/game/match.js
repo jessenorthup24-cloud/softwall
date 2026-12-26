@@ -17,7 +17,7 @@ let endT = 0,
 const other = s => (s === 'attack' ? 'defend' : 'attack');
 export const match = {
   phase: 'menu',
-  mode: 'siege', // or 'rescue' or 'hunt': one mission, see src/rescue and src/hunt. Or 'sandbox', which has no end: src/sandbox
+  mode: 'siege', // or 'rescue', 'hunt' or 'raid': one mission, see src/rescue, src/hunt and src/raid. Or 'sandbox', which has no end: src/sandbox
   side: 'attack',
   round: 0,
   score: [0, 0],
@@ -76,9 +76,9 @@ export const match = {
     this.round = 0;
     this.score = [0, 0];
     this.stats = { kills: 0, deaths: 0, headshots: 0, damage: 0, score: 0, plants: 0, defuses: 0, breaches: 0, downs: 0, revives: 0 };
-    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : this.cfg.mode === 'hunt' && G.hunt ? 'hunt' : this.cfg.mode === 'sandbox' && G.sandbox ? 'sandbox' : 'siege';
+    this.mode = this.cfg.mode === 'rescue' && G.rescue ? 'rescue' : this.cfg.mode === 'hunt' && G.hunt ? 'hunt' : this.cfg.mode === 'raid' && G.raid?.here ? 'raid' : this.cfg.mode === 'sandbox' && G.sandbox ? 'sandbox' : 'siege';
     const one = this.mode !== 'siege';
-    if ((this.mode === 'hunt' && this.cfg.solo) || this.mode === 'sandbox') this.cfg.teamSize = 1;
+    if (((this.mode === 'hunt' || this.mode === 'raid') && this.cfg.solo) || this.mode === 'sandbox') this.cfg.teamSize = 1;
     this.side = one ? 'attack' : this.cfg.startSide;
     this.maxRounds = one ? 1 : 5;
     this.winsNeeded = one ? 1 : 3;
@@ -117,6 +117,7 @@ export const match = {
     gadgets.reset();
     G.rescue?.reset();
     G.hunt?.reset();
+    G.raid?.reset();
     G.sandbox?.reset();
     G.ops.clear();
     G.world.reset();
@@ -128,7 +129,7 @@ export const match = {
     const L = G.world.layout,
       sites = L.sites;
     this.site = (this.cfg.site && sites.find(s => s.id === this.cfg.site)) || sites[Math.floor(Math.random() * sites.length)];
-    const Z = this.mode === 'rescue' ? G.rescue : this.mode === 'hunt' ? G.hunt : this.mode === 'sandbox' ? G.sandbox : null;
+    const Z = this.mode === 'rescue' ? G.rescue : this.mode === 'hunt' ? G.hunt : this.mode === 'raid' ? G.raid : this.mode === 'sandbox' ? G.sandbox : null;
     Z?.prepare(this.cfg, this.site);
     siteMarks.value = Z ? 0 : 1;
     const n = this.cfg.teamSize,
@@ -339,6 +340,7 @@ export const match = {
     gadgets.reset();
     G.rescue?.reset();
     G.hunt?.reset();
+    G.raid?.reset();
     G.sandbox?.reset();
     pickups.clear();
     P.safe = false;

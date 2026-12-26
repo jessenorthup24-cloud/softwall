@@ -191,6 +191,7 @@ export function initTalk(ctx) {
   });
   // how the job stands
   G.on('huntClear', () => announce('objective'));
+  G.on('raidClear', () => announce('objective'));
   G.on('huntOff', () => announce('hurry'));
   G.on('huntWave', e => e.n === 1 && announce('ready'));
   G.on('freed', () => announce('objective'));

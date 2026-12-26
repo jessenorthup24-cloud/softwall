@@ -27,8 +27,10 @@ export const G = {
       }
   },
 };
-// the mission that is on, if it is not a siege: G.rescue (src/rescue), G.hunt (src/hunt) or G.sandbox (src/sandbox). All answer to the same names
-Object.defineProperty(G, 'job', { get: () => (G.hunt?.on ? G.hunt : G.rescue?.on ? G.rescue : G.sandbox?.on ? G.sandbox : null) });
+// the mission that is on, if it is not a siege: G.rescue (src/rescue), G.hunt (src/hunt), G.raid (src/raid) or G.sandbox (src/sandbox). All answer to the same names
+Object.defineProperty(G, 'job', { get: () => (G.hunt?.on ? G.hunt : G.rescue?.on ? G.rescue : G.raid?.on ? G.raid : G.sandbox?.on ? G.sandbox : null) });
+// one of the two in which men are spread over the whole place and have to be cleared out
+Object.defineProperty(G, 'purge', { get: () => (G.hunt?.on ? G.hunt : G.raid?.on ? G.raid : null) });
 if (typeof window !== 'undefined') window.G = G;
 // seeded rng for repeatable layouts and textures
 export function rng(seed) {

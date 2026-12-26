@@ -230,7 +230,7 @@ S.title = {
     btn(f, 'How to play', () => menu.show('how'), 'sm', 'hand');
     const w = $('div', 'ts', p);
     $('b', '', w).textContent = L().name || 'Marlowe Lane';
-    $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege, hostage rescue or Huntdown`;
+    $('span', '', w).textContent = `${G.q?.team || 5}v${G.q?.team || 5} siege, hostage rescue or Huntdown${L().id === 'estate' || G.maps?.id === 'estate' ? ', and the Estate raid' : ''}`;
     if (pad.blocked === 'page') $('span', 'np', w).textContent = 'Controllers only work in the web app: ' + WEB;
   },
 };
@@ -263,6 +263,9 @@ S.setup = {
         c.onclick = () => {
           click();
           place = m.id;
+          if (m.id === 'estate') cfg.mode = 'raid'; // that is what the place is for
+          else if (cfg.mode === 'raid') cfg.mode = 'siege';
+          modes();
           for (const q of w.children) q.classList.toggle('on', q === c);
         };
       }
@@ -273,8 +276,8 @@ S.setup = {
       under = $('div', 'under', a);
     const rules = () => {
       under.innerHTML = '';
-      if (now() === 'hunt') {
-        $('p', 'note', under).textContent = 'Clear every room, set the defuser, hold for a minute.';
+      if (now() === 'hunt' || now() === 'raid') {
+        $('p', 'note', under).textContent = now() === 'raid' ? 'Everybody down, all the drugs secured. House, cellar and gardens.' : 'Clear every room, set the defuser, hold for a minute.';
         seg(
           under,
           [
@@ -299,26 +302,34 @@ S.setup = {
         v => (cfg.quiet = v),
       );
     };
-    for (const [s, n, t, ic] of [
-      ['attack', 'Attack', 'Plant it, or clear them out.', 'breach'],
-      ['defend', 'Defend', 'Fortify and keep them out.', 'reinforce'],
-      ['rescue', 'Rescue', 'Bring the hostage out alive.', 'follow'],
-      ['hunt', 'Huntdown', 'Clear it out, defuse the bomb.', 'target'],
-      ['sandbox', 'Sandbox', 'Spawn anything. Break everything.', 'dice'],
-    ]) {
-      const c = $('button', 'side ' + s + (now() === s ? ' on' : ''), sc);
-      c.append(icon(ic, 40));
-      $('b', '', c).textContent = n;
-      $('span', '', c).textContent = t;
-      c.onclick = () => {
-        click();
-        cfg.mode = s === 'rescue' || s === 'hunt' || s === 'sandbox' ? s : 'siege';
-        if (cfg.mode === 'siege') cfg.startSide = s;
-        for (const q of sc.children) q.classList.toggle('on', q === c);
-        rules();
-      };
-    }
-    rules();
+    const modes = () => {
+      sc.textContent = '';
+      const own = place === 'estate'; // one mission belongs to one map
+      if (!own && cfg.mode === 'raid') cfg.mode = 'siege';
+      sc.classList.toggle('five', !own);
+      for (const [s, n, t, ic] of [
+        ...(own ? [['raid', 'Estate raid', 'Everyone down, all drugs secured.', 'evidence']] : []),
+        ['attack', 'Attack', 'Plant it, or clear them out.', 'breach'],
+        ['defend', 'Defend', 'Fortify and keep them out.', 'reinforce'],
+        ['rescue', 'Rescue', 'Bring the hostage out alive.', 'follow'],
+        ['hunt', 'Huntdown', 'Clear it out, defuse the bomb.', 'target'],
+        ['sandbox', 'Sandbox', 'Spawn anything. Break everything.', 'dice'],
+      ]) {
+        const c = $('button', 'side ' + s + (now() === s ? ' on' : ''), sc);
+        c.append(icon(ic, 40));
+        $('b', '', c).textContent = n;
+        $('span', '', c).textContent = t;
+        c.onclick = () => {
+          click();
+          cfg.mode = ['rescue', 'hunt', 'raid', 'sandbox'].includes(s) ? s : 'siege';
+          if (cfg.mode === 'siege') cfg.startSide = s;
+          for (const q of sc.children) q.classList.toggle('on', q === c);
+          rules();
+        };
+      }
+      rules();
+    };
+    modes();
     $('h3', '', b).textContent = 'Opposition';
     const dl = $('div', 'list', b);
     for (const [id, n, t] of DIFF) {
@@ -505,12 +516,14 @@ function deployBody(p, side, compact) {
 }
 S.deploy = {
   build(p) {
+    if (cfg.mode === 'raid' && !G.raid?.here) cfg.mode = 'siege'; // chosen for another map
     const res = cfg.mode !== 'siege',
-      hunt = cfg.mode === 'hunt',
+      raid = cfg.mode === 'raid',
+      hunt = cfg.mode === 'hunt' || raid, // both alone or with the squad
       play = cfg.mode === 'sandbox',
       side = res ? 'attack' : cfg.startSide;
     lo.field.attack = lo.field.defend = null; // a new match starts from the saved ones
-    head(p, play ? 'Sandbox' : hunt ? 'Huntdown' : res ? 'Hostage rescue' : side === 'attack' ? 'Attack' : 'Defend', null, play ? 'Free play' : hunt ? (cfg.solo ? 'Solo' : 'With your squad') : res ? 'One mission' : 'Round 1');
+    head(p, play ? 'Sandbox' : raid ? 'Estate raid' : hunt ? 'Huntdown' : res ? 'Hostage rescue' : side === 'attack' ? 'Attack' : 'Defend', null, play ? 'Free play' : hunt ? (cfg.solo ? 'Solo' : 'With your squad') : res ? 'One mission' : 'Round 1');
     deployBody(p, side);
     const f = $('footer', 'mf', p);
     btn(f, 'Edit loadout', () => menu.show('loadout', { li: lo[side] }), 'sm', 'bullet');
@@ -620,9 +633,10 @@ const WHY = {
   hostage: 'The hostage was killed',
   disarmed: 'The bomb is dead',
   exploded: 'The bomb went off',
+  secured: 'Everybody down, everything secured',
 };
 // missions: what they are called, and what it says when they went well
-const JOB = { rescue: ['Hostage rescue', 'Hostage rescued'], hunt: ['Huntdown', 'Bomb defused'], sandbox: ['Sandbox', 'Sandbox'] };
+const JOB = { rescue: ['Hostage rescue', 'Hostage rescued'], hunt: ['Huntdown', 'Bomb defused'], raid: ['Estate raid', 'Estate secured'], sandbox: ['Sandbox', 'Sandbox'] };
 S.roundend = {
   build(p, { e } = {}) {
     const us = e?.winner === 'us',
@@ -1250,6 +1264,7 @@ const CARDS = [
   ['fortify', 'Fortify', 'Defending, you get two steel plates and all the boards you want for the doorways inside. Your squad sets traps and closes the rooms by itself.'],
   ['plant', 'Plant and guard', 'Hold in the marked room to plant, then keep them off it. Defenders have 40 seconds to disarm.'],
   ['squad', 'Rescue a hostage', 'Pick Rescue in the setup. Crouch and take the boards off by hand so the guards hear nothing, stop whoever sees you before he gets on the radio, and hold the action button to cut the hostage loose. They follow you to the flare while more men come.'],
+  ['evidence', 'Estate raid', 'Only at Villa Dorada. His men are all over the house, the cellar and the gardens, and so are the drugs. Take everybody down and hold the action button next to every stash to secure it, in any order. What your squad sees gets marked.'],
   ['plant', 'Huntdown', 'Pick Huntdown in the setup, alone or with your squad. Men are spread over the whole building and the clock on the bomb is running. Clear every room, set the defuser, and keep them off it for one minute. If they switch it off, get back and restart it.'],
 ];
 S.how = {

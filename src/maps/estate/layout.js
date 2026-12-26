@@ -300,10 +300,10 @@ const PI = Math.PI,
 for (const h of hatches) if (!panels.some(p => p.openings.some(o => o.id === h[0]))) console.error('hatch across a joint: ' + h[0]);
 // cars: solid as far as walking and shooting goes, drawn by the yard. length, width, height of the body, height of the roof
 export const cars = [
-  { kind: 'super', c: [0.62, 0.012, 0.014], x: 18.75, z: 3.4, yaw: 0 },
-  { kind: 'super', c: [0.86, 0.46, 0.03], x: 23.2, z: 3.4, yaw: 0 },
-  { kind: 'suv', c: [0.012, 0.012, 0.014], x: -8.4, z: 17.6, yaw: 0.5 },
-  { kind: 'suv', c: [0.012, 0.012, 0.014], x: 13.6, z: 12.2, yaw: Math.PI / 2 },
+  { kind: 'super', c: [0.24, 0.002, 0.004], brake: [0.75, 0.42, 0.02], x: 18.75, z: 3.4, yaw: 0 },
+  { kind: 'super', c: [0.006, 0.014, 0.045], brake: [0.7, 0.02, 0.02], wing: true, x: 23.2, z: 3.4, yaw: 0 },
+  { kind: 'suv', c: [0.006, 0.006, 0.007], brake: [0.2, 0.2, 0.2], x: -8.4, z: 17.6, yaw: 0.5 },
+  { kind: 'suv', c: [0.006, 0.006, 0.007], brake: [0.2, 0.2, 0.2], x: 13.6, z: 12.2, yaw: Math.PI / 2 },
 ];
 for (const [i, k] of cars.entries()) {
   const [L, W, H, T, a, b] = k.kind === 'suv' ? [4.9, 2.0, 1.18, 1.84, -2.2, 0.85] : [4.5, 2.0, 0.82, 1.16, -1.5, 0.75],

@@ -77,6 +77,9 @@ async function main() {
   await opt('../hunt/index.js', async m => {
     await m.init();
   });
+  await opt('../raid/index.js', async m => {
+    await m.init();
+  });
   await opt('../sandbox/index.js', async m => {
     await m.init();
   });

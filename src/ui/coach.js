@@ -39,6 +39,13 @@ const STEPS = [
     done: () => t > 8,
   },
   {
+    id: 'r_goods',
+    ic: 'evidence',
+    when: () => live() && G.raid?.on && G.match.phase === 'action',
+    text: () => `Two jobs, in any order: everybody down, and all the drugs secured. Stand next to a stash and hold ${T() ? 'the orange button' : k('action')}.`,
+    done: () => t > 10,
+  },
+  {
     id: 'z_quiet',
     ic: 'stand',
     when: () => job()?.quiet,

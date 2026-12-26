@@ -90,8 +90,8 @@ export class Viewer {
     ex.setAttribute('aria-label', 'Exit replay');
     const h = el('div', 'rpname', top),
       w = R.result?.winner;
-    el('b', '', h).textContent = R.mode === 'rescue' ? 'Rescue' : R.mode === 'hunt' ? 'Huntdown' : 'Round ' + R.round;
-    el('span', '', h).textContent = R.mode === 'rescue' || R.mode === 'hunt' ? (w ? (w !== 'us' ? 'Mission failed' : R.mode === 'hunt' ? 'Bomb defused' : 'Hostage rescued') : '') : (R.side === 'attack' ? 'Attack' : 'Defend') + (w ? (w === 'us' ? ', won' : ', lost') : '');
+    el('b', '', h).textContent = R.mode === 'rescue' ? 'Rescue' : R.mode === 'hunt' ? 'Huntdown' : R.mode === 'raid' ? 'Estate raid' : 'Round ' + R.round;
+    el('span', '', h).textContent = R.mode === 'rescue' || R.mode === 'hunt' || R.mode === 'raid' ? (w ? (w !== 'us' ? 'Mission failed' : R.mode === 'hunt' ? 'Bomb defused' : R.mode === 'raid' ? 'Estate secured' : 'Hostage rescued') : '') : (R.side === 'attack' ? 'Attack' : 'Defend') + (w ? (w === 'us' ? ', won' : ', lost') : '');
     el('span', 'grow', top);
     this.cams = seg(
       top,
@@ -185,10 +185,10 @@ export class Viewer {
         el('i', 'rpboom', tr).style.left = at(e.t);
       } else if (e.k === 'order') {
         el('i', 'rpord', tr).style.left = at(e.t);
-      } else if (e.k === 'freed' || e.k === 'alarm') {
-        const m = el('i', 'rpm plant ' + (e.k === 'freed' ? 'own' : 'foe'), tr);
+      } else if (e.k === 'freed' || e.k === 'goods' || e.k === 'alarm') {
+        const m = el('i', 'rpm plant ' + (e.k !== 'alarm' ? 'own' : 'foe'), tr);
         m.style.left = at(e.t);
-        m.append(icon(e.k === 'freed' ? 'follow' : 'orders', 14));
+        m.append(icon(e.k === 'freed' ? 'follow' : e.k === 'goods' ? 'evidence' : 'orders', 14));
       } else if (e.k === 'kill' || e.k === 'down' || e.k === 'plant' || e.k === 'defuse') {
         const m = el('i', 'rpm ' + e.k, tr),
           who = R.ops[e.k === 'plant' || e.k === 'defuse' ? e.i : e.i];
@@ -529,7 +529,7 @@ export class Viewer {
     let e = null;
     for (const q of R.ev) {
       if (q.t > s.t) break;
-      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'freed' || q.k === 'alarm' || q.k === 'ride' || q.k === 'order' || q.k === 'end')
+      if (q.k === 'kill' || q.k === 'down' || q.k === 'rev' || q.k === 'plant' || q.k === 'defuse' || q.k === 'freed' || q.k === 'goods' || q.k === 'alarm' || q.k === 'ride' || q.k === 'order' || q.k === 'end')
         if (s.t - q.t < 2.8) e = q;
     }
     if (this.said !== e) {
@@ -545,10 +545,11 @@ export class Viewer {
         b.textContent = R.ops[i]?.name || '';
       },
       tx = t => (el('span', '', this.say).textContent = t);
-    if (e.k === 'end') return void tx(R.mode === 'rescue' || R.mode === 'hunt' ? (R.result?.winner !== 'us' ? 'Mission failed' : R.mode === 'hunt' ? 'Bomb defused' : 'Hostage rescued') : R.result?.winner === 'us' ? 'Round won' : 'Round lost');
+    if (e.k === 'end') return void tx(R.mode === 'rescue' || R.mode === 'hunt' || R.mode === 'raid' ? (R.result?.winner !== 'us' ? 'Mission failed' : R.mode === 'hunt' ? 'Bomb defused' : R.mode === 'raid' ? 'Estate secured' : 'Hostage rescued') : R.result?.winner === 'us' ? 'Round won' : 'Round lost');
     if (e.k === 'alarm') return void (e.i >= 0 && nm(e.i), tx(e.i >= 0 ? 'raised the alarm' : 'The alarm is up'));
     if (e.k === 'ride') return void tx('The way out opened');
     if (e.k === 'freed') return void (nm(e.by), tx('freed the hostage'));
+    if (e.k === 'goods') return void (nm(e.by), tx('secured drugs, ' + e.name));
     if (e.k === 'order') return void tx(ORDER(e));
     if (e.k === 'plant') return void (nm(e.i), tx('planted the charge'));
     if (e.k === 'defuse') return void (nm(e.i), tx('defused the charge'));

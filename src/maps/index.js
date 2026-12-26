@@ -15,7 +15,7 @@ import { applyMood } from '../house/exterior.js';
 import { light } from '../house/light.js';
 import { store } from '../ui/settings.js';
 export const MAPS = [
-  { id: 'house', name: 'Marlowe Lane', about: 'Family house, evening sun', load: () => import('./house/index.js') },
+  { id: 'house', name: 'Marlowe Lane', about: 'Family house, evening', load: () => import('./house/index.js') },
   { id: 'works', name: 'Calloway Works', about: 'Brass foundry, night', load: () => import('./works/index.js') },
   { id: 'estate', name: 'Villa Dorada', about: 'Cartel mansion, sunset', load: () => import('./estate/index.js') },
 ];

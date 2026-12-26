@@ -105,7 +105,7 @@ function start() {
   const f = facts(),
     M = G.match;
   beats = report(f);
-  brief.log = { beats, side: f.side, site: f.site, name: f.siteName, level: M.site?.level ?? 0, from: f.from, round: f.round };
+  brief.log = { beats, side: f.side, site: f.raid ? null : f.site, name: f.raid ? G.map.layout.name : f.siteName, level: f.raid ? 0 : (M.site?.level ?? 0), from: f.from, round: f.round };
   i = -1;
   n = 0;
   wait = 0.9;
@@ -172,7 +172,7 @@ function onAir(kind, prio = 0) {
 }
 function radioTimes(M) {
   if (ticks % 12) return;
-  if (M.mode === 'hunt') return;
+  if (M.mode === 'hunt' || M.mode === 'raid') return;
   if (M.mode === 'rescue') {
     if (M.time < 60 && M.time > 50) onAir('z_minute', 1);
     return;
@@ -264,7 +264,7 @@ export function init() {
   G.on('roundEnd', e => memory.end(e));
   G.on('planted', () => onAir('planted_' + G.match.side, 1));
   G.on('alarm', () => G.rescue.stage === 'in' && onAir('z_alarm', 1));
-  for (const [e, k] of [['huntHalf', 'h_half'], ['huntClear', 'h_clear'], ['huntArmed', 'h_armed'], ['huntOff', 'h_off']]) G.on(e, () => onAir(k, 1));
+  for (const [e, k] of [['huntHalf', 'h_half'], ['huntClear', 'h_clear'], ['huntArmed', 'h_armed'], ['huntOff', 'h_off'], ['raidHalf', 'r_half'], ['raidClear', 'r_clear'], ['raidFound', 'r_found']]) G.on(e, () => onAir(k, 1));
   G.on('freed', () => onAir('z_freed', 1));
   G.on('rideHere', () => onAir('z_ride', 1));
   G.on('hostageHurt', e => e.op.hp < 60 && onAir('z_hurt', 1));

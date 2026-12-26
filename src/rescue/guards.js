@@ -17,7 +17,7 @@ const V = THREE.Vector3,
 let plans = [];
 const mid = r => new V((r.min[0] + r.max[0]) / 2, r.min[1], (r.min[2] + r.max[2]) / 2);
 // spots round the outside of the house for the man in the garden: in front of its doors and windows, in order, well away from where we wait
-function garden(start) {
+export function garden(start) {
   const L = [];
   for (const o of nav.openings) {
     if (!o.outside || o.panel.kind !== 'wall') continue;

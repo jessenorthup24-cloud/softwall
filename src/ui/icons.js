@@ -55,6 +55,8 @@ const I = {
   wall: 'r 0 1 16 14;c s;r 0 5 16 1;r 0 10 16 1;r 5 1 1 4;r 11 6 1 4;r 5 11 1 4;c x;d 8 7.5 3.2;r 5 8 2 2;r 10 5 2 2;c o;r 7 7 2 1',
   // gear / gadgets
   bomb: 'c w;r 2 4 12 9;c s;r 2 11 12 2;c k;r 4 6 5 3;c o;r 5 7 1 1;r 7 7 1 1;c k;r 10 6 3 1;r 10 8 3 1;c w;r 4 2 1 2;r 7 1 1 3;r 10 2 1 2;c o;r 5 2 2 1;r 8 1 3 1',
+  // two wrapped kilos with a tag on them
+  evidence: 'r 1 8 14 6;c s;r 1 13 14 1;r 4 8 2 6;r 10 8 2 6;c w;r 3 2 10 5;c s;r 3 6 10 1;r 5 2 1 5;r 10 2 1 5;c o;r 7 3 2 2;r 7 10 2 2',
   defuse:
     'r 2 2 9 11;c k;r 4 4 5 3;c o;r 4 5 3 1;c k;r 4 9 1 1;r 6 9 1 1;r 8 9 1 1;r 4 11 1 1;r 6 11 1 1;r 8 11 1 1;c s;r 11 5 2 1;r 13 5 1 6;c o;r 12 11 3 3',
   breach:

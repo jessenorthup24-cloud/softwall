@@ -74,6 +74,7 @@ export function facts() {
   return {
     side: me,
     hunt: G.hunt?.on ? { solo: G.hunt.solo } : null,
+    raid: G.raid?.on ? { solo: G.raid.solo, goods: G.raid.goods.length } : null,
     rescue: G.rescue?.on ? { exit: G.rescue.exit.name, ride: G.rescue.tune.ride, quiet: !!M.cfg.quiet } : null,
     site: M.site?.id,
     siteName: M.site?.name || '',
@@ -286,6 +287,29 @@ const HUNT = {
     'Once the defuser runs, hold for one minute. They will try to switch it off, so keep it in sight.',
   ],
 };
+const RAID = {
+  goal: [
+    f => `This is the house of the man who runs the coast. He is not in, his men are. Take all of them, and secure what they sell.`,
+    f => `Two jobs. Nobody of his stays standing, and every kilo on the property ends up with us.`,
+    f => `We go through the whole estate tonight. All of his men, and all of his goods.`,
+  ],
+  count: [
+    f => `${Num(f.them)} of them, some out in the gardens. The drugs are in ${num(f.raid.goods)} places, never two in one room.`,
+    f => `Count on ${num(f.them)} men and ${num(f.raid.goods)} stashes. On tables, in cases, in bags. Look behind the furniture too.`,
+  ],
+  hint: [
+    f => `Hold the action button next to a stash to secure it. Your men call it out when they see one.`,
+    f => `What you find gets marked. When the last man is down we find the rest for you.`,
+  ],
+  solo: [
+    f => `You are alone on this one. ${Num(f.them)} of them, so take them one at a time and mind the ones outside.`,
+  ],
+};
+Object.assign(CALLS, {
+  r_half: ['Half of them down. Keep looking for the goods.', 'That is half his men. The rest know you are there.', 'Halfway. Mind the garden, some are still out there.'],
+  r_clear: ['That was the last of them. Now get the rest of it.', 'Nobody left. Secure what is still lying about.', 'All down. Collect the goods and we are done.'],
+  r_found: ['That is it. Secure it and look for more.', 'Good find. There is more of that in the house.'],
+});
 Object.assign(CALLS, {
   h_half: ['Half of them down. Keep going.', 'That is half the building.', 'Halfway. Mind the rooms behind you.'],
   h_clear: ['Building is clear. Now the bomb.', 'That was the last of them. Get to the bomb.', 'Nobody left in there. See to the bomb.'],
@@ -319,6 +343,13 @@ export function report(f = facts()) {
     add('goal', 999, () => pick(HUNT.goal, f, 'hgoal'));
     add('count', 999, () => pick(f.hunt.solo ? HUNT.solo : HUNT.squad, f, 'hcount'));
     add('advice', 999, () => pick(HUNT.hold, f, 'hhold'));
+    return B;
+  }
+  if (f.raid) {
+    add('goal', 999, () => pick(W().FROM[f.from], f, 'from' + f.from));
+    add('goal', 999, () => pick(RAID.goal, f, 'rgoal'));
+    add('count', 999, () => pick(f.raid.solo ? RAID.solo : RAID.count, f, 'rcount'));
+    add('advice', 999, () => pick(RAID.hint, f, 'rhint'));
     return B;
   }
   if (f.rescue) {

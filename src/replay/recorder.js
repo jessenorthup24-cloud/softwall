@@ -181,6 +181,7 @@ export function install() {
   on('defused', e => put({ k: 'defuse', i: who(e.op) }));
   on('freed', e => put({ k: 'freed', i: who(e.op), by: who(e.by) }));
   on('alarm', e => put({ k: 'alarm', i: who(e.op) }));
+  on('raidGot', e => put({ k: 'goods', by: who(e.op), name: e.name }));
   on('rideHere', () => put({ k: 'ride' }));
   on('explosion', e => put({ k: 'boom', pos: e.pos.clone(), big: (e.power || 1) > 2, breach: !!e.breach }));
   on('roundEnd', e => {

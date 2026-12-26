@@ -184,8 +184,8 @@ function options(ctx, group = squad.sel) {
   ];
   // the ninth place belongs to the job of the moment, only while there is one
   if (!WHY.revive(L)) r.push(O('revive', 'Pick him up', 'plus'));
-  else if (G.hunt?.on) {
-    // the bomb is the player's job, theirs is to keep people off him
+  else if (G.purge) {
+    // the bomb, or the goods, are the player's job, theirs is to keep people off him
   } else if (G.rescue?.on) {
     const Z = G.rescue;
     if (Z.stage === 'out') r.push(Z.host.brain.wait ? O('come', 'Hostage, come', 'follow') : O('stay', 'Hostage, wait', 'hold'));

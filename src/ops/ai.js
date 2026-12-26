@@ -1485,7 +1485,7 @@ export class Brain {
     const pl = M.plant,
       o = this.op,
       now = G.time;
-    if (G.hunt?.on || G.sandbox?.on) return G.job.goals(this, add);
+    if (G.purge || G.sandbox?.on) return G.job.goals(this, add);
     if (M.phase === 'prep') {
       const k = this.task || this.claim(P);
       if (k) return add('task', 0.9, k, k);
@@ -1591,7 +1591,7 @@ export class Brain {
     if (k === 'stand') return stand.run(this, dt);
     if (k === 'deny' && g.data) return stand.deny(this);
     if (k === 'march') return marchRun(this, dt, g.data.march);
-    if ((G.hunt?.on || G.sandbox?.on) && /^(calm|guard|press|pull|set|sweep)$/.test(k)) return G.job.run(this, k, dt);
+    if ((G.purge || G.sandbox?.on) && /^(calm|guard|press|pull|set|sweep)$/.test(k)) return G.job.run(this, k, dt);
     if (k === 'calm' || k === 'chase' || k === 'cut' || k === 'free' || k === 'lead') return G.rescue.run(this, k, dt);
     if (k === 'gather') {
       // outside, weapons cold: get low behind something and look at the house through the tablet (scan)
@@ -2928,7 +2928,7 @@ export function aiTick(dt) {
     const A = team('attack'),
       D = team('defend');
     if (A.work && survey.ready && A.work.next().done) A.work = null;
-    if (survey.ready && !D.posts && D.tasks && !G.hunt?.on) {
+    if (survey.ready && !D.posts && D.tasks && !G.purge) {
       const bots = live().filter(o => o.team === 'defend' && o.brain instanceof Brain);
       if (bots.length) defence(D, bots, G.match.site);
     }

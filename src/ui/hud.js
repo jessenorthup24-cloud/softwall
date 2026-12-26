@@ -99,7 +99,8 @@ const team = () => G.match.side,
     return n;
   },
   res = () => (G.rescue?.on ? G.rescue : null), // the hostage job, while it is on
-  hun = () => (G.hunt?.on ? G.hunt : null); // the Huntdown
+  hun = () => (G.hunt?.on ? G.hunt : null), // the Huntdown
+  raid = () => (G.raid?.on ? G.raid : null); // the raid on the estate
 const CIV = '#ffd23c',
   GO = '#58e08a',
   STAY = '#ffb347';
@@ -414,6 +415,17 @@ function hook() {
   G.on('huntTamper', () => hud.callout('Strand', 'Somebody is at the defuser', 'defuse'));
   G.on('huntOff', () => banner('Defuser is off', 'Get to it and restart it', 'bad'));
   G.on('huntOn', () => banner('Running again', 'Keep them off it', 'good'));
+  G.on('raidFew', e => banner(e.left === 1 ? 'One left' : e.left + ' left', 'They are coming for you', 'hot'));
+  G.on('raidFound', e => hud.callout(e.op?.isPlayer ? 'You' : e.op?.name || 'Strand', 'Drugs here, ' + e.name, 'evidence'));
+  G.on('raidGot', e => {
+    const n = e.of - e.n;
+    banner(`Secured ${e.n} of ${e.of}`, n ? 'That was the one in the ' + e.name : raid()?.left ? raid().left + ' of them still up' : 'That was all of it', 'good');
+    objT = 9;
+  });
+  G.on('raidClear', e => {
+    banner('Estate clear', e.left === 1 ? 'One more stash, it is marked' : e.left + ' more to secure, they are marked', 'good');
+    objT = 9;
+  });
   G.on('rideHere', e => banner('Way out is open', 'Bring the hostage to ' + e.name, 'good'));
   G.on('hostageTold', e => hud.callout('You', e.wait ? 'Stay down, wait here' : 'Come with me', 'orders'));
   G.on('roundEnd', () => {
@@ -471,6 +483,9 @@ function onPhase(e) {
     op(E.cd, 0);
   } else if (e.phase === 'action' && hun()) {
     banner('Huntdown', hun().left + ' of them in the building', 'hot');
+    op(E.cd, 0);
+  } else if (e.phase === 'action' && raid()) {
+    banner('Estate raid', raid().left + ' of them, ' + raid().goods.length + ' stashes', 'hot');
     op(E.cd, 0);
   } else if (e.phase === 'action') {
     banner(at ? 'Breach' : 'Hold', at ? 'Plant in ' + site + ' or clear the ' + G.map.words.it : 'Keep them out of ' + site, at ? 'hot' : 'info');
@@ -829,7 +844,7 @@ export const hud = {
       pd = 2.2 * M.s;
     tf(E.strip, `translate3d(${(-(deg + 180) * pd + 100 * M.s).toFixed(1)}px,0,0)`);
     const Z = res(),
-      tgt = hun() ? hun().spot : Z ? (Z.stage === 'out' ? Z.exit.pos : Z.seen ? Z.host.pos : sitePos(m.site)) : planted ? m.plant.pos : m.site && (m.phase !== 'prep' || team() === 'defend') ? sitePos(m.site) : null;
+      tgt = hun() ? hun().spot : raid() ? (raid().next?.seen && !raid().next.done ? raid().spot : null) : Z ? (Z.stage === 'out' ? Z.exit.pos : Z.seen ? Z.host.pos : sitePos(m.site)) : planted ? m.plant.pos : m.site && (m.phase !== 'prep' || team() === 'defend') ? sitePos(m.site) : null;
     if (tgt) {
       const c = G.camera.position,
         b = wrapAngle(Math.atan2(-(tgt.x - c.x), -(tgt.z - c.z)) - cy) * -57.29578;
@@ -1067,10 +1082,15 @@ function objective(m, planted) {
   const at = team() === 'attack',
     site = m.site?.name || 'the site',
     Q = hun(),
+    X = raid(),
     Z = res();
   txt(
     E.obj,
-    Q
+    X
+      ? m.phase === 'prep'
+        ? `${X.total} of them, drugs in ${X.goods.length} places`
+        : (X.left ? X.left + ' left' : 'All down') + `, ${X.got} of ${X.goods.length} secured`
+    : Q
       ? m.phase === 'prep'
         ? Q.total + ' of them. Bomb: ' + site
         : Q.stage === 'clear'
@@ -1192,6 +1212,9 @@ function markers(m, P, dr, planted) {
     const Q = hun();
     if (!P.downed && m.phase === 'action')
       mark(Q.spot, 0.5, Q.off ? 'site hot' : 'site', Q.stage === 'clear' ? 'bomb' : 'defuse', Q.off ? THEM : Q.stage === 'hold' ? GO : Q.stage === 'arm' ? OR : PAPER, Q.stage === 'hold' ? (Q.off ? 'Off' : fmt(Q.holdT)) : Q.stage === 'arm' ? 'Set the defuser' : 'Bomb', true, true);
+  } else if (raid()) {
+    if (!P.downed && m.phase === 'action')
+      for (const s of raid().goods) if (s.seen && !s.done) mark(s.pos, 0.45, 'site', 'evidence', OR, s === raid().next ? s.name : '', true, s === raid().next && !raid().left);
   } else if (planted) mark(m.plant.pos, 0.5, 'bomb', 'bomb', OR, fmt(m.plant.timer), true, true);
   else if (m.site && !G.sandbox?.on && !P.downed && (m.phase === 'action' || team() === 'defend')) mark(sitePos(m.site), 0.3, 'site', 'target', PAPER, m.site.name, true, true);
   for (const p of pings) mark(p.pos, 0, 'ping', 'pin', '#ffe08a', '', true, true, Math.min(1, p.t));
@@ -1275,5 +1298,5 @@ export function drawBoard(root) {
           `<tr class="${o.alive ? (o.downed ? 'dn' : '') : 'x'}${o.isPlayer ? ' me' : ''}"><td>${nm(o)}</td><td>${(o.main?.stats || o.stats)?.name || G.arsenal.families?.[o.spec?.family]?.name || ''}</td><td>${o.alive ? (o.downed ? 'Down ' + Math.ceil(o.bleed) : 'Up') : 'Dead'}</td><td>${o.kills || 0}</td></tr>`,
       )
       .join('');
-  root.innerHTML = `<div class="sbh">${G.job ? `<span>${hun() ? 'Huntdown' : G.sandbox?.on ? 'Sandbox' : 'Hostage rescue'}</span>` : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table>${hun() || G.match.mode === 'hunt' ? '' : `<table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table>`}</div>`;
+  root.innerHTML = `<div class="sbh">${G.job ? `<span>${hun() ? 'Huntdown' : raid() ? 'Estate raid' : G.sandbox?.on ? 'Sandbox' : 'Hostage rescue'}</span>` : `<b>${G.match.score?.[0] || 0}</b><span>Round ${G.match.round || 1} of ${G.match.maxRounds || 5}</span><b>${G.match.score?.[1] || 0}</b>`}</div><div class="sbt"><table class="us"><tr><th>Your team</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(true)}</table>${G.purge || G.match.mode === 'hunt' || G.match.mode === 'raid' ? '' : `<table class="th"><tr><th>Opponents</th><th>Weapon</th><th></th><th>Kills</th></tr>${rows(false)}</table>`}</div>`;
 }

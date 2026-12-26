@@ -248,7 +248,7 @@ export const ops = {
     const sh = h.shooter;
     if (sh && !sh.isPlayer && !h.blast) {
       if (op.civ) amt = Math.min(amt, 48);
-      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 2.6, 101) : Math.min(amt * (G.hunt?.on ? HUNT : G.rescue?.stage === 'out' ? RIDE : TRADE)[sh.team], 48); // caught unawares: no trade at all
+      else if (!op.isPlayer) amt = G.time - (op.brain?.wokeT ?? -99) < 0.9 && !G.rescue?.alarm ? Math.min(amt * 2.6, 101) : Math.min(amt * (G.purge ? HUNT : G.rescue?.stage === 'out' ? RIDE : TRADE)[sh.team], 48); // caught unawares: no trade at all
       else if (h.zone === 'head' && G.match.cfg?.difficulty !== 'elite') amt = Math.min(amt, G.match.cfg?.difficulty === 'recruit' ? 38 : 62);
     } // bots trade slowly with each other so the player decides fights; no cheap one-taps on the player below elite
 
