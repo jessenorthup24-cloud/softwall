@@ -214,6 +214,21 @@ const MAGC = [
   [0.9, 'chargeB'],
   [1, 'sup'],
 ];
+// run dry with the slide locked open: nothing to pull, the new magazine goes in and the slide is let go
+const MAGR = [
+  [0, 'sup'],
+  [0.1, 'mag'],
+  [0.15, 'mag'],
+  [0.26, 'magOut'],
+  [0.4, 'pouch'],
+  [0.47, 'pouch'],
+  [0.62, 'magOut'],
+  [0.71, 'mag'],
+  [0.75, 'mag'],
+  [0.8, 'magOut'],
+  [0.845, 'slap'],
+  [1, 'sup'],
+];
 const BELT = [
   [0, 'sup'],
   [0.07, 'cover'],
@@ -278,6 +293,12 @@ export const EV = {
     [0.86, 'rack'],
     [0.93, 'bolt'],
   ],
+  magr: [
+    [0.155, 'magout'],
+    [0.7, 'magin'],
+    [0.84, 'slap'],
+    [0.905, 'bolt'],
+  ],
   belt: [
     [0.1, 'latch'],
     [0.275, 'magout'],
@@ -311,9 +332,11 @@ export const kindOf = (d, empty) =>
         : d.family === 'LMG'
           ? 'belt'
           : empty && d.act !== 'bolt'
-            ? 'magc'
+            ? d.stop
+              ? 'magr'
+              : 'magc'
             : 'mag';
-const KEYS = { mag: MAGK, magc: MAGC, belt: BELT, shell: SHELL, rev: REVO, brk: BREAK };
+const KEYS = { mag: MAGK, magc: MAGC, magr: MAGR, belt: BELT, shell: SHELL, rev: REVO, brk: BREAK };
 /** reload at normalised time t. Returns nothing; writes h.L, h.m, h.cant */
 export function reloadPose(h, kind, t) {
   const K = KEYS[kind],
@@ -375,13 +398,14 @@ export function reloadPose(h, kind, t) {
   h.cant = kind === 'shell' ? (h.rl?.n ? 1 : pulse(t, 0, 0.3, 2, 3)) : pulse(t, 0, 0.17, 0.82, 1);
   m.magHand = 0;
   m.magGone = false;
-  if (kind === 'mag' || kind === 'magc' || kind === 'belt') {
-    const s = kind === 'mag' ? [0.19, 0.47, 0.75] : kind === 'magc' ? [0.15, 0.4, 0.63] : [0.27, 0.47, 0.67];
+  if (kind === 'mag' || kind === 'magc' || kind === 'magr' || kind === 'belt') {
+    const s = kind === 'mag' ? [0.19, 0.47, 0.75] : kind === 'magc' ? [0.15, 0.4, 0.63] : kind === 'magr' ? [0.15, 0.44, 0.71] : [0.27, 0.47, 0.67];
     if (t > s[0] && t < s[2]) {
       m.magHand = 1;
       if (kind === 'mag' ? t > s[1] - 0.04 && t < s[1] + 0.03 : t < s[1] + 0.02) m.magGone = true;
     }
     if (kind === 'magc') m.charge = pulse(t, 0.82, 0.87, 0.9, 0.915);
+    if (kind === 'magr') m.charge = 1 - smooth(clamp01((t - 0.895) / 0.018));
     if (kind === 'belt') {
       m.charge = pulse(t, 0.92, 0.95, 0.96, 0.975);
       m.cover = pulse(t, 0.1, 0.17, 0.84, 0.89);

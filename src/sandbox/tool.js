@@ -556,7 +556,7 @@ export const tool = {
       }
     } else if (it.spec) {
       this.box = { lo: new V(-0.4, 0, -0.1), hi: new V(0.4, 0.1, 0.1) };
-      const small = /pistol|revolver/.test(it.spec.family);
+      const small = G.arsenal.families?.[it.spec.family]?.slot === 'secondary';
       put(new THREE.BoxGeometry(small ? 0.2 : 0.75, 0.05, 0.12), 0, 0.05, 0);
     } else if (it.mesh || it.make) {
       const m = (it.mesh || it.make)();

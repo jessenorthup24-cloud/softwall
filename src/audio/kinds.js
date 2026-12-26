@@ -49,6 +49,7 @@ const NAME = {
   snub: 'mag',
 };
 for (const id in EXTRA) NAME[id] = EXTRA[id].sound;
+export const pitchOf = id => EXTRA[id]?.pitch || 1;
 const CLS = { rifle: 'c556', dmr: 'c308', smg: 'smg9', lmg: 'lmg', shotgun: 'g12', sniper: 'c300', pistol: 'p9' };
 export function baseKind(id, s = {}) {
   if (NAME[id]) return NAME[id];

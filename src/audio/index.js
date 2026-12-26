@@ -3,7 +3,7 @@ import * as S from './synth.js';
 import { settings } from '../ui/settings.js';
 import { pack } from './pack.js';
 import { places, reach, refill } from './place.js';
-import { KINDS, baseKind, quiet } from './kinds.js';
+import { KINDS, baseKind, quiet, pitchOf } from './kinds.js';
 import { say } from './say.js';
 import { talk, initTalk, announce } from './talk.js';
 import { tracks } from './music.js';
@@ -859,7 +859,7 @@ export const audio = {
       take = pack.take(kind);
     if (own ? limited('own', 14) : limited('g' + (op?.id ?? kind), 28)) return;
     if (!take) return oldShot(stats, pos, own, op, sm, pace);
-    const snub = (gun?.id === 'snub' ? 1.12 : 1) * pace;
+    const snub = (gun?.id === 'snub' ? 1.12 : pitchOf(own ? G.gun?.spec?.family : op?.spec?.family)) * pace;
     if (own) {
       // held down: each round adds its answer to the ones still in the room, so each one asks for a little less
       const run = t - lastOwn < 0.13;

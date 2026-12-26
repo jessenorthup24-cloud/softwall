@@ -37,11 +37,11 @@ export async function loadSet(root, F, full) {
     A = new Uint8Array(n * n * L * 4),
     B = new Uint8Array(n * n * L * 4),
     A4 = new Uint32Array(A.buffer),
-    base = root + F.src + (full ? '_full_' : '_'),
     bin = loadPacked(root + (full ? F.full : F.bin) + '.json');
   for (let l = 0; l < L; l++) {
     // one after the other: a decoded picture is up to 56 MB
-    const [c, d] = [await pixels(`${base}${l}.webp`, n, n), await pixels(`${base}${l}d.webp`, n * 3, n * 2)];
+    const at = root + (F.pics?.[l] || `${F.src}|_${l}`).replace('|', full ? '_full' : ''), // some are another gun's
+      [c, d] = [await pixels(`${at}.webp`, n, n), await pixels(`${at}d.webp`, n * 3, n * 2)];
     let o = l * n * n;
     for (let y = 0; y < n; y++)
       for (let x = 0, p = y * n, q = y * n * 3, r = q + n * n * 3; x < n; x++, o++, p++, q++, r++) {

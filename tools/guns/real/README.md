@@ -1,8 +1,8 @@
 # Bringing in a realistic gun
 
-A gun modelled elsewhere (.glb with parts, markers and PBR pictures) becomes a gun of the game here. The first is the CP-9, `cp9.py`. The .glb files themselves are not in the repo.
+A gun modelled elsewhere (.glb with parts, markers and PBR pictures) becomes a gun of the game here. So far the CP-9 (`cp9.py`) and the CP-57 (`cp57.py`), which borrows the CP-9's attachments. The .glb files themselves are not in the repo.
 
-    python3 tools/guns/real/<gun>.py <folder with the .glb files>   # writes assets/guns/<src>*.bin.json, *.webp and the entry in manifest.json. Needs gcc
+    python3 tools/guns/real/<gun>.py <folder with the .glb files> [<folder of a gun it borrows from>]   # writes assets/guns/<src>*.bin.json, *.webp and the entry in manifest.json. Needs gcc
     python3 -m http.server 8123                                     # once, in the repo
     python3 tools/guns/real/icons.py <family>                       # the shop's small pictures
     python3 tools/guns/look.py <family> check                       # every combination of parts; also shop, hand, body, moves
@@ -28,3 +28,6 @@ All three are one mesh and one draw call per gun. `src/arsenal/pbr.js` has the s
 ## Describing it
 Copy `cp9.py`. Part ids that keep the name of the part they replace keep saved loadouts, prices and effects; what has gone is mapped to its nearest kin in `OLD` of `src/arsenal/rules.js`.
 `shift` puts the bore on y = 0 and the grip where the hands expect it. `paint` in `layers` says what a finish from the shop recolours.
+`borrow` takes a layer of pictures another gun already has instead of storing it twice. `bare` on a part keeps finishes off it although its layer is painted.
+A new gun, rather than one that replaces an old one, also gets a fact sheet in `src/arsenal/families/` (`cp57.js`; fields explained in `index.js` there).
+Pistols whose clips move a slide stop reload dry the way the real ones do: the slide stays open, and closes when the new magazine is in (`MAGR` in `src/dw/weapons/anim.js`).

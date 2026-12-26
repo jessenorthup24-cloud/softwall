@@ -280,8 +280,9 @@ export class Hold {
   reload() {
     const g = this.gun;
     if (!g || this.rl || this.sw || g.ammo >= g.mag || g.reserve <= 0 || this.one > 0.5) return false;
-    const kind = kindOf(g, g.ammo === 0);
-    this.rl = { kind, t: 0, dur: g.st && !g.shells ? (kind === 'magc' ? g.st.reloadEmpty : g.st.reload) : g.reload * (kind === 'magc' ? 1.18 : 1), ev: 0 };
+    const kind = kindOf(g, g.ammo === 0),
+      dry = kind === 'magc' || kind === 'magr';
+    this.rl = { kind, t: 0, dur: g.st && !g.shells ? (dry ? g.st.reloadEmpty : g.st.reload) : g.reload * (dry ? 1.18 : 1), ev: 0 };
     g.reloading = true;
     this.breakL();
     this.cyc = -1;
@@ -1241,7 +1242,7 @@ export class Hold {
     const m = this.m,
       g = this.gun,
       act = g.act;
-    M.load?.(this.rl ? 1 : g.ammo);
+    M.load?.(this.rl ? (this.rl.kind === 'magr' && this.rl.t < 0.44 ? 0 : 1) : g.ammo, this.rl?.kind === 'magr');
     M.part('trigger', 0, 0, -0.004 * (m.trig || 0), g.family === 'Revolver' ? 0.35 * (m.trig || 0) : 0);
     if (act === 'slide') M.part('slide', 0, 0, -0.036 * Math.max(m.slide, m.charge));
     else if (act === 'gas') M.part('charge', 0, 0, -0.062 * m.charge - (g.family === 'AK_Rifle' ? 0.055 * m.slide : 0));

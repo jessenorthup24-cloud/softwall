@@ -215,6 +215,7 @@ function define(spec, U) {
     self: st.self, // a pump gun that also works by itself: in this mode it does (hold.js)
     bolt: EXTRA[fam]?.bolt, // and how far bolt and forend travel
     stroke: EXTRA[fam]?.stroke,
+    stop: !!U.rig?.stop, // a slide that stays open on an empty magazine, and a catch that lets it go
     mode: 'semi',
     zoom: st.zoom,
     spread: Math.max(0.0006, st.spreadAds * 0.6),
@@ -310,13 +311,14 @@ export class HeldGun {
         turn(B.barrel, R.tilt * u);
         B.barrel.position.z = B.barrel.userData.rest.z + R.back * u;
       }
-      turn(B.stop, k > 0.995 && !this.live ? R.stop : 0);
+      turn(B.stop, k > 0.995 && (this.open || !this.live) ? R.stop : 0);
       if (B.chamber) B.chamber.visible = this.live && k < 0.3;
     }
     this.dirty = true;
   }
-  /** rounds to be seen in chamber and magazine */
-  load(n) {
+  /** rounds to be seen in chamber and magazine. open: the catch holds the slide although there are some */
+  load(n, open) {
+    this.open = open;
     this.live = n === undefined || n > 0;
     if (this.U.bones.rounds) this.U.bones.rounds.visible = this.live;
   }

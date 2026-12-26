@@ -54,26 +54,31 @@ def convert(C):
                 if p.get('irons'): r['ir'] = dict(r=[round(float(x), 5) for x in at(C['irons'][0]) - O], f=[round(float(x), 5) for x in at(C['irons'][1]) - O], k='open')
                 if 'lens' in p: r['l'] = [[n, list(c), [*s, 0]] for n, c, s in p['lens']]
                 if p['cat'] == 'Base': r['h'] = C['hands']
+                if p.get('bare'): r['bare'] = 1  # shares its pictures with something that is painted, but stays as it is
                 F['parts'][id] = r; F['list'].append(dict(id=id, n=id, cat=p['cat'], m=[p['m']] if 'm' in p else [], t=tris, **({'name': p['name']} if 'name' in p else {})))
             else: F['parts'][id]['f'] = e
             print('%-5s %-34s %6d vertices %6d triangles%s' % (level, id, nv, len(I) // 3, '  %5d from afar' % (len(far) // 3) if level == 'lite' else ''))
         F['bin' if level == 'lite' else 'full'] = C['src'] + suf + '.bin'; print(level, 'bytes', pk.save(C['src'] + suf + '.bin.json')); lum = []
+        bor = C.get('borrow', {}); F['pics'] = ['%s|_%d' % bor.get(n, (C['src'], k)) for k, n in enumerate(lay)]
         for k, name in enumerate(lay):
             b, orm, nor = next(g for g in G if any(m['name'] == name for m in g.j['materials'])).pictures(name); S = b.size[0] if level == 'lite' else FULL
             f = lambda im: im.convert('RGB').resize((S, S), Image.LANCZOS) if im.size[0] != S else im.convert('RGB')
-            b, o, n = f(b), np.asarray(f(orm)), np.asarray(f(nor)); b.save(f"{OUT}/{C['src']}{suf}_{k}.webp", quality=88, method=6)
+            b, o, n = f(b), np.asarray(f(orm)), np.asarray(f(nor)); mine = name not in C.get('borrow', {}); mine and b.save(f"{OUT}/{C['src']}{suf}_{k}.webp", quality=88, method=6)
             # five grey planes in one grey picture, 3 x 2: webp keeps brightness sharp and smears colour
             D = np.zeros((S * 2, S * 3), np.uint8); D[:S, :S] = n[:, :, 0]; D[:S, S:2 * S] = n[:, :, 1]; D[:S, 2 * S:] = o[:, :, 1]; D[S:, :S] = o[:, :, 2]; D[S:, S:2 * S] = o[:, :, 0]
-            Image.fromarray(D).save(f"{OUT}/{C['src']}{suf}_{k}d.webp", quality=86, method=6)
+            mine and Image.fromarray(D).save(f"{OUT}/{C['src']}{suf}_{k}d.webp", quality=86, method=6)
             c = (np.asarray(b) / 255.) ** 2.2 @ [.2126, .7152, .0722]; lum.append(round(float(np.median(c[c > .001])), 5))
         F['size' if level == 'lite' else 'fullSize'] = S
         if level == 'lite':
             F['lums'] = lum; F['lum'] = lum[0]; F['eject'] = [round(float(x), 5) for x in at(C['eject'])]
-            q = lambda c, n, p='rotation': base.clip(c, n, p)[1]; ang = lambda v: round(float(2 * np.arcsin(v[np.abs(v[:, 0]).argmax(), 0])), 5); s = q('fire', 'slide', 'translation')[:, 2]; bt = q('fire', 'barrel', 'translation'); t, rk = base.clip('rack', 'slide', 'translation'); tb, br = base.clip('rack', 'barrel', 'rotation')
-            F['rig'] = dict(travel=round(float(s.max()), 5), lock=round(float(q('fire_last', 'slide', 'translation')[-1, 2]), 5), trigger=ang(q('trigger_pull', 'trigger')), safety=ang(q('trigger_pull', 'trigger_safety')), stop=ang(q('fire_last', 'slide_stop')),
-                            tilt=ang(q('fire', 'barrel')), back=round(float(bt[:, 2].max() - bt[:, 2].min()), 5), free=round(float(np.interp(tb[np.abs(br[:, 0]).argmax()], t, rk[:, 2])), 5), release=round(float(np.ptp(q('mag_out', 'mag_release', 'translation')[:, 0])), 5))
+            q = lambda c, n, p='rotation': base.clip(c, n, p)[1]; ang = lambda v: round(float(2 * np.arcsin(v[np.abs(v[:, 0]).argmax(), 0])), 5); s = q('fire', 'slide', 'translation')[:, 2]; t, rk = base.clip('rack', 'slide', 'translation')
+            F['rig'] = dict(travel=round(float(s.max()), 5), lock=round(float(q('fire_last', 'slide', 'translation')[-1, 2]), 5), trigger=ang(q('trigger_pull', 'trigger')), safety=ang(q('trigger_pull', 'trigger_safety')) if 'trigger_safety' in base.name else 0, stop=ang(q('fire_last', 'slide_stop')),
+                            tilt=0, back=0, free=.01, release=round(float(np.ptp(q('mag_out', 'mag_release', 'translation')[:, 0])), 5))
+            if base.clip('fire', 'barrel', 'rotation'):  # it drops out of the slide. Others have a barrel that stays where it is
+                bt = q('fire', 'barrel', 'translation'); tb, br = base.clip('rack', 'barrel', 'rotation')
+                F['rig'].update(tilt=ang(q('fire', 'barrel')), back=round(float(np.ptp(bt[:, 2])), 5), free=round(float(np.interp(tb[np.abs(br[:, 0]).argmax()], t, rk[:, 2])), 5))
             print('rig', F['rig'])
     first = next(i for i, p in C['parts'].items() if p['cat'] == 'Base')
     F['presets'] = [dict(n=p['n'], base=first, parts={**C['std'], **p['parts']}, fin=p.get('fin', 'factory')) for p in C['presets']]
-    m = json.load(open(f'{OUT}/manifest.json')); F['icons'] = m['families'].get(C['family'], {}).get('icons'); m['families'][C['family']] = F
+    m = json.load(open(f'{OUT}/manifest.json')); F['icons'] = m['families'].get(C['family'], {}).get('icons') or dict(sheet='', w=1, h=1, r={}); m['families'][C['family']] = F
     json.dump(m, open(f'{OUT}/manifest.json', 'w'), separators=(',', ':'))

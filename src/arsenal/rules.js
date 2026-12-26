@@ -86,7 +86,7 @@ export function buildFamilies() {
       role: D.role,
       cal: D.cal,
       action: D.action,
-      slot: f === 'pistol' || f === 'revolver' ? 'secondary' : 'primary',
+      slot: D.cls === 'pistol' ? 'secondary' : 'primary',
       bases,
       slots,
       icon,
