@@ -22,6 +22,10 @@ because the service worker refuses files that do not match the list. `node tools
 
 When you add something to the house, let no two faces lie in the same plane or within a few millimetres of it: a phone shows that as flicker. Sink one of them, or end one where the other begins (see `emitEdges` in `src/destruct/panels.js`).
 
+**What holds it up** (`src/destruct/structure.js`): two questions after every breach. Is a piece still joined to the ground, going from neighbour to neighbour? If not it falls, down to
+the last teeth of a window pane (`flood`, `dropAloft`). And is enough wall and column left to carry it? Every floor, roof and upper wall knows what stood near it when the house was whole;
+below a third of that (`RULE.low`) it creaks and comes down, and what it lands on carries more. A dozen breaches of a normal round stay well above it. What falls becomes slabs in `rubble.js`, which stay lying there, hurt whoever is under them and are in the replay. All of it is worked out from the panels, so a new map needs nothing. Only what is drawn as fixed scenery (the brick triangles of the works, `gables` in `yard.js`) has to say when it goes.
+
 A shaft of sunlight belongs to the hole it comes through: `fitShaft` in `src/destruct/index.js` drops or resizes it whenever the wall or the boards around it change. Give every new one its wall (and opening, for boards) through `beams.addHole`.
 
 ## Host it

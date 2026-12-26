@@ -142,10 +142,13 @@ export function init() {
     type: Uint8Array,
     n: P.length,
     gather(o) {
-      for (let i = 0; i < P.length; i++) o[i] = P[i].damaged ? 1 : 0;
+      for (let i = 0; i < P.length; i++) o[i] = (P[i].damaged ? 1 : 0) | (P[i].gone ? 2 : 0);
     },
     put(o) {
-      for (let i = 0; i < P.length; i++) P[i].damaged = !!o[i];
+      for (let i = 0; i < P.length; i++) {
+        P[i].damaged = !!(o[i] & 1);
+        P[i].gone = !!(o[i] & 2);
+      }
       R.dirty(true);
       G.shadow.dirty = true;
     },
@@ -274,6 +277,7 @@ export function init() {
   });
   // ---- buffers that go to the GPU as they are
   buffer('decals', () => fx.rec.decalBuf);
+  buffer('rubble', () => G.world.rubble.buf());
   buffer('shafts', () => fx.beams.mesh.geometry.attributes.bO);
   const lt = () => G.light.tex;
   bank('light', {
@@ -295,17 +299,19 @@ export function init() {
   inst.forEach((m, i) => buffer('item' + i, () => m.instanceMatrix));
   bank('counts', {
     type: Int32Array,
-    n: 4 + inst.length,
+    n: 5 + inst.length,
     gather(o) {
       o[0] = fx.rec.count();
       o[1] = fx.beams.mesh.geometry.instanceCount;
       o[2] = fx.beams.mesh.visible ? 1 : 0;
+      o[3] = G.world.rubble.shown();
       inst.forEach((m, i) => (o[4 + i] = m.count));
     },
     put(o) {
       fx.rec.count(o[0]);
       fx.beams.mesh.geometry.instanceCount = o[1];
       fx.beams.mesh.visible = !!o[2];
+      G.world.rubble.show(o[3]);
       inst.forEach((m, i) => {
         m.count = o[4 + i];
         m.visible = m.count > 0;

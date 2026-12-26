@@ -28,6 +28,8 @@ import {
   lineHit,
 } from './query.js';
 import { casters, setCasters, touch } from './casters.js';
+import * as structure from './structure.js';
+import * as rubble from './rubble.js';
 import { BoxBatch, boxMats, setGrainV } from '../fx/boxes.js';
 import { fx, U_SHOCK, U_SHOCKP } from '../fx/fx.js';
 const V = THREE.Vector3,
@@ -126,6 +128,7 @@ function enqueue(p) {
 function after(p, rem, big) {
   if (last.x1 < last.x0) return;
   if (rem) {
+    structure.touched();
     cells(p, last.x0, last.y0, last.x1, last.y1);
     enqueue(p);
     changedAt(p, last.x0 / TX, last.y0 / TX, (last.x1 + 1) / TX, (last.y1 + 1) / TX, big);
@@ -396,6 +399,7 @@ function carveTear(p, side, cut, u0, v0, u1, v1, pieces, dx, dy, dz, cu, cv, spd
 let islandN = 0;
 function onIsland(p, side, c) {
   // a piece that lost its last connection
+  structure.touched();
   if (++islandN > (G.q.tier === 'low' ? 10 : 18) && c.n < 60) {
     changedAt(p, c.x0 / 16, c.y0 / 16, (c.x1 + 1) / 16, (c.y1 + 1) / 16, false);
     return;
@@ -559,6 +563,7 @@ function removePart(k, force) {
     if (S.lod[k] > 0.3) G.shadow.dirty = true;
   }
   fx.killPart(k);
+  if (S.h[k * 3 + 1] > 0.8) structure.touched();
   const c = k * 3,
     r = S.lod[k] / 2;
   if (S.lod[k] > 0.25) changed(S.c[c] - r, S.c[c + 1] - r, S.c[c + 2] - r, S.c[c] + r, S.c[c + 1] + r, S.c[c + 2] + r, (S.flags[k] & 1) === 1);
@@ -952,6 +957,150 @@ function shatter(o, dir, pu, pv) {
   G.emit('impact', { point: a_.clone(), normal: vec(p.N, new V()), surface: 'glass', energy: 1.6, dir, shatter: true });
   changedAt(p, o.u0, o.v0, o.u1, o.v1, false);
 }
+// What structure.js needs from in here
+const solidBlock = p => {
+  for (let y = 0; y < p.gh; y++)
+    for (let x = 0; x < p.gw; x++) {
+      const u = (x + 0.5) / 8,
+        v = (y + 0.5) / 8;
+      p.block[y * p.gw + x] = p.openings.some(o => u > o.u0 && u < o.u1 && v > o.v0 && v < o.v1) ? 0 : 3;
+    }
+};
+// a part of the house that has lost its hold and is not to weigh on the splinters: what is large lies among the rubble
+function ruin(k) {
+  if (!S.alive[k]) return;
+  const c = k * 3,
+    big = Math.max(S.h[c], S.h[c + 1], S.h[c + 2]);
+  if (big < 0.12) {
+    removePart(k);
+    orphans(k);
+    return;
+  }
+  const x = S.c[c],
+    y = S.c[c + 1],
+    z = S.c[c + 2],
+    m = partMatter(k);
+  if (!removePart(k)) return;
+  bq.setFromRotationMatrix(bm.makeBasis(a_.fromArray(S.B, k * 9), b_.fromArray(S.B, k * 9 + 3), c_.fromArray(S.B, k * 9 + 6)));
+  rubble.slab(x, y, z, S.h[c], S.h[c + 1], S.h[c + 2], bq, m.l, { surf: S.surf[k], jit: 0, cut: 0, vx: rs() * 0.4, vz: rs() * 0.4, wx: rs(), wz: rs(), wait: rnd() * 0.15 });
+  tellBroken(k);
+  orphans(k);
+}
+const bq = new THREE.Quaternion(),
+  bm = new THREE.Matrix4();
+const kit = {
+  layer: layerOf,
+  alive: k => S.alive[k] === 1,
+  S,
+  ruin,
+  isGround,
+  waiting: () => queue.length > 0 || jobs.length > 0,
+  columns() {
+    const L = [];
+    for (const p of S.props) {
+      if (p.type !== 'column' && p.type !== 'post') continue;
+      let best = -1,
+        h = 0.8,
+        top = -1e9;
+      for (let k = p.first; k < p.first + p.count; k++) {
+        if (S.h[k * 3 + 1] > h) {
+          h = S.h[k * 3 + 1];
+          best = k;
+        }
+        top = Math.max(top, S.c[k * 3 + 1] + S.h[k * 3 + 1]);
+      }
+      if (best >= 0) L.push({ k: best, x: S.c[best * 3], z: S.c[best * 3 + 2], top });
+    }
+    return L;
+  },
+  // all of it is gone
+  wipe(p) {
+    activate(p);
+    p.gone = true;
+    p.block.fill(0);
+    p.version++;
+    if (!p.perm) {
+      fill(p.s, 0, 0, p.cols - 1, p.rows - 1, 255, 255);
+      for (const l of p.lines) {
+        l.hp.fill(0);
+        l.alive = 0;
+      }
+    }
+    const i = steels.indexOf(p);
+    if (i >= 0) {
+      for (const q of p.steel.quads) dyn.release(q);
+      p.steel.slot.used = false;
+      p.steel.s.cols = p.steel.slot.cw;
+      p.steel.s.rows = p.steel.slot.ch;
+      p.steel = null;
+      steels.splice(i, 1);
+    }
+    for (const o of p.openings) {
+      if (o.glass?.on) {
+        if (!o.glass.broken) shatter(o, null);
+        o.glass.bars = false;
+        fill(o.glass.s, 0, 0, o.glass.s.cols - 1, o.glass.s.rows - 1, 255, 255);
+      }
+      if (o.barr?.on) clearBarr(o);
+    }
+    for (const k of p.parts) if (S.alive[k]) ruin(k);
+    idxDirty = castDirty = frameDirty = true;
+    G.shadow.dirty = true;
+    changedAt(p, 0, 0, p.w, p.h, true);
+  },
+  // cells x0..x1, y0..y1 have lost pieces
+  trimmed(p, x0, y0, x1, y1) {
+    const a = x0 * 4,
+      b = y0 * 4,
+      c = Math.min(p.cols - 1, x1 * 4 + 3),
+      d = Math.min(p.rows - 1, y1 * 4 + 3);
+    atlas.touch(p.s, a, b, c, d);
+    cells(p, a, b, c, d);
+    countCuts(p);
+    frameDirty = true;
+    G.shadow.dirty = true;
+    changedAt(p, x0 / 8, y0 / 8, (x1 + 1) / 8, (y1 + 1) / 8, true);
+    if (p.openings.length) paneRim(p);
+    if (p.parts.length) jobs.push(() => checkHang(p));
+  },
+};
+// The teeth of a broken pane sit in the frame. Where the wall beside them is gone they fall out
+function paneRim(p) {
+  for (const o of p.openings) {
+    const g = o.glass;
+    if (!g?.on || (g.broken && !g.bars && !g.rim)) continue;
+    const s = g.s,
+      n = 14,
+      bad = [];
+    for (let e = 0; e < 4; e++) {
+      const side = e < 2,
+        L = side ? o.h : o.w,
+        m = Math.max(2, Math.round(L / 0.2));
+      for (let i = 0; i < m; i++) {
+        const f = ((i + 0.5) / m) * L,
+          u = side ? (e ? o.u1 + 0.06 : o.u0 - 0.06) : o.u0 + f,
+          v = side ? o.v0 + f : e === 3 ? o.v1 + 0.06 : o.v0 - 0.06;
+        if (u < 0.01 || v < 0.01 || u > p.w - 0.01 || v > p.h - 0.01) {
+          if (!p.gone) continue;
+        } else if (skinSolid(p, 0, u, v) || skinSolid(p, 1, u, v)) continue;
+        bad.push([e, i, m]);
+      }
+    }
+    if (!bad.length) continue;
+    if (!g.broken) {
+      if (bad.length < 4) continue;
+      shatter(o, null);
+    }
+    for (const [e, i, m] of bad) {
+      const side = e < 2,
+        N = side ? s.rows : s.cols,
+        a = Math.floor((i * N) / m),
+        b = Math.ceil(((i + 1) * N) / m);
+      if (side) fill(s, e ? s.cols - n : 0, a, e ? s.cols - 1 : n - 1, b, 255, 255);
+      else fill(s, a, e === 3 ? s.rows - n : 0, b, e === 3 ? s.rows - 1 : n - 1, 255, 255);
+    }
+  }
+}
 const boardH = 0.22;
 function placeBarricade(o, side, now) {
   if (o.barr.on && o.barr.left > 2) return false;
@@ -1194,7 +1343,7 @@ function updatePanelIndex(c) {
     let a = 0,
       b = 0;
     for (const p of W.P) {
-      if (p.type === 'ground') continue;
+      if (p.type === 'ground' || p.gone) continue;
       if (!p.damaged) {
         for (const q of p.q[0]) a = wq(A.array, a, q);
         for (const q of p.q[1]) a = wq(A.array, a, q);
@@ -1232,6 +1381,7 @@ function updatePanelIndex(c) {
   for (const i of ordP) {
     const p = W.P[i],
       d = c.x * p.N[0] + c.y * p.N[1] + c.z * p.N[2] - p.dO;
+    if (p.gone) continue;
     if (p.damaged) {
       for (const q of p.q[0]) b = wq(B.array, b, q);
       for (const q of p.q[1]) b = wq(B.array, b, q);
@@ -1465,7 +1615,7 @@ export const world = {
     this.reset(); // steel, boards, rubble and marks back where they belong
     this.ready = false;
     const M = this.meshes;
-    for (const m of [solidMesh, holedMesh, castSolid, castHoled, dynMesh, glassMesh, frame.mesh, M.parts, partMesh.shadow]) {
+    for (const m of [solidMesh, holedMesh, castSolid, castHoled, dynMesh, glassMesh, frame.mesh, M.parts, M.rubble, partMesh.shadow]) {
       m.removeFromParent();
       m.geometry.dispose();
     }
@@ -1655,17 +1805,15 @@ export const world = {
     fx.meshes ? fx.rebind(dyn, slots) : fx.init(scene, dyn, slots);
     for (const p of W.P) {
       if (p.perm) {
-        for (let y = 0; y < p.gh; y++)
-          for (let x = 0; x < p.gw; x++) {
-            const u = (x + 0.5) / 8,
-              v = (y + 0.5) / 8;
-            p.block[y * p.gw + x] = p.openings.some(o => u > o.u0 && u < o.u1 && v > o.v0 && v < o.v1) ? 0 : 3;
-          }
+        solidBlock(p);
       } else resetPanel(p);
     }
     buildGrid();
     buildAnchors();
     this.buildSupport();
+    rubble.init(scene);
+    this.meshes.rubble = rubble.mesh();
+    structure.init(kit);
     this.sunWindows();
     atlas.flush();
     this.ready = true;
@@ -1679,6 +1827,7 @@ export const world = {
   },
   // run every heavy path once behind the loading screen so the first real breach does not stutter on cold JIT
   warm() {
+    structure.hush(true);
     const em = G.emit,
       fl = G.lights.flash;
     G.emit = () => {};
@@ -1728,6 +1877,7 @@ export const world = {
     }
     quietProps = null;
     this.reset();
+    structure.hush(false);
   },
   // shafts through every window/door the sun can reach
   sunWindows() {
@@ -1776,7 +1926,15 @@ export const world = {
         fill(o.glass.s, 0, 0, o.glass.s.cols - 1, o.glass.s.rows - 1, 0, 0);
       }
     }
-    for (const p of W.P) if (p.damaged) resetPanel(p);
+    for (const p of W.P) {
+      if (p.gone && p.perm) {
+        solidBlock(p);
+        p.damaged = false;
+      }
+      p.gone = false;
+      if (p.damaged) resetPanel(p);
+    }
+    structure.reset();
     S.alive.fill(1);
     S.hp.set(S.hp0);
     for (const p of S.props) p.alive = p.count;
@@ -1801,6 +1959,7 @@ export const world = {
       this.settle(p);
     }
     while (jobs.length && performance.now() - t0 < 4) jobs.shift()();
+    structure.update(dt);
     for (let i = build.length - 1; i >= 0; i--) {
       const o = build[i],
         b = o.barr;
@@ -1878,7 +2037,8 @@ export const world = {
     ch.t -= dt;
     if (ch.on && ch.t <= 0) {
       ch.on = false;
-      ch.t = 0.1;
+      ch.t = structure.busy() ? 0.35 : 0.1; // a building coming down changes everything at once: tell the others in larger bites
+      rubble.wake(ch.min, ch.max);
       fx.beams.touch(ch.min, ch.max);
       fx.bodies.wake(ch.min, ch.max);
       G.emit('worldChanged', { min: ch.min.slice(), max: ch.max.slice(), big: ch.big });
@@ -1896,6 +2056,26 @@ export const world = {
     const u = (q.x - p.O[0]) * p.U[0] + (q.z - p.O[2]) * p.U[2],
       v = q.y - p.O[1];
     return u > o.u0 && u < o.u1 && v + 1.1 > o.v0 && v < o.v1;
+  },
+  /** bring a wall, a floor or a roof down as it is */
+  fell: id => {
+    const p = resolve(id);
+    return p ? structure.fall(p) : 0;
+  },
+  structure,
+  rubble,
+  // a triangle of bricks along z, not one of the panels: it goes the same way
+  crumble(x, y, z, run, rise) {
+    bq.setFromAxisAngle(a_.set(0, 0, 1), Math.PI / 2);
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 2; j++) {
+        const f = (i + 0.5) / 5,
+          h = rise * (1 - f);
+        if (h < 0.35 && j) continue;
+        const k = h > 0.9 ? 2 : 1;
+        if (j >= k) continue;
+        rubble.slab(x, y + (h * (j + 0.5)) / k, z + run * f, h / k / 2, 0.12, run / 11, bq, layerOf('brick'), { vx: rs() * 1.2, vz: rs() * 0.4, wz: rs() * 1.5, wx: rs() * 0.6, surf: 'brick', wait: rnd() * 0.3 });
+      }
   },
   // what each wall stands on: a wall right below it or the floor beside its foot. Lost over ~60 % of its length, the wall comes down
   buildSupport() {
@@ -1979,6 +2159,7 @@ export const world = {
     G.emit('shake', { amount: 0.35 });
   },
   settle(p) {
+    if (p.gone) return;
     countCuts(p);
     for (const q of p.carries || []) if (q.baseSup && this.footing(q) < 0.42) jobs.push(() => q.baseSup && this.collapse(q));
     let any = false;
@@ -1991,6 +2172,7 @@ export const world = {
     let n = 0;
     islandN = 0;
     for (let s = 0; s < 2; s++) n += islands(p, s, onIsland);
+    if (p.openings.length) paneRim(p);
     if (p.parts.length) jobs.push(() => checkHang(p));
     if (n + (any ? 1 : 0) > 0) {
       G.shadow.dirty = true;
@@ -2344,6 +2526,7 @@ export const world = {
       fx.debris(pos, a_.set(0, 3, 0), { layer: 'gypsum', size: 0.06, count: low ? 6 : 14, life: 8 });
     }
     fx.bodies.kick(pos, rad * 2 + 0.6, 2.2 * pow);
+    rubble.kick(pos, rad * 2 + 0.6, 2 * pow);
     fx.shock?.(pos, rad, pow);
     G.shadow.dirty = true;
     G.emit('explosion', { pos: pos.clone(), radius: rad, power: pow, breach });

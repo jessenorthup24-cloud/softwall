@@ -435,7 +435,7 @@ export const inOpening = (p, u, v) => {
   return null;
 };
 export function skinSolid(p, ch, u, v) {
-  if (u < 0 || v < 0 || u > p.w || v > p.h) return false;
+  if (p.gone || u < 0 || v < 0 || u > p.w || v > p.h) return false;
   if (!p.damaged) return p.openings.length ? !inOpening(p, u, v) : true;
   return sample(p.s, ch, u, v) < 127.5;
 }

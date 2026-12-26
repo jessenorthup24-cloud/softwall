@@ -9,6 +9,7 @@ import { Geo, skyDome } from '../../house/exterior.js';
 import { buildOverlays } from '../../house/overlay.js';
 import { teeth } from './layout.js';
 const PI = Math.PI;
+const gables = []; // the triangles on top of the end walls: they come down with what they stand on
 const SKY = { el0: -0.12, el1: 1.5 };
 // ───────────────────────── ground: one flat skin, a square per surface, holes where the cellar steps go down
 // [x0, z0, x1, z1, surface, tint]
@@ -145,8 +146,10 @@ function near(g) {
           [z + teeth.run, teeth.valley],
         ],
         uv = p => [(p[2] * -e) / 2, p[1] / 2];
+      const v0 = g.p.length / 3;
       g.poly(T.map(q => [b, q[1], q[0]]).reverse(), e > 0 ? 'brick' : 'brick_in', uv);
       g.poly(T.map(q => [a, q[1], q[0]]), e > 0 ? 'brick_in' : 'brick', uv);
+      gables.push({ v0, v1: g.p.length / 3, x, z, on: true });
     }
 }
 // ───────────────────────── what stands behind the walls
@@ -265,6 +268,7 @@ export function buildYard(tex, layout) {
   const g = new Geo(),
     b = new Geo();
   ground(g, layout.groundHoles);
+  gables.length = 0;
   near(b);
   far(b);
   const em = { vertexColors: true, mapArray: tex, vertHead: 'attribute float em; varying float vE;', vertBody: 'vE=em;', fragHead: 'varying float vE;' },
@@ -300,13 +304,37 @@ export function buildYard(tex, layout) {
   }
   const heard = [],
     on = (t, f) => heard.push([t, G.on(t, f)]);
-  on('worldChanged', e => (e.reset ? over.reset() : over.changed(e)));
+  const at = yard.geometry.attributes.position,
+    P0 = at.array.slice(),
+    under = layout.panels.filter(p => /^w_gutter_[we]/.test(p.id)).map(p => p.id);
+  const tops = reset => {
+    let any = false;
+    for (const q of gables) {
+      if (q.on && !reset) {
+        const zm = q.z + teeth.run * 0.4;
+        // the gutter beam it is built on is gone below it
+        if (under.some(id => { const p = G.world.panel(id); return !p.gone && Math.abs(p.C[0] - q.x) < 0.6 && zm > p.min[2] && zm < p.max[2]; })) continue;
+        q.on = false;
+        G.world.crumble?.(q.x, teeth.valley, q.z, teeth.run, teeth.rise);
+      } else if (!q.on && reset) q.on = true;
+      else continue;
+      for (let i = q.v0 * 3; i < q.v1 * 3; i++) at.array[i] = q.on ? P0[i] : i % 3 === 1 ? -60 : P0[i];
+      any = true;
+    }
+    if (!any) return;
+    at.needsUpdate = true;
+    G.shadow.dirty = true;
+  };
+  on('worldChanged', e => {
+    tops(!!e.reset);
+    e.reset ? over.reset() : over.changed(e);
+  });
   return {
     group,
     yard,
     sky,
     over,
-    watch: {},
+    watch: { tops: () => yard.geometry.attributes.position },
     update: dt => over.update(dt),
     restore() {},
     dispose() {
