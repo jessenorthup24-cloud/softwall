@@ -3,6 +3,7 @@ import { G } from './ctx.js';
 export const TIERS = {
   low: {
     tier: 'low',
+    mirror: 0, // polished floors and water show the room: size of that picture, see mirror.js
     dpr: 0.7,
     maxPx: 620e3,
     shadow: 512,
@@ -26,6 +27,7 @@ export const TIERS = {
   },
   med: {
     tier: 'med',
+    mirror: 0,
     dpr: 1.0,
     maxPx: 1100e3,
     shadow: 1024,
@@ -49,6 +51,7 @@ export const TIERS = {
   },
   high: {
     tier: 'high',
+    mirror: 0.5,
     dpr: 1.75,
     maxPx: 2600e3,
     shadow: 2048,

@@ -249,7 +249,7 @@ export function generate(layout, P, has) {
       tr = run / n,
       rs = rise / n,
       tex = has(s.mat) ? s.mat : 'wood_dark',
-      conc = /concrete/.test(tex),
+      conc = s.cast || /concrete/.test(tex), // cast in one piece, whatever it is faced with
       ax = Math.abs(d[0]) > 0.5,
       iron = tex === 'checker', // open steel steps between two channels
       sf = conc ? 'concrete' : iron ? 'metal' : 'wood',
@@ -610,7 +610,7 @@ function wrRound(I, o, k, x, y, z, m, far) {
     o += 6;
   }
   const top = r > (far ? 0 : H[c + ax] - m),
-    foot = r < (far ? 0 : m - H[c + ax]);
+    foot = r < (far ? 0 : m - H[c + ax]) || (under && !far);
   for (let j = 1; j < SEG - 1; j++) {
     if (top) {
       I[o++] = v + SEG * 2;
@@ -658,6 +658,8 @@ export function makePartMesh(vb, texArray) {
       'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }',
     fragHead: 'varying vec2 vPm;',
     fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
+    // polished brass (the estate): a room in it, bright above, dark at the horizon, warm below
+    fragLight: 'if(gMetal>.9){ vec3 rf=reflect(-V,n); float u=rf.y, b=.30+1.35*smoothstep(.05,.55,u)-.55*smoothstep(.6,1.,u)+.35*smoothstep(-.1,-.7,u)+.55*pow(max(1.-abs(dot(n,V)),0.),3.); b+=.9*smoothstep(.80,.97,sin(rf.x*5.+rf.z*3.7+vW.x*.6+vW.z*.6))*smoothstep(-.1,.4,u); c*=b*1.25; }',
   });
   const m = (partMesh.mesh = new THREE.Mesh(g, partMesh.mat));
   m.frustumCulled = false;
@@ -672,6 +674,7 @@ export function makePartMesh(vb, texArray) {
   return partMesh;
 }
 // only faces that can be seen from within `m` metres of (x,y,z); halves index size and triangles
+let under = false; // also the undersides: a polished floor shows them
 const FA = [2, 2, 0, 0, 1, 1],
   FS = [1, -1, 1, -1, 1, -1];
 export function wrSee(I, o, k, x, y, z, m) {
@@ -687,7 +690,7 @@ export function wrSee(I, o, k, x, y, z, m) {
   for (let f = 0; f < 6; f++, v += 4) {
     const a = FA[f],
       j = b + a * 3;
-    if ((dx * B[j] + dy * B[j + 1] + dz * B[j + 2]) * FS[f] < H[c + a] - m) continue;
+    if ((dx * B[j] + dy * B[j + 1] + dz * B[j + 2]) * FS[f] < H[c + a] - m && !(under && B[j + 1] * FS[f] < -0.5)) continue;
     I[o] = v;
     I[o + 1] = v + 1;
     I[o + 2] = v + 2;
@@ -736,6 +739,7 @@ export function updatePartMesh(cam) {
     dz = cam.z - pm.lz;
   if (!pm.dirty && dx * dx + dy * dy + dz * dz < 1.7) return;
   pm.dirty = false;
+  under = !!(G.map?.mirror && G.q?.mirror);
   pm.lx = cam.x;
   pm.ly = cam.y;
   pm.lz = cam.z;
@@ -806,4 +810,6 @@ export const partShade = {
   vertBody: 'vPm=pm;',
   fragHead: 'varying vec2 vPm;',
   fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
+    // polished brass (the estate): a room in it, bright above, dark at the horizon, warm below
+    fragLight: 'if(gMetal>.9){ vec3 rf=reflect(-V,n); float u=rf.y, b=.30+1.35*smoothstep(.05,.55,u)-.55*smoothstep(.6,1.,u)+.35*smoothstep(-.1,-.7,u)+.55*pow(max(1.-abs(dot(n,V)),0.),3.); b+=.9*smoothstep(.80,.97,sin(rf.x*5.+rf.z*3.7+vW.x*.6+vW.z*.6))*smoothstep(-.1,.4,u); c*=b*1.25; }',
 };

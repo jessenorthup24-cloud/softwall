@@ -348,6 +348,42 @@ const WORKS_SPRITES = {
   town_blue: ['sheet_panel', 110, 65, 18, 30],
 };
 Object.assign(SPRITES, WORKS_SPRITES, Object.fromEntries(PLATES.map((t, i) => ['plate_' + t, ['sheet_sign', (i % 3) * 42, ((i / 3) | 0) * 8, 40, 8]])));
+// and what Villa Dorada does (src/maps/estate/look.js, tools/look/estate_sheets.py)
+const ESTATE_SPRITES = {
+  door_iron: ['sheet_door', 0, 0, 58, 128],
+  door_salon: ['sheet_door', 64, 0, 58, 128],
+  pt_boss: ['sheet_art', 0, 0, 38, 50],
+  pt_bull: ['sheet_art', 40, 0, 60, 40],
+  pt_agave: ['sheet_art', 102, 0, 26, 40],
+  pt_sunset: ['sheet_art', 40, 42, 60, 36],
+  pt_skull: ['sheet_art', 102, 42, 26, 34],
+  pt_gold: ['sheet_art', 0, 52, 38, 48],
+  pt_waves: ['sheet_art', 40, 80, 44, 46],
+  pt_tiger: ['sheet_art', 86, 80, 42, 46],
+  reef: ['sheet_art', 0, 102, 38, 26],
+  brick_top: ['sheet_goods', 0, 0, 32, 20],
+  brick_side: ['sheet_goods', 0, 21, 32, 8],
+  brick_blue: ['sheet_goods', 33, 0, 32, 20],
+  cash: ['sheet_goods', 66, 0, 32, 14],
+  cash_side: ['sheet_goods', 66, 15, 32, 8],
+  crest: ['sheet_goods', 99, 0, 29, 29],
+  cctv: ['sheet_goods', 0, 30, 64, 44],
+  ledger: ['sheet_goods', 66, 30, 30, 22],
+  scaleface: ['sheet_goods', 98, 30, 20, 12],
+  keypad: ['sheet_goods', 119, 30, 9, 12],
+  neon_dorada: ['sheet_goods', 66, 54, 60, 18],
+  vaultdoor: ['sheet_goods', 0, 76, 50, 50],
+  wine_ends: ['sheet_goods', 52, 76, 48, 32],
+  wine_label: ['sheet_goods', 102, 76, 12, 16],
+  chips: ['sheet_goods', 102, 94, 24, 14],
+  roulette: ['sheet_goods', 52, 109, 19, 19],
+  playcards: ['sheet_goods', 72, 109, 28, 18],
+  plan: ['sheet_goods', 102, 110, 26, 18],
+  rug_grand: ['sheet_rug', 0, 0, 128, 76],
+  rug_dark: ['sheet_rug', 0, 78, 84, 50],
+  rug_round: ['sheet_rug', 86, 78, 42, 42],
+};
+Object.assign(SPRITES, ESTATE_SPRITES);
 const H = 0.06; // inset so nearest/mip sampling never picks the neighbour
 export function spriteUV(name, face = 'front', part) {
   const s = SPRITES[name];

@@ -10,7 +10,7 @@ import { G } from './ctx.js';
 import { U, refreshMaterials } from './materials.js';
 import { people } from './spots.js';
 import { NEAR } from './keys.glsl.js';
-export const MAX_KEYS = 120;
+export const MAX_KEYS = 144;
 const V = THREE.Vector3,
   tab = new Float32Array(MAX_KEYS * 16),
   tabTex = new THREE.DataTexture(tab, 4, MAX_KEYS, THREE.RGBAFormat, THREE.FloatType),

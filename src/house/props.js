@@ -1779,7 +1779,7 @@ export function furnisher({ rooms, stairs, panels }) {
     for (const p of props) for (const q of p.parts) if (p.type !== 'rug') used.push(boxOf(p, q));
     // no leaf folded back into the outside steps
     for (const s of stairs)
-      if (s.mat === 'concrete') {
+      if (s.cast || s.mat === 'concrete') {
         const h = s.w / 2;
         used.push([s.from[0] + 0.05, s.from[1], s.from[2] - h, s.to[0], s.to[1], s.from[2] + h]);
       }

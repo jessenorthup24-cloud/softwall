@@ -2,9 +2,9 @@
 """Draws every surface of the house and packs them for the game: assets/house/surf_N.webp (colour, 8 layers side by side),
 bump_N.webp (normals: x above, y below, grey) and surf.json (which layer has which normal map).
 
-    python3 tools/look/build.py [works] [names...]     needs numpy, scipy, Pillow; about four minutes. With names only those are drawn again
+    python3 tools/look/build.py [works|estate] [names...]     needs numpy, scipy, Pillow; about four minutes. With names only those are drawn again
 
-`works` first: the surfaces of the Calloway Works instead (src/maps/works/look.js, works.py), into assets/works"""
+`works` first: the surfaces of the Calloway Works instead (src/maps/works/look.js, works.py), into assets/works; `estate`: those of Villa Dorada"""
 import json, os, re, sys, zlib
 sys.dont_write_bytecode = True
 from multiprocessing import Pool
@@ -12,7 +12,7 @@ from PIL import Image
 from kit import *
 import surfaces, sheets
 
-SET = sys.argv.pop(1) if sys.argv[1:2] == ['works'] else 'house'
+SET = sys.argv.pop(1) if sys.argv[1:2] in (['works'], ['estate']) else 'house'
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 OUT = os.path.join(ROOT, 'assets', SET)
@@ -20,10 +20,11 @@ CACHE = os.path.join(os.environ.get('LOOK_CACHE', '/tmp/look'), '' if SET == 'ho
 N, COLS = 512, 8
 SRC = open(os.path.join(ROOT, 'src', 'house', 'layers.js')).read()
 NAMES = re.findall(r"^  \['(\w+)', '\w+'\],", SRC, re.M)
-if SET == 'works':
-    import works, works_sheets
+if SET != 'house':
+    from importlib import import_module
 
-    NAMES = re.findall(r"^    \w+: \['(\w+)'", open(os.path.join(ROOT, 'src', 'maps', 'works', 'look.js')).read(), re.M)
+    own, own_sheets = import_module(SET), import_module(SET + '_sheets')
+    NAMES = re.findall(r"^    \w+: \['(\w+)'", open(os.path.join(ROOT, 'src', 'maps', SET, 'look.js')).read(), re.M)
 FLAT = {'glass', 'plastic', 'plastic_dark', 'metal', 'sheet_art'}  # nothing to feel there
 
 
@@ -34,8 +35,8 @@ def half(a):
 
 def draw(n):
     f = os.path.join(CACHE, n + '.npz')
-    if SET == 'works':
-        return keep(f, n, *(works_sheets.sheet(n) if n.startswith('sheet_') else works.W[n](rng(zlib.crc32(n.encode())))), not n.startswith('sheet_'))
+    if SET != 'house':
+        return keep(f, n, *(own_sheets.sheet(n) if n.startswith('sheet_') else own.W[n](rng(zlib.crc32(n.encode())))), not n.startswith('sheet_'))
     im = np.asarray(Image.open(os.path.join(sheets.HERE, 'masters.png')).convert('RGB'), np.float32) / 255
     if n == 'swatch':
         q, h = sheets.swatches(re.findall(r"^  \w+: '(#\w{6})',", SRC, re.M))
@@ -48,7 +49,7 @@ def draw(n):
 
 
 def keep(f, n, q, h, hollows):
-    if hollows:
+    if hollows and (SET != 'estate' or h.std() > 2.5e-4):  # what is polished flat has no hollows for dirt
         q = q * (1 - 0.30 * np.clip(cavity(h, 5), 0, 1))[..., None]
     nx, ny = normals(h, 0.35 if n in ('spray', 'blade') else 1.0)
     q = half(np.clip(q, 0, 1) ** 2.2) ** (1 / 2.2)  # shrink in light, not in code values

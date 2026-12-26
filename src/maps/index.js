@@ -17,6 +17,7 @@ import { store } from '../ui/settings.js';
 export const MAPS = [
   { id: 'house', name: 'Marlowe Lane', about: 'Family house, evening sun', load: () => import('./house/index.js') },
   { id: 'works', name: 'Calloway Works', about: 'Brass foundry, night', load: () => import('./works/index.js') },
+  { id: 'estate', name: 'Villa Dorada', about: 'Cartel mansion, sunset', load: () => import('./estate/index.js') },
 ];
 // low tier: leave out small clutter and decorative leaf parts (never anything solid, never a lamp, nothing that carries another part)
 function thin(layout) {
@@ -49,6 +50,7 @@ async function dress(pack) {
   // a wall in two paints, and how grimy walls are (materials.js)
   const w = pack.walls;
   U.uWall.value.set(w?.low ? LAYERS[w.low] : -1, w?.low ? LAYERS[w.high] : -1, w?.at || 0, w?.grime || 0);
+  U.uWallLine.value.set(...(w?.line || [0.022, 0.018, 0.015]));
   if (w?.low) U.uWallFeel.value.copy(G.surfaces.feel[LAYERS[w.high]]);
   applyMood(pack.mood);
   G.shadow.frame(pack.shadow);

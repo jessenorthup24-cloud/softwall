@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { G } from './ctx.js';
 import { KEY_GLSL, KEY_LOOP } from './keys.glsl.js';
+import { MIRROR_GLSL, mirrorUniforms } from './mirror.js';
 export const MAX_DYN = 4;
 const grey = new THREE.Data3DTexture(new Uint8Array([110, 110, 118, 255]), 1, 1, 1);
 grey.needsUpdate = true;
@@ -27,6 +28,7 @@ export const U = {
   uFlash: { value: 0 },
   uTint: { value: new THREE.Vector3(1, 1, 1) },
   uWall: { value: new THREE.Vector4(-1, -1, 0, 0) }, // a wall in two paints: the lower layer, the one above it, the height between them; and how dirty walls are near floor and ceiling
+  uWallLine: { value: new THREE.Vector3(0.022, 0.018, 0.015) }, // the line between the two
   uWallFeel: { value: new THREE.Vector4(-1, 0.12, 0, 1) }, // feel of the upper one
 };
 export const LIGHT_SCALE = 4; // light grid texel v (0..1) means radiance v*v*LIGHT_SCALE
@@ -161,6 +163,8 @@ function applyQ(m) {
   d.DYN = Math.max(1, Math.min(MAX_DYN, q.dynLights));
   if (q.spec && !m.userData.noSpec) d.SPEC = '';
   else delete d.SPEC;
+  if (q.mirror) d.MIRROR = '';
+  else delete d.MIRROR;
   if (m.uniforms.uBump && q.tier !== 'low') d.BUMP = '';
   else if (m.uniforms.uBump) delete d.BUMP;
 }
@@ -178,6 +182,7 @@ export function litMaterial(o = {}) {
     uColor: { value: new THREE.Color(o.color ?? 0xffffff) },
     uGloss: { value: o.gloss ?? 0.1 },
     uEmis: { value: o.emissive ?? 0 },
+    ...mirrorUniforms,
     ...(o.uniforms || {}),
   };
   const defines = { ...(o.defines || {}) };
@@ -256,7 +261,7 @@ export function litMaterial(o = {}) {
       #ifdef MAPARR
       uniform highp sampler2DArray mapArr; flat varying float vLayer;
       #ifdef FEEL
-      flat varying vec4 vFeel; uniform vec4 uWall, uWallFeel;
+      flat varying vec4 vFeel; uniform vec4 uWall, uWallFeel; uniform vec3 uWallLine;
       #endif
       #ifdef BUMP
       uniform highp sampler2DArray uBump;
@@ -270,6 +275,9 @@ export function litMaterial(o = {}) {
       #endif
       ${LIT_GLSL}
       ${SURF_GLSL}
+      #if defined(MIRROR) && defined(FEEL)
+      ${MIRROR_GLSL}
+      #endif
       ${o.fragHead || ''}
       void main(){
         vec4 alb = vec4(uColor,1.); vec3 n = normalize(vN); if(!gl_FrontFacing) n=-n; float gloss=uGloss, ao=1., emis=uEmis;
@@ -283,7 +291,7 @@ export function litMaterial(o = {}) {
         alb *= texture(mapArr, vec3(vUv, lay));
         gloss = fe.y*${(o.glossK ?? 1).toFixed(2)}; gMetal = fe.z; gNg = n; n = relief(n, vUv, fe);
         alb.rgb *= broad(vW);
-        if(uWall.z > 0. && abs(vLayer-uWall.x) < .5){ float e = abs(wy-uWall.z); if(e < .022){ alb.rgb = vec3(.022,.018,.015); } }
+        if(uWall.z > 0. && abs(vLayer-uWall.x) < .5){ float e = abs(wy-uWall.z); if(e < .022){ alb.rgb = uWallLine; } }
         ${o.grime ? `if(uWall.w > 0. && abs(gNg.y) < .5){ float g = smoothstep(.42, .0, wy-.02+.10*sin(vW.x*3.1+vW.z*2.7)+.05*sin(vW.x*9.7-vW.z*8.3)) + .55*smoothstep(2.1, 2.85, wy+.12*sin(vW.x*1.7+vW.z*2.3)); alb.rgb *= 1.-uWall.w*g; gloss *= 1.-.6*uWall.w*g; }` : ''}
         #else
         alb *= texture(mapArr, vec3(vUv, vLayer));
@@ -303,7 +311,16 @@ export function litMaterial(o = {}) {
         vec3 c = litColor(alb.rgb, vW, n, V, gloss, ao) + alb.rgb*emis;
         ${o.fragLight || ''}
         c = fogged(c, dist);
-        gl_FragColor = vec4(tone(c), alb.a);
+        c = tone(c);
+        #if defined(MIRROR) && defined(FEEL)
+        // polished and flat on the floor: what stands above it, the more the flatter one looks (core/mirror.js)
+        if(uMirSet.w > .5 && gloss > .68 && gNg.y > .9 && abs(vW.y-uMirSet.x) < .06){
+          float k = max(dot(n, V), 0.), fr = (.045 + .955*pow(1.-k, 4.5))*smoothstep(.68, .92, gloss);
+          vec2 off = vec2(dot(n-gNg, vec3(viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x)), dot(n-gNg, vec3(viewMatrix[0].y, viewMatrix[1].y, viewMatrix[2].y)))*.10;
+          c = mix(c, mirrorLod(gl_FragCoord.xy, off, .6 + 16.*max(.95-gloss, 0.)), min(fr*1.15, .82));
+        }
+        #endif
+        gl_FragColor = vec4(c, alb.a);
       }`,
   });
   m.userData.noSpec = !!o.noSpec;
