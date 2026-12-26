@@ -32,8 +32,9 @@ export function furnish({ rooms, stairs, panels, bricks }) {
   };
   const Y0 = rid => room(rid).min[1];
   // lamp let into the ceiling: a clean pool of light under it
+  const MORE = { study: 1.55, dressing: 1.7, counting: 1.5, guest: 1.55, trophy: 1.4, service: 1.45, games: 1.3, cctv: 1.2, master: 1.25, bath: 1.2, wine: 1.2, whall: 1.2, ehall: 1.2 }; // dark wood drinks light
   const spot = (rid, x, z, power = 1.0, o = {}) =>
-    on(rid, x, z, 'spot', 0, 2.748, K(next(rid), x, Y0(rid) + 2.7, z, o.c || SOFT, power, { dir: [o.dx || 0, -1, o.dz || 0], out: o.out ?? 46, in: o.in ?? 16, range: o.range ?? 6 }, o.round ?? 0.05));
+    on(rid, x, z, 'spot', 0, 2.748, K(next(rid), x, Y0(rid) + 2.7, z, o.c || SOFT, power * (MORE[rid] || 1), { dir: [o.dx || 0, -1, o.dz || 0], out: o.out ?? 46, in: o.in ?? 16, range: o.range ?? 6 }, o.round ?? 0.05));
   // chandelier. drop: below the ceiling at y
   const lustre = (rid, x, z, k, tiers, drop, power, o = {}) => {
     const y = o.y ?? Y0(rid) + 2.75,
@@ -60,7 +61,7 @@ export function furnish({ rooms, stairs, panels, bricks }) {
     put('pillar', s * 3.35, 0, 1.2, 0, 2.75, 0.36);
     put('pillar', s * 1.9, 0, -0.78, 0, 2.75, 0.36);
     on('foyer', s * 2.55, 7.0, 'jaguar', PI + s * 0.25);
-    on('foyer', s * 5.35, 7.5, 'kentia', 0, 0, 2.2, 'marble_black', 2 + s);
+    on('foyer', s * 5.1, 6.95, 'kentia', PI, 0, 1.85, 'marble_black', 2 + s, 0.8, -s * 0.75);
     put('ironrail', s * 4.15, 0, 3.5, PI / 2, 5, 3);
     wall('foyer', s < 0 ? 'w' : 'e', 5.4 - 2.4, 1.8);
     wall('foyer', 's', s * 2.15, 1.85);
@@ -86,9 +87,9 @@ export function furnish({ rooms, stairs, panels, bricks }) {
   at('great', 'w', -3.95, 'giltmirror', 1.2, 1.15, 1.25);
   at('great', 'w', -3.1, 'kentia', 0, 2.1, 'marble_black', 7);
   move(0.35, 0.1);
-  at('great', 'n', 1.75, 'kentia', 0, 2.3, 'gold', 8);
+  at('great', 'n', 1.75, 'kentia', 0, 2.2, 'gold', 8, 0.55);
   move(0, 0.35);
-  at('great', 'n', -1.75, 'kentia', 0, 2.3, 'gold', 9);
+  at('great', 'n', -1.75, 'kentia', 0, 2.2, 'gold', 9, 0.55);
   move(0, 0.35);
   for (const x of [-3.5, 0, 3.5]) {
     at('great', 'n', x, 'drapes', 0, 2, 2.68, 'velvet_green');
@@ -98,6 +99,13 @@ export function furnish({ rooms, stairs, panels, bricks }) {
   for (const z of [-8.1, -2.85]) wall('great', 'e', z, 1.85);
   at('great_up', 'w', -5.05, 'painting', 0.35, 'pt_gold', 1.8, 2.27);
   at('great_up', 'e', -5.05, 'painting', 0.55, 'pt_sunset', 3.2, 1.92);
+  // light thrown up at the boxes of the ceiling
+  K('l_up_foyer', 0, 4.75, 4.2, CANDLE, 3.4, { dir: [0, 1, 0], out: 86, in: 40, range: 8 }, 0.02);
+  K('l_up_great', 0, 4.75, -5.05, CANDLE, 3.4, { dir: [0, 1, 0], out: 86, in: 40, range: 8 }, 0.02);
+  for (const s of [-1, 1]) put('pilaster', s * 5.83, 0, -1.175, 0, 3);
+  // and a gilt cornice round both halls
+  for (let i = 0; i < 4; i++) for (const [z, yaw] of [[-8.85, 0], [7.85, PI]]) put('cornice', -4.45 + i * 2.97, 5.748, z, yaw, 2.97, 'wood_white');
+  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) put('cornice', s * 5.9, 5.748, -7.46 + i * 2.785, (-s * PI) / 2, 2.785, 'wood_white');
   // ════════════════════════ kitchen
   at('kitchen', 'n', -13.7, 'baserun', 0, 4.2, false, 1);
   at('kitchen', 'n', -8.0, 'baserun', 0, 3.4, false, 2);

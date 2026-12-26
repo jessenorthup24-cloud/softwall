@@ -66,18 +66,35 @@ export function createEngine(canvas) {
   resize();
   G.resize = resize;
   // dynamic resolution: keeps frame time under budget on weak devices
+  // Every change makes the browser build the picture anew, which is seen as a hitch. So it goes down as soon as it has to, but up again only after a
+  // while, and each time it had to come back down it waits twice as long before the next try
   let acc = 0,
-    cnt = 0;
+    cnt = 0,
+    calm = 0, // s with time to spare
+    wait = 8,
+    rose = false;
   function dynRes(dt) {
     acc += dt;
     if (++cnt < 45) return;
-    const ms = (acc / cnt) * 1000;
+    const ms = (acc / cnt) * 1000,
+      span = acc;
     acc = cnt = 0;
     G.fps = 1000 / ms;
     const t = G.q.tier === 'low' ? 30 : 19;
     const old = scale;
-    if (ms > t * 1.12) scale = Math.max(0.6, scale - 0.1);
-    else if (ms < t * 0.92 && scale < 1) scale = Math.min(1, scale + 0.05);
+    if (ms > t * 1.12) {
+      scale = Math.max(0.6, scale - 0.1);
+      if (rose) wait = Math.min(240, wait * 2);
+      calm = 0;
+      rose = false;
+    } else if (ms < t * 0.92 && scale < 1) {
+      calm += span;
+      if (calm > wait) {
+        scale = Math.min(1, scale + 0.1);
+        calm = 0;
+        rose = true;
+      }
+    } else calm = 0;
     if (scale !== old) resize();
   }
   G.postRender = [];

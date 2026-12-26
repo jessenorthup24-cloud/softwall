@@ -212,7 +212,9 @@ floors(1, 3, 'floor', -6, -1, 6, 1.5, null, { A: 'ceiling', ...N });
 floors(1, 3, 'floor', 16, -1, 26, 8, null, { A: 'ceiling', B: 'travertine', ...N }); // the sun deck
 floors(1.5, 3, 'floor', -16, -11.5, -6, -9, null, { A: 'stucco', B: 'travertine', ...N }); // the terrace of the master bedroom
 floors(1.5, 3, 'roof', 8, -26, 16, -19, null, { A: 'beams', B: 'roof_flat', ...N });
-floors(2, 6, 'roof', -16, -9, 16, 8, null, { A: 'ceiling', B: 'roof_flat', split: [[-6, -9, 6, -1], [-16, -3.5, -6, 2], [6, -3.5, 16, 2], [-16, 2, 16, 8]], ...N });
+floors(2, 6, 'roof', -16, -9, -6, 8, null, { A: 'ceiling', B: 'roof_flat', split: [[-16, -3.5, -6, 2]], ...N });
+floors(2, 6, 'roof', 6, -9, 16, 8, null, { A: 'ceiling', B: 'roof_flat', split: [[6, -3.5, 16, 2]], ...N });
+floors(2, 6, 'roof', -6, -9, 6, 8, null, { A: 'coffer', B: 'roof_flat', split: [[-6, -9, 6, -1]], ...N }); // over the two high halls
 floors(2.5, 6, 'roof', -5, 8, 5, 11.5, null, { A: 'coffer', B: 'roof_flat', ...N }); // on the columns of the front
 // parapets
 const cap = (axis, c, a, b, id, y = 6, h = 0.75) => wall(axis, 2, c, a, b, { ...E, id, y, h, A: out, B: out });
@@ -372,5 +374,5 @@ export const layout = {
   drone,
   solids,
   stashes: bricks,
-  trim: { outside: ['trim_white', 'wood'], inside: ['trim_white', 'wood'], cap: 'concrete', lintel: 'concrete' },
+  trim: { outside: ['trim_white', 'wood'], inside: ['trim_white', 'wood'], cap: 'travertine', lintel: 'travertine', inlay: 'marble_black' },
 };

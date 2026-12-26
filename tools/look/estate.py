@@ -139,6 +139,7 @@ def _(r):
     for cx, cy in ((0, 0), (0, 1), (1, 0), (1, 1)):
         dx, dy = np.abs(X - cx) * 2, np.abs(Y - cy) * 2
         put(0.10 - (dx + dy) * 0.75, brown)
+    q = np.roll(q, S // 2, 0)  # whole stars where the hall meets the great room
     return q, noise(r, 1, 6, 1.6) * 0.00012
 
 
@@ -555,8 +556,15 @@ def _(r):
 
 @layer('ceiling')
 def _(r):
-    c, h = painted(r, hexc('#ddd5c5'), 0.1, 0.0001)
-    return c, h * 0.5
+    """smooth plaster, painted this year"""
+    n = noise(r, 30, 420, 0.5, 1, 6)
+    return tint(flat('#e4ddcf'), n * 0.010 + noise(r, 1, 5, 1.6) * 0.012), n * 0.00006
+
+
+@layer('lacquer')
+def _(r):
+    """frames of doors and windows, skirting, the edges of what is white: sprayed and rubbed down, not a brush mark in it"""
+    return lacquer(r, '#e6dfd0')
 
 
 @layer('steel_wall')

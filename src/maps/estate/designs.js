@@ -27,6 +27,13 @@ D.lustre = (B, lamp, k = 1, drop = 1.2, tiers = 3) => {
   B.solid = false;
   const c = B.b(0, -drop, 0, 0.03, drop, 0.03, G, Y);
   B.b(0, -0.06, 0, 0.26 * k, 0.06, 0.26 * k, G, { p: c, ...Y, taper: 1 });
+  if (k > 1) {
+    // a rose of plaster on the ceiling
+    B.b(0, -0.035, 0, 1.5, 0.035, 1.5, WW, { p: c, ...Y, grain: false });
+    B.b(0, -0.05, 0, 1.22, 0.03, 1.22, G, { p: c, ...Y });
+    B.b(0, -0.065, 0, 1.14, 0.04, 1.14, WW, { p: c, ...Y, grain: false });
+    ring(12, a => B.b(Math.cos(a) * 0.38, -0.085, Math.sin(a) * 0.38, 0.3, 0.03, 0.1, G, { p: c, rot: [0, -a, 0], round: 'x' }));
+  }
   const h = 0.52 * k,
     top = -drop;
   const s = B.b(0, top - h * tiers, 0, 0.055 * k, h * tiers, 0.055 * k, G, { p: c, ...Y });
@@ -153,9 +160,27 @@ D.pillar = (B, h, r = 0.42, tex = WM) => {
   B.b(0, 0.21, 0, r * 1.22, 0.05, r * 1.22, G, { p: c, ...n, ...Y });
   B.b(0, 0.26, 0, r * 1.32, 0.05, r * 1.32, tex, { p: c, ...n, ...Y, taper: 0.8 });
   B.b(0, h - 0.35, 0, r * 1.02, 0.045, r * 1.02, G, { p: c, ...n, ...Y });
-  B.b(0, h - 0.305, 0, r * 0.96, 0.2, r * 0.96, tex, { p: c, ...n, ...Y, taper: 1.5 });
-  ring(8, a => B.b(Math.cos(a) * r * 0.56, h - 0.29, Math.sin(a) * r * 0.56, 0.1, 0.17, 0.035, G, { p: c, ...n, rot: [0.35, PI / 2 - a, 0] }));
-  B.b(0, h - 0.105, 0, r * 1.62, 0.105, r * 1.62, tex, { p: c, ...n });
+  B.b(0, h - 0.305, 0, r * 0.9, 0.09, r * 0.9, tex, { p: c, ...n, ...Y, taper: 1.06 });
+  B.b(0, h - 0.215, 0, r * 0.96, 0.045, r * 0.96, tex, { p: c, ...n, ...Y, taper: 1.24 });
+  B.b(0, h - 0.17, 0, r * 1.19, 0.045, r * 1.19, tex, { p: c, ...n, ...Y, taper: 1.18 });
+  ring(16, a => B.b(Math.cos(a) * r * 0.475, h - 0.262, Math.sin(a) * r * 0.475, 0.03, 0.03, 0.03, G, { p: c, ...n, ...Y, fine: 1 }));
+  // a scroll at every corner, eyes gilt
+  for (const z of [-1, 1]) {
+    B.b(0, h - 0.205, z * r * 0.5, r * 1.2, 0.08, r * 0.24, tex, { p: c, ...n });
+    for (const x of [-1, 1]) {
+      B.b(x * r * 0.6, h - 0.262, z * r * 0.5, 0.135, 0.135, r * 0.26, tex, { p: c, ...n, round: 'z' });
+      B.b(x * r * 0.6, h - 0.215, z * r * 0.635, 0.04, 0.04, 0.012, G, { p: c, ...n, round: 'z' });
+    }
+  }
+  B.b(0, h - 0.125, 0, r * 1.56, 0.02, r * 1.56, G, { p: c, ...n });
+  B.b(0, h - 0.105, 0, r * 1.64, 0.105, r * 1.64, tex, { p: c, ...n });
+};
+/** a pilaster in a corner, h high: closes the joint of two walls */
+D.pilaster = (B, h, w = 0.15) => {
+  const c = B.b(0, 0.16, 0, w, h - 0.28, w, WW, { solid: false, hp: 90, grain: false });
+  B.b(0, 0, 0, w + 0.03, 0.16, w + 0.03, WM, { p: c, ...no, sf: 'tile' });
+  B.b(0, h - 0.12, 0, w + 0.025, 0.09, w + 0.025, WW, { p: c, ...no, grain: false });
+  B.b(0, h - 0.15, 0, w + 0.015, 0.03, w + 0.015, G, { p: c, ...no });
 };
 /** balustrade of turned stone, along x */
 D.balustrade = (B, len, h = 1.0, tex = 'travertine') => {
@@ -240,7 +265,8 @@ const frond = (B, p, x, y, z, a, L, lift, w, fine) => {
   }
 };
 /** a kentia in a glazed pot */
-D.kentia = (B, h = 1.9, pot = BM, seed = 1) => {
+/** a palm in a pot. back, side: how much room there is behind it and beside it (side < 0: to the left), so that no leaf grows through a wall */
+D.kentia = (B, h = 1.9, pot = BM, seed = 1, back = 0.32, side = 9) => {
   const r = rng(seed * 31),
     b = B.b(0, 0, 0, 0.34, 0.42, 0.34, pot, { ...Y, taper: 1.25, solid: true, sf: 'tile', hp: 60 });
   B.b(0, 0.4, 0, 0.43, 0.035, 0.43, G, { p: b, ...Y, ...no });
@@ -250,7 +276,12 @@ D.kentia = (B, h = 1.9, pot = BM, seed = 1) => {
       hh = h * (0.45 + r() * 0.3),
       t = 0.1 + r() * 0.07;
     const s = B.b(Math.cos(a) * 0.05, 0.42, -Math.sin(a) * 0.05, 0.014, hh - 0.4, 0.014, '#moss', { p: b, ...Y, ...no, rot: [0, 0, 0], hp: 6 });
-    frond(B, s, Math.cos(a) * t, hh - 0.02, -Math.sin(a) * t, a, h * (0.42 + r() * 0.16), 0.9 - (i / 11) * 0.6, 0.36, i > 7);
+    const len = h * (0.42 + r() * 0.16),
+      cx = Math.cos(a),
+      cz = -Math.sin(a),
+      free = Math.min(cz < 0 ? back / -cz : 9, cx * side > 0 ? Math.abs(side / cx) : 9),
+      q = Math.min(1, free / (len * 0.95)); // towards a wall: shorter, and steeper
+    frond(B, s, cx * t, hh - 0.02, cz * t, a, len * Math.max(q, 0.5), Math.max(0.9 - (i / 11) * 0.6, 1.25 * (1 - q) + 0.2), 0.36, i > 7);
   }
 };
 // ───────────────────────── seats
@@ -340,10 +371,12 @@ D.recliner = (B, tex = LE) => {
     B.b(x * 0.45, 0.5, 0.0, 0.19, 0.1, 0.92, tex, { p: a, round: 'z', ...no });
     B.b(x * 0.45, 0.585, 0.24, 0.09, 0.02, 0.09, G, { p: a, ...Y, ...no });
   }
-  B.b(0, 0.39, 0.05, 0.7, 0.12, 0.74, tex, { p: b, ...no });
-  const k = B.b(0, 0.42, -0.36, 0.7, 0.68, 0.18, tex, { p: b, rot: [-0.24, 0, 0], solid: true });
-  B.b(0, 0.98, -0.5, 0.52, 0.16, 0.15, tex, { p: k, round: 'x', ...no });
-  B.b(0, 0.3, 0.58, 0.66, 0.1, 0.42, tex, { p: b, rot: [0.12, 0, 0], ...no });
+  B.b(0, 0.37, 0.05, 0.7, 0.1, 0.72, tex, { p: b, ...no });
+  B.b(0, 0.37, 0.41, 0.7, 0.1, 0.1, tex, { p: b, round: 'x', ...no }); // the seat rounds off over the knees
+  const k = B.b(0, 0.42, -0.4, 0.7, 0.62, 0.16, tex, { p: b, rot: [-0.16, 0, 0], solid: true });
+  B.b(0, 0.99, -0.5, 0.7, 0.16, 0.16, tex, { p: k, round: 'x', ...no });
+  B.b(0, 0.86, -0.37, 0.5, 0.17, 0.12, tex, { p: k, round: 'x', ...no }); // for the head
+  B.b(0, 0.08, 0.47, 0.66, 0.3, 0.07, tex, { p: b, ...no });
 };
 // ───────────────────────── tables
 const tray = (B, p, x, y, z, set) => {
@@ -432,7 +465,7 @@ D.painting = (B, spr, w, h) => {
 /** a tall mirror that leans light into a room */
 D.giltmirror = (B, w = 1.0, h = 1.5) => {
   B.solid = false;
-  const p = B.b(0, 0, 0.02, w, h, 0.025, 'glass', { hp: 8, a: '#ice', sf: 'glass' }),
+  const p = B.b(0, 0, 0.02, w, h, 0.025, 'glass', { hp: 8, a: '#ice', em: -1, sf: 'glass' }),
     f = 0.09;
   for (const y of [-f + 0.01, h - 0.01]) B.b(0, y, 0.03, w + f * 2, f, 0.06, G, { p, round: 'x', hp: 25 });
   for (const x of [-1, 1]) B.b(x * (w / 2 + f / 2 - 0.01), 0, 0.03, f, h, 0.06, G, { p, ...Y, hp: 25 });
@@ -564,10 +597,44 @@ D.baserun = (B, w = 3, back = true, seed = 1) => {
     if (i) B.b(x - s / 2, 0.1, 0.582, 0.008, 0.77, 0.004, MD, { p: b, ...no, fine: 1 });
   }
   const r = rng(seed * 5);
-  for (let i = 0; i < 4; i++) {
-    const x = -w / 2 + 0.3 + r() * (w - 0.6);
-    B.b(x, 0.93, 0.18, 0.12 + r() * 0.05, 0.14 + r() * 0.12, 0.12, [G, '#snow', BM, '#terracotta'][i], { p: b, ...Y, taper: 0.7, ...no });
-  }
+  const o = { p: b, ...no },
+    set = [
+      x => {
+        // canisters, large to small
+        for (const [i, d] of [0, 0.13, 0.25].entries()) {
+          const h = 0.2 - i * 0.035,
+            s = 0.115 - i * 0.012;
+          B.b(x + d, 0.93, 0.17, s, h, s, '#snow', { ...o, ...Y, sf: 'tile' });
+          B.b(x + d, 0.93 + h, 0.17, s + 0.005, 0.022, s + 0.005, G, { ...o, ...Y });
+          B.b(x + d, 0.95 + h, 0.17, 0.022, 0.022, 0.022, G, { ...o, ...Y, fine: 1 });
+        }
+      },
+      x => {
+        // oil and vinegar on a board
+        B.b(x + 0.08, 0.93, 0.2, 0.3, 0.018, 0.2, WD, o);
+        for (const [d, h, c] of [[0, 0.17, '#olive'], [0.09, 0.13, '#umber'], [0.17, 0.15, '#forest']]) {
+          B.b(x + d, 0.948, 0.2, 0.062, h, 0.062, c, { ...o, ...Y, sf: 'glass' });
+          B.b(x + d, 0.948 + h, 0.2, 0.062, 0.035, 0.062, c, { ...o, ...Y, taper: 0.35, sf: 'glass' });
+          B.b(x + d, 0.983 + h, 0.2, 0.02, 0.05, 0.02, G, { ...o, ...Y, fine: 1 });
+        }
+      },
+      x => {
+        // lemons in a marble bowl
+        B.b(x + 0.08, 0.93, 0.24, 0.13, 0.03, 0.13, BM, { ...o, ...Y, sf: 'tile' });
+        B.b(x + 0.08, 0.955, 0.24, 0.15, 0.07, 0.15, BM, { ...o, ...Y, taper: 1.75, sf: 'tile' });
+        for (let i = 0; i < 6; i++) {
+          const q = i < 5 ? 0.07 : 0;
+          B.b(x + 0.08 + Math.cos(i * 1.26) * q, i < 5 ? 1.0 : 1.035, 0.24 + Math.sin(i * 1.26) * q, 0.075, 0.06, 0.065, '#lemon', { ...o, round: 'x', rot: [0, i, 0], sf: 'plastic' });
+        }
+      },
+      x => {
+        // knives in a block
+        B.b(x + 0.06, 0.93, 0.18, 0.12, 0.2, 0.13, WD, o);
+        for (let i = 0; i < 4; i++) B.b(x + 0.025 + (i % 3) * 0.035, 1.13, 0.15 + (i > 2 ? 0.05 : 0), 0.018, 0.09, 0.026, MD, { ...o, rot: [-0.15, 0, 0] });
+      },
+    ],
+    k = Math.min(4, Math.floor(w / 0.75));
+  for (let i = 0; i < k; i++) set[(i + seed) % 4](-w / 2 + (w * (i + 0.5)) / k - 0.1 + (r() - 0.5) * 0.12);
 };
 /** range with a brass hood above it */
 D.range = B => {
@@ -687,7 +754,7 @@ D.jaguar = (B, tex = BM) => {
     B.b(x * 0.11, 0.45, 0.22, 0.11, 0.62, 0.12, tex, { p: b, ...o, round: 'y', taper: 1.25, rot: [-0.06, 0, 0] });
     B.b(x * 0.11, 0.45, 0.3, 0.12, 0.08, 0.2, tex, { p: b, ...o });
     B.b(x * 0.2, 0.45, 0.02, 0.13, 0.09, 0.36, tex, { p: b, ...o });
-    B.b(x * 0.1, 1.42, 0.12, 0.08, 0.09, 0.03, tex, { p: t, ...o, rot: [0, 0, -x * 0.4], round: 'z' });
+    B.b(x * 0.092, 1.375, 0.13, 0.085, 0.085, 0.05, tex, { p: t, ...o, rot: [0, 0, -x * 0.35], round: 'y', taper: 0.45 });
     B.b(x * 0.06, 1.3, 0.312, 0.035, 0.022, 0.014, G, { p: t, ...o, em: 0.4 });
   }
   B.b(0, 0.98, 0.1, 0.26, 0.3, 0.26, tex, { p: t, ...o, round: 'y', taper: 0.95, rot: [0.25, 0, 0] });
@@ -800,7 +867,7 @@ D.tub = B => {
 D.doublevanity = (B, w = 1.9, lamp) => {
   const b = B.b(0, 0.18, 0.28, w, 0.62, 0.52, 'panel_dark', { solid: true, hp: 120, grain: false });
   B.b(0, 0.8, 0.28, w + 0.04, 0.06, 0.58, BM, { p: b, solid: true, sf: 'tile' });
-  const m = B.b(0, 1.12, 0.015, w - 0.1, 1.1, 0.02, '#ice', { sf: 'glass', ...no, hp: 8 });
+  const m = B.b(0, 1.12, 0.015, w - 0.1, 1.1, 0.02, '#ice', { sf: 'glass', em: -1, ...no, hp: 8 });
   B.b(0, 1.07, 0.02, w, 1.2, 0.02, G, { p: m, ...no, hp: 30 });
   B.parts[m].p[2] = 0.036;
   for (const x of [-1, 1]) {
@@ -863,7 +930,7 @@ D.dressmirror = (B, lamp) => {
   four((x, z) => B.b(x * 0.58, 0, 0.24 + z * 0.17, 0.04, 0.12, 0.04, G, { p: b, ...Y, ...no }));
   B.b(0, 0.74, 0.24, 1.34, 0.03, 0.48, WM, { p: b, ...no, sf: 'tile' });
   const m = B.b(0, 0.86, 0.05, 0.95, 0.95, 0.03, G, { p: b, round: 'z', ...no });
-  B.b(0, 0.9, 0.07, 0.87, 0.87, 0.02, '#ice', { p: m, round: 'z', ...no, sf: 'glass' });
+  B.b(0, 0.9, 0.07, 0.87, 0.87, 0.02, '#ice', { p: m, round: 'z', em: -1, ...no, sf: 'glass' });
   ring(10, (a, i) => B.b(Math.cos(a) * 0.45, 1.31 + Math.sin(a) * 0.45, 0.075, 0.05, 0.05, 0.05, '#glowwarm', { p: m, round: 'z', em: 5, ...no, sf: 'glass', lamp: i ? undefined : lamp }));
   for (let i = 0; i < 6; i++) B.b(-0.5 + i * 0.19, 0.77, 0.32, 0.045, 0.06 + (i % 3) * 0.04, 0.045, ['#rose', G, '#pink', '#violet', '#ice', '#crimson'][i], { p: b, ...Y, ...no, sf: 'glass' });
 };
@@ -1058,7 +1125,7 @@ D.poolfilter = (B, n = 2) => {
 };
 // ───────────────────────── outdoors
 /** big sun bed with a cushion and a roll for the head */
-D.sunbed = (B, c = LN) => {
+D.sunbed = (B, c = '#cream') => {
   const f = B.b(0, 0.16, 0.95, 0.78, 0.1, 1.95, 'wood_dark', { solid: true, hp: 70, grain: false });
   four((x, z) => B.b(x * 0.33, 0, 0.95 + z * 0.82, 0.07, 0.17, 0.07, G, { p: f, ...no }));
   B.b(0, 0.26, 1.22, 0.74, 0.13, 1.36, c, { p: f, ...FB, ...no });
@@ -1071,12 +1138,12 @@ D.cabanabed = B => {
   const P = four((x, z) => B.b(x * 1.15, 0, z * 1.15, 0.12, 2.35, 0.12, WW, { hp: 120, solid: true, grain: false }));
   for (const z of [-1, 1]) B.b(0, 2.35, z * 1.15, 2.5, 0.12, 0.12, WW, { needs: [P[z < 0 ? 0 : 2], P[z < 0 ? 1 : 3]], min: 1, ...no });
   for (const x of [-1, 1]) B.b(x * 1.15, 2.35, 0, 0.12, 0.12, 2.4, WW, { needs: [P[x < 0 ? 0 : 1], P[x < 0 ? 2 : 3]], min: 1, ...no });
-  B.b(0, 2.44, 0, 2.44, 0.03, 2.44, LN, { needs: P, min: 2, ...FB, ...no });
+  B.b(0, 2.44, 0, 2.44, 0.03, 2.44, '#cream', { needs: P, min: 2, ...FB, ...no });
   four((x, z) => {
-    for (let i = 0; i < 3; i++) B.b(x * (1.13 - i * 0.1), 0.05, z * 1.02, 0.12, 2.28, 0.12, LN, { p: P[(z > 0 ? 2 : 0) + (x > 0 ? 1 : 0)], ...Y, ...FB, ...no, hp: 20 });
+    for (let i = 0; i < 3; i++) B.b(x * (1.13 - i * 0.1), 0.05, z * 1.02, 0.12, 2.28, 0.12, '#cream', { p: P[(z > 0 ? 2 : 0) + (x > 0 ? 1 : 0)], ...Y, ...FB, ...no, hp: 20 });
   });
   const b = B.b(0, 0.1, 0, 1.9, 0.26, 1.9, 'wood_dark', { solid: true, hp: 120, grain: false });
-  B.b(0, 0.36, 0, 1.84, 0.18, 1.84, LN, { p: b, ...FB, ...no });
+  B.b(0, 0.36, 0, 1.84, 0.18, 1.84, '#cream', { p: b, ...FB, ...no });
   for (const [x, c] of [[-0.55, 'velvet_gold'], [0, 'velvet_green'], [0.55, 'velvet_gold']]) B.b(x, 0.56, -0.68, 0.5, 0.42, 0.15, c, { p: b, ...FB, rot: [-0.35, 0, 0], ...no });
 };
 /** a low ring of stone with fire in it and a bench of cushions round it */
@@ -1086,7 +1153,8 @@ D.firepit = (B, lamp) => {
   B.b(0, 0.43, 0, 1.0, 0.02, 1.0, '#shadow', { p: b, ...Y, ...no });
   const r = rng(8);
   for (let i = 0; i < 16; i++) B.b((r() - 0.5) * 0.7, 0.44, (r() - 0.5) * 0.7, 0.11, 0.08, 0.1, i % 3 ? '#ember' : '#umber', { p: b, ...no, em: i % 3 ? 1.6 : 0.2, rot: [r(), r() * 3, 0], sf: 'concrete' });
-  for (let i = 0; i < 8; i++) B.b(Math.cos(i * 2.4) * 0.05 * i, 0.46, Math.sin(i * 2.4) * 0.05 * i, 0.16, 0.5 - i * 0.035, 0.16, '#ember', { p: b, ...Y, taper: 0.08, em: 3.4, ...no, sf: 'glass', lamp: i ? undefined : lamp, rot: [0.1 * Math.sin(i), 0, 0.12 * Math.cos(i * 2)] });
+  // the flames themselves are alive: src/house/overlay.js
+  B.b(0, 0.445, 0, 0.5, 0.05, 0.5, '#ember', { p: b, ...Y, taper: 0.4, em: 3.4, ...no, sf: 'glass', hp: 9999, lamp });
 };
 D.patiotable = B => {
   const c = B.b(0, 0.04, 0, 0.16, 0.66, 0.16, G, { ...Y, ...no, hp: 80 });
@@ -1094,7 +1162,7 @@ D.patiotable = B => {
   const t = B.b(0, 0.7, 0, 1.2, 0.045, 1.2, WM, { p: c, ...Y, solid: true, sf: 'tile' });
   tray(B, t, 0, 0.745, 0, BOT);
 };
-D.sunshade = (B, c = LN) => {
+D.sunshade = (B, c = '#cream') => {
   const f = B.b(0, 0, 0, 0.6, 0.1, 0.6, 'travertine', { sf: 'concrete', hp: 160, solid: true }),
     s = B.b(0, 0.1, 0, 0.055, 2.5, 0.055, WD, { p: f, ...Y, ...no });
   const t = B.b(0, 2.2, 0, 2.9, 0.42, 2.9, c, { p: s, ...Y, ...FB, taper: 0.05, ...no, hp: 40 });
@@ -1210,7 +1278,7 @@ D.irongate = B => {
     B.b(x, h, 0, 0.05, 0.13, 0.05, G, { p: f, ...o, ...no, ...Y, taper: 0 });
   }
   B.b(0, 1.2, 0.02, 0.86, 0.86, 0.05, G, { p: f, ...o, ...no, round: 'z' });
-  B.b(0, 1.25, 0.03, 0.76, 0.76, 0.05, BM, { p: f, ...o, ...no, f: 'crest', bk: 'crest', flat: 1 });
+  B.b(0, 1.25, 0.02, 0.76, 0.76, 0.075, BM, { p: f, ...o, ...no, f: 'crest', bk: 'crest', flat: 1 });
 };
 D.stonebench = (B, w = 1.8) => {
   const o = { sf: 'concrete', hp: 260 },

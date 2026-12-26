@@ -235,9 +235,12 @@ export function generate(layout, P, has) {
   // caps on free wall tops (parapets, half walls)
   for (const p of W)
     if (p.topFree) {
-      const s = [0, 1, 2].map(k => (k === 1 ? 0.05 : Math.abs(p.U[k]) * p.w + Math.abs(p.N[k]) * (p.t + 0.06)));
+      const y = p.O[1] + p.h,
+        // a cellar wall that ends in the floor above it: a border let into that floor, not a kerb on it
+        flush = own.inlay && P.some(q => q.flat && Math.abs(q.O[1] + q.hw - y) < 0.01 && q.min[0] < p.max[0] && q.max[0] > p.min[0] && q.min[2] < p.max[2] && q.max[2] > p.min[2]),
+        s = [0, 1, 2].map(k => (k === 1 ? 0.05 : Math.abs(p.U[k]) * p.w + Math.abs(p.N[k]) * (p.t + (flush ? 0 : 0.06))));
       add('cap_' + p.id, 'trim', [
-        { p: [p.C[0], p.O[1] + p.h + 0.02, p.C[2]], s, tex: own.cap || TRIM, surface: own.cap ? 'concrete' : 'wood', hp: 60, parent: -1, hold: [p.i, p.w / 2, p.h - 0.06, p.w, 0.05] },
+        { p: [p.C[0], y + (flush ? -0.021 : 0.02), p.C[2]], s, tex: flush ? own.inlay : own.cap || TRIM, surface: own.cap ? 'concrete' : 'wood', hp: 60, parent: -1, hold: [p.i, p.w / 2, p.h - 0.06, p.w, 0.05] },
       ]);
     }
   for (const s of layout.stairs || []) {
@@ -657,9 +660,8 @@ export function makePartMesh(vb, texArray) {
     vertBody:
       'vPm=pm; if(uShock.w<1.2){ float sd=length(position-uShock.xyz), st=uShock.w-sd*.03; float k=max(0.,1.-sd/uShockP.x)*exp(-max(st,0.)*4.5)*step(0.,st)*uShockP.y; vec3 c=floor(position*1.7); transformed+=k*vec3(sin(st*47.+c.x*2.1+c.z),sin(st*53.+c.y*1.7+c.x)*.7,sin(st*41.+c.z*2.7)); }',
     fragHead: 'varying vec2 vPm;',
-    fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
-    // polished brass (the estate): a room in it, bright above, dark at the horizon, warm below
-    fragLight: 'if(gMetal>.9){ vec3 rf=reflect(-V,n); float u=rf.y, b=.30+1.35*smoothstep(.05,.55,u)-.55*smoothstep(.6,1.,u)+.35*smoothstep(-.1,-.7,u)+.55*pow(max(1.-abs(dot(n,V)),0.),3.); b+=.9*smoothstep(.80,.97,sin(rf.x*5.+rf.z*3.7+vW.x*.6+vW.z*.6))*smoothstep(-.1,.4,u); c*=b*1.25; }',
+    fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=max(vPm.x,0.); ao*=vPm.y; if(vPm.x<-.5) alb.rgb=vec3(.02);`,
+    fragLight: SHINE,
   });
   const m = (partMesh.mesh = new THREE.Mesh(g, partMesh.mat));
   m.frustumCulled = false;
@@ -803,13 +805,26 @@ export function detached(list, L, surfOf) {
     Object.assign(S, keep);
   }
 }
+const SHINE =
+  /* em: -1, a mirror: a room out of focus, as deep as most of them are. Where the look meets its far wall, floor or ceiling, the light is what is
+     really there; what stands along the wall (a door, a picture, a lamp) is made up. It slides as one walks past, which is what the eye checks */
+  `if(vPm.x<-.5){ vec3 rf=reflect(-V,n), sd=normalize(vec3(n.z,0.,-n.x)+1e-4); float fl=floor(vW.y/3.)*3., y0=vW.y-fl, fw=max(dot(rf,n),.12);
+    float tw=4.6/fw, tv=rf.y<0.?-y0/min(rf.y,-1e-3):(2.72-y0)/max(rf.y,1e-3), t=min(tw,tv); vec3 q=vW+rf*t; float s=dot(q,sd), h=q.y-fl, b=.03+t*.006;
+    vec3 wl=mix(vec3(.62,.53,.42),vec3(.80,.73,.62),smoothstep(.90-b,.90+b,h)); float a=fract(s/2.6)*2.6;
+    wl*=1.-.72*smoothstep(.35-b,.35+b,a)*smoothstep(1.3+b,1.3-b,a)*smoothstep(2.1+b,2.1-b,h);
+    float pc=smoothstep(1.62-b,1.62+b,a)*smoothstep(2.28+b,2.28-b,a)*smoothstep(1.1-b,1.1+b,h)*smoothstep(1.95+b,1.95-b,h); wl=mix(wl,vec3(.20,.13,.07),pc*.8);
+    vec3 m=tw<tv?wl:rf.y<0.?vec3(.40,.30,.21)*(1.-.45*smoothstep(.2,.8,sin(q.x*2.1)*sin(q.z*2.3))):vec3(.84,.79,.70);
+    vec3 e=gridAll(vW+rf*min(t*.85,4.2),-rf); float lp=exp(-dot(vec2(a-1.95,h-2.2),vec2(a-1.95,h-2.2))*60.)*step(tw,tv);
+    c=e*m*1.1+lp*vec3(1.1,.72,.36)*(.25+e)+c*.3; }
+  ` +
+  // polished brass (the estate): a room in it, bright above, dark at the horizon, warm below
+  'if(gMetal>.9){ vec3 rf=reflect(-V,n); float u=rf.y, b=.30+1.35*smoothstep(.05,.55,u)-.55*smoothstep(.6,1.,u)+.35*smoothstep(-.1,-.7,u)+.55*pow(max(1.-abs(dot(n,V)),0.),3.); b+=.9*smoothstep(.80,.97,sin(rf.x*5.+rf.z*3.7+vW.x*.6+vW.z*.6))*smoothstep(-.1,.4,u); c*=b*1.25; }';
 /** what such things are painted with */
 export const partShade = {
   gloss: 0.16,
   vertHead: 'attribute vec2 pm; varying vec2 vPm;',
   vertBody: 'vPm=pm;',
   fragHead: 'varying vec2 vPm;',
-  fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=vPm.x; ao*=vPm.y;`,
-    // polished brass (the estate): a room in it, bright above, dark at the horizon, warm below
-    fragLight: 'if(gMetal>.9){ vec3 rf=reflect(-V,n); float u=rf.y, b=.30+1.35*smoothstep(.05,.55,u)-.55*smoothstep(.6,1.,u)+.35*smoothstep(-.1,-.7,u)+.55*pow(max(1.-abs(dot(n,V)),0.),3.); b+=.9*smoothstep(.80,.97,sin(rf.x*5.+rf.z*3.7+vW.x*.6+vW.z*.6))*smoothstep(-.1,.4,u); c*=b*1.25; }',
+  fragAlbedo: `if(vLayer>${CUT.toFixed(1)}){ float m=max(alb.r,alb.g); if(m<.03) discard; alb.rgb*=clamp(.085/m,1.,1.5); } if(abs(vLayer-${LAYERS.sheet_veh}.)<.5&&max(alb.r,alb.b)<.0025) discard; emis+=max(vPm.x,0.); ao*=vPm.y; if(vPm.x<-.5) alb.rgb=vec3(.02);`,
+    fragLight: SHINE,
 };

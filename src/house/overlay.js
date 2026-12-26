@@ -121,7 +121,7 @@ export function buildOverlays(layout, { halos = [], crisp = false } = {}) {
       pos = [pr.pos[0] + c * part.p[0] + s * part.p[2], pr.pos[1] + part.p[1], pr.pos[2] - s * part.p[0] + c * part.p[2]];
     }
     const strip = pr?.type === 'strip';
-    H.push({ id: l.id, pos, r: strip ? 0.85 : 0.5 + l.power * 0.16, c: l.color, k: strip ? 0.09 : 0.15 });
+    H.push({ id: l.id, pos, r: strip ? 0.85 : 0.5 + l.power * 0.16, c: l.color, k: strip ? 0.09 : 0.15, lid: pr && pos[1] > pr.pos[1] - 0.06 && pr.type === 'spot' ? 1 : 0 });
   }
   H.push(...halos);
   const F = [];
@@ -134,13 +134,19 @@ export function buildOverlays(layout, { halos = [], crisp = false } = {}) {
         F.push({ pos: [f.pos[0] + lz, f.pos[1] + 0.14, f.pos[2] - lx], w: 0.17, h: 0.36 + (i % 3) * 0.08, s: i * 1.7 });
       }
   }
+  for (const f of layout.props.filter(p => p.type === 'firepit'))
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.4,
+        q = 0.105 * Math.sqrt(i);
+      F.push({ pos: [f.pos[0] + Math.cos(a) * q, f.pos[1] + 0.44, f.pos[2] + Math.sin(a) * q], w: 0.17, h: 0.86 - q * 1.1 + (i % 3) * 0.08, s: i * 1.7, k: 2 });
+    }
   const n = H.length + F.length,
     h = quadGeo(n);
   H.forEach((q, i) =>
     CC.forEach(([a, b], k) => {
       const v = i * 4 + k;
       h.p.setXYZ(v, ...q.pos);
-      h.n.setXYZ(v, q.r, q.k, 0);
+      h.n.setXYZ(v, q.r, q.k, q.lid ? 0.25 : 0); // 0.25: let into a ceiling, the glow must not be cut off by it
       h.uv.setXY(v, a, b);
       h.d.setXYZW(v, ...q.c, 1);
     }),
@@ -149,15 +155,17 @@ export function buildOverlays(layout, { halos = [], crisp = false } = {}) {
     CC.forEach(([a, b], k) => {
       const v = (H.length + j) * 4 + k;
       h.p.setXYZ(v, ...q.pos);
-      h.n.setXYZ(v, q.w, q.h, 1);
+      h.n.setXYZ(v, q.w, q.h, q.k || 1); // 2: a fire in the open, soft
       h.uv.setXY(v, a, b);
       h.d.setXYZW(v, q.s, 0, 0, 1);
     }),
   );
   const hm = glowMaterial({
-    vertexShader: `attribute vec4 dat; varying vec2 vUv; varying vec4 vD; varying vec3 vI; varying vec3 vW; void main(){ vUv=uv; vD=dat; vI=normal; vec3 R=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]), p=position; if(normal.z<.5){ vec3 F=normalize(cameraPosition-position); p+=(R*uv.x+Up*uv.y)*normal.x+F*.12; } else p+=R*uv.x*normal.x+vec3(0.,1.,0.)*(uv.y*.5+.5)*normal.y; if(dat.w<.5) p=vec3(0.,-80.,0.); vW=p; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
-    fragmentShader: `varying vec2 vUv; varying vec4 vD; varying vec3 vI; uniform float uTime; float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
-      void main(){ if(vI.z<.5){ float r=1.-min(1.,length(vUv)); gl_FragColor=vec4(vD.rgb*r*r*vI.y*(1.+r),1.); } else { vec2 p=vec2(vUv.x*.5+.5,vUv.y*.5+.5); p=floor(p*vec2(11.,24.))/vec2(11.,24.); float t=floor(uTime*12.)/12.; float n=ns(vec2(p.x*4.+vD.x*7.,p.y*5.-t*3.2+vD.x)); float b=(1.-abs(p.x-.5)*2.)*1.25-p.y*1.1+(n-.5)*1.1; if(b<.12) discard; vec3 c=b<.35?vec3(.62,.13,.03):b<.6?vec3(.95,.38,.07):b<.85?vec3(1.,.66,.2):vec3(1.,.9,.55); gl_FragColor=vec4(c*.9,1.); } }`,
+    vertexShader: `attribute vec4 dat; varying vec2 vUv; varying vec4 vD; varying vec3 vI; varying vec3 vW; varying float vL; void main(){ vUv=uv; vD=dat; vI=normal; vL=position.y+.03; vec3 R=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]), p=position; if(normal.z<.5){ vec3 F=normalize(cameraPosition-position); p+=(R*uv.x+Up*uv.y)*normal.x+F*.12; } else p+=R*uv.x*normal.x+vec3(0.,1.,0.)*(uv.y*.5+.5)*normal.y; if(dat.w<.5) p=vec3(0.,-80.,0.); vW=p; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+    fragmentShader: `varying vec2 vUv; varying vec4 vD; varying vec3 vI; varying vec3 vW; varying float vL; uniform float uTime; float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+      void main(){ if(vI.z<.5){ float r=1.-min(1.,length(vUv)); if(vI.z>.1) r*=smoothstep(.015,.34,vL-vW.y); gl_FragColor=vec4(vD.rgb*r*r*vI.y*(1.+r),1.); } else if(vI.z>1.5){ vec2 p=vec2(vUv.x,vUv.y*.5+.5); float t=uTime*1.5, sw=(ns(vec2(p.y*1.8-t*1.7,vD.x*3.1))-.5)*.8*p.y; float n=ns(vec2(p.x*2.2+vD.x*7.,p.y*3.-t*2.4))*.62+ns(vec2(p.x*5.+vD.x,p.y*7.-t*4.6))*.38;
+          float w=(1.-abs(p.x-sw)*mix(1.15,2.6,p.y)); float b=w*1.05-p.y*(.55+.75*n)-.12*(1.-smoothstep(0.,.12,p.y))+(n-.5)*.75; float a=smoothstep(.02,.42,b)*smoothstep(1.,.78,p.y); vec3 c=mix(vec3(.85,.10,.012),vec3(1.,.36,.05),smoothstep(.1,.45,b)); c=mix(c,vec3(1.,.74,.30),smoothstep(.4,.95,b)); gl_FragColor=vec4(c*a*.42,1.); }
+        else { vec2 p=vec2(vUv.x*.5+.5,vUv.y*.5+.5); p=floor(p*vec2(11.,24.))/vec2(11.,24.); float t=floor(uTime*12.)/12.; float n=ns(vec2(p.x*4.+vD.x*7.,p.y*5.-t*3.2+vD.x)); float b=(1.-abs(p.x-.5)*2.)*1.25-p.y*1.1+(n-.5)*1.1; if(b<.12) discard; vec3 c=b<.35?vec3(.62,.13,.03):b<.6?vec3(.95,.38,.07):b<.85?vec3(1.,.66,.2):vec3(1.,.9,.55); gl_FragColor=vec4(c*.9,1.); } }`,
   });
   const hMesh = new THREE.Mesh(h.g, hm);
   hMesh.renderOrder = 60;

@@ -887,6 +887,7 @@ S.settings = {
           slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight');
         } else {
           slide('Mouse sensitivity', 'mouseSens', 0.2, 3, 0.05);
+          slide('Mouse smoothing', 'mouseSmooth', 0, 1, 0.05, v => (v ? pct(v) : 'Off'), 'Evens out small jumps. More is softer, less is more direct');
           slide('Aiming sensitivity', 'adsSens', 0.3, 1.6, 0.05, pct, 'Any sight');
         }
         slide('Scope sensitivity', 'scopeSens', 0.4, 1.6, 0.05, pct, 'On top of that, for 2x and stronger');

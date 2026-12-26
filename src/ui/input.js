@@ -1,5 +1,6 @@
 import { G, clamp } from '../core/ctx.js';
 import { settings, saveSettings, M, px, py, el, buzz } from './settings.js';
+import { mouse } from './mouse.js';
 import { icon, setIcon } from './icons.js';
 import '../fx/screen.js';
 import { gyro, startGyro, stopGyro, takeGyro, gateGyro, resumeGyro } from './gyro.js';
@@ -151,13 +152,17 @@ export const input = {
     takeGyro(this.gyro);
     padPlay();
     const H = this.held;
+    const now = performance.now(); // the hand keeps its own time, also while the game runs slower
     if (!isPlay()) {
+      mouse.clear();
       if (ptr.size || fireSrc || keys.size || shoot.on) releaseAll();
       this.move.x = this.move.y = 0;
       H.fire = H.sprint = H.action = false;
       if (!editing) syncButtons();
       return;
     }
+    mouse.take(Math.min(0.05, (now - looked) / 1000), this.look);
+    looked = now;
     let x = 0,
       y = 0,
       sprint = false;
@@ -931,7 +936,8 @@ function editSize(k) {
 let noLock = false,
   hadLock = false,
   refused = 0,
-  mx = 0;
+  mx = 0,
+  looked = 0;
 Object.defineProperty(input, 'noLock', { get: () => noLock });
 function requestLock() {
   if (input.device !== 'mouse' || noLock || input.locked || G.replay?.mode === 'viewer') return;
@@ -970,16 +976,16 @@ function desktop() {
   document.addEventListener('pointerlockchange', () => {
     const was = input.locked;
     input.locked = !!document.pointerLockElement;
+    mouse.clear();
     hadLock ||= input.locked;
     if (was && !input.locked && isPlay()) G.menu?.pause?.();
   });
   addEventListener('mousemove', e => {
     mx = e.clientX;
-    if (input.touch || !isPlay() || (!input.locked && !noLock) || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    if (input.touch || !isPlay() || (!input.locked && !noLock)) return;
     if (G.wheel?.mode === 'mouse') return G.wheel.nudge(e.movementX, e.movementY);
     const k = 0.0021 * settings.mouseSens * adsK();
-    input.look.x -= e.movementX * k;
-    input.look.y -= e.movementY * k * (settings.invert ? -1 : 1);
+    mouse.move(e.movementX, e.movementY, k, settings.invert ? -k : k, e.timeStamp);
   });
   addEventListener('mousedown', e => {
     if (input.touch || !isPlay() || !(e.target === layer || e.target === G.renderer?.domElement || input.locked)) return;

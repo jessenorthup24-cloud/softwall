@@ -2,7 +2,7 @@
 // house layer: [name here, what it is made of, [gloss, metal, relief]]
 export const look = {
   dir: 'estate',
-  same: { deck: 'wood_dark', trim_white: 'wood_white', fabric_teal: 'velvet_green', fabric_mustard: 'velvet_gold', copper: 'gold', rug: 'persian', rug_blue: 'persian', rug_runner: 'persian' }, // names of the house that mean something else here
+  same: { deck: 'wood_dark', wood_white: 'lacquer', trim_white: 'lacquer', fabric_teal: 'velvet_green', fabric_mustard: 'velvet_gold', copper: 'gold', rug: 'persian', rug_blue: 'persian', rug_runner: 'persian' }, // names of the house that mean something else here
   put: {
     plaster: ['plaster', 'drywall', [0.3, 0, 0.7]],
     wallpaper_green: ['damask', 'drywall', [0.42, 0.12, 0.8]],
@@ -16,6 +16,7 @@ export const look = {
     brick: ['stucco', 'brick', [0.12, 0, 0.8]],
     siding: ['tile_white', 'tile', [0.84, 0, 0.9]],
     garage_door: ['garage_door', 'metal', [0.52, 0.3, 1]],
+    wood_white: ['lacquer', 'wood', [0.5, 0, 0.5]],
     wood_floor: ['parquet', 'wood', [0.74, 0, 0.5]],
     carpet: ['carpet', 'fabric', [0.02, 0, 1]],
     tile_kitchen: ['marble', 'tile', [0.94, 0, 0.35]],

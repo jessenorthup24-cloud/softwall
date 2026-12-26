@@ -31,7 +31,11 @@ const push = { ax: 0, az: 0 }, // what his legs are doing right now
 const kick = { p: 0, y: 0, tp: 0, ty: 0, last: -9, rest: 0.1, back: 1 },
   land = { x: 0, v: 0 },
   nod = { x: 0, v: 0 },
-  roll = { x: 0, v: 0 };
+  roll = { x: 0, v: 0 },
+  // a step up, or a corner brushed: his feet are there at once, his eyes follow in a moment
+  rise = { x: 0, v: 0 },
+  bx = { x: 0, v: 0, was: 0 },
+  bz = { x: 0, v: 0, was: 0 };
 const still = () => (settings.reduceMotion ? 0.3 : 1);
 let stride = 0,
   vaulting = null,
@@ -164,6 +168,7 @@ export const player = {
     this.low = 0;
     this.effort = this.accF = this.accR = 0;
     push.ax = push.az = knee.x = knee.v = hip.x = hip.v = 0;
+    rise.x = rise.v = bx.x = bx.v = bx.was = bz.x = bz.v = bz.was = 0;
     vaulting = null;
     deadT = 0;
     this.skipFall = false;
@@ -323,14 +328,34 @@ export const player = {
       if (!P.grounded) P.vel.y -= FALL * (G.grav ?? 1) * dt;
       else if (P.vel.y <= 0) P.vel.y = -0.5;
       fallV = Math.min(fallV, P.vel.y);
-      const y0 = P.pos.y;
+      const y0 = P.pos.y,
+        x0 = P.pos.x,
+        z0 = P.pos.z;
       if (G.match.phase === 'prep') leash(P, dt);
       if (P.grounded && !dn) G.room?.step(P.op, P.vel);
       const res = G.world.moveCapsule(P.pos, RADIUS, height, P.vel, dt, { step: dn ? 0.26 : 0.38 });
       {
         const dy = P.pos.y - y0;
-        if (P.grounded && res.grounded && Math.abs(dy) > 0.012 && Math.abs(dy) < 0.45) P.stepOff = clamp(P.stepOff - dy, -0.45, 0.45);
-        P.stepOff = damp(P.stepOff, 0, 13, dt);
+        if (P.grounded && res.grounded && Math.abs(dy) > 0.004 && Math.abs(dy) < 0.45) rise.x = clamp(rise.x - dy, -0.45, 0.45);
+        spring(rise, 0, 225, 30, dt);
+        P.stepOff = rise.x;
+        // stopped short by something: the head goes on for a hand's breadth and is caught softly
+        if (dt > 0 && dt < 0.06) {
+          const ax = (P.pos.x - x0) / dt,
+            az = (P.pos.z - z0) / dt,
+            lx = bx.was - ax,
+            lz = bz.was - az,
+            l = Math.hypot(lx, lz),
+            own = 18 * dt; // m/s: what his legs can change in this time
+          if (l > own && l < 9) {
+            bx.v += lx * (1 - own / l);
+            bz.v += lz * (1 - own / l);
+          }
+          bx.was = ax;
+          bz.was = az;
+        }
+        spring(bx, 0, 520, 45.6, dt);
+        spring(bz, 0, 520, 45.6, dt);
       }
       const was = P.grounded;
       P.grounded = !!res.grounded;
@@ -426,6 +451,8 @@ export const player = {
     P.eye.addScaledVector(r, rock * 0.03 * crawl + P.lean * 0.42 + Math.sin(bobT) * 0.019 * P.bob * still());
     P.eye.addScaledVector(f.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), nod.x * still()); // the head is the last to start and the last to stop
     P.eye.y -= Math.abs(P.lean) * 0.07;
+    P.eye.x += clamp(bx.x, -0.06, 0.06);
+    P.eye.z += clamp(bz.x, -0.06, 0.06);
     P.roll = roll.x * (0.4 + 0.6 * still()) + Math.sin(bobT + 0.5) * 0.0042 * P.bob * still() + lw * 0.06 + rock * 0.045 * crawl + (P.over = damp(P.over || 0, over * (act?.dir || 1) * 0.6, 14, dt)) + Math.sin(P.low * Math.PI) * 0.09;
     if (P.op) copyOp(P);
   },

@@ -23,6 +23,33 @@ G.aim = aim;
 G.hands = hands;
 G.acts = acts;
 D.armory = armory; // before the simulation is built: loadArsenal() asks for it
+/** everything that stands in the scene, hidden or not, and every picture it uses: given to the graphics card now, not at first sight in a fight, where
+    each of them would be a stop in the picture */
+const given = new WeakSet();
+function ready() {
+  const R = G.renderer;
+  if (!R) return;
+  try {
+    for (const [S, C] of [
+      [G.scene, G.camera],
+      [G.vmScene, G.vmCamera],
+    ]) {
+      R.compile(S, C);
+      S.traverse(o => {
+        for (const m of o.material ? [o.material].flat() : [])
+          for (const k in m.uniforms || {}) {
+            const t = m.uniforms[k]?.value;
+            if (t?.isTexture && !t.isRenderTargetTexture && !t.isDepthTexture && t.image && !given.has(t)) {
+              given.add(t);
+              R.initTexture(t);
+            }
+          }
+      });
+    }
+  } catch (e) {
+    console.warn('ready', e);
+  }
+}
 /** everything a round will need for the first time in the middle of a fight, made while the first 20 seconds run */
 let warming = false;
 async function warm() {
@@ -81,6 +108,7 @@ export function initTps() {
   G.on('phase', e => {
     if ((e.phase || G.match.phase) === 'prep') {
       gunFx.reset();
+      ready();
       setTimeout(warm, 400);
     }
   });

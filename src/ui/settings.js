@@ -31,6 +31,7 @@ export const DEFAULTS = {
   adsSens: 0.8,
   accel: 0.35,
   mouseSens: 1,
+  mouseSmooth: 0.5, // src/ui/mouse.js, 0: every report goes straight to the view
   aimAssist: true,
   invert: false,
   leftFire: false,

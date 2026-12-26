@@ -34,7 +34,7 @@ const PAVED = [
   [-6, 8, 6, 12.2, 'travertine', 1.04],
   [-3.4, 22.6, 3.4, 32.5, 'cobble', 1],
   [6.2, 9.6, 26.4, 14.8, 'cobble', 1],
-  [16.8, 8, 25.2, 9.6, 'cobble', 1],
+  [16.2, 8, 26.4, 9.6, 'cobble', 1],
   [26, -9, 31, 12, 'cobble', 0.85],
   [-17.2, -8, -16, 8, 'cobble', 0.8],
   [-24.6, -0.6, -17.2, 1.6, 'travertine', 0.95],
@@ -242,6 +242,7 @@ function build(g, b, l) {
       else l.tips(x, 0.5, 8.8, 0.5, 0.42, 0.42, [2.2, 0.25, 0.9], r, 30, 0.09, 0);
     }
     b.box(s * 11, -0.01, 9.3, 8.8, 0.12, 0.14, 'travertine');
+    l.hedge(s * 11.05, 8.7, 8.4, 0.24, 0.36, true, [0.52, 0.68, 0.46], 3); // clipped box, the roses stand in it
   }
   // the round about the fountain
   for (let i = 0; i < 26; i++) {
