@@ -128,7 +128,7 @@ hands. How fast everybody is altogether is `PACE` in `src/core/ctx.js`. What the
 rows of keys at the top of `src/tps/eyes.js`. What a round is worth once it is through a vest: `src/ops/vest.js`.
 
 A gun light starts at the lens one sees and shines at what one aims at (`src/lamps/index.js`). The haze in a beam is drawn as sheets one behind the other that write their own
-depth, so a wall hides it from every side, in the round and in replays. The three later guns, and how to make more: `tools/guns/README.md`.
+depth, so a wall hides it from every side, in the round and in replays. The three later guns, and how to make more: `tools/guns/README.md`. The CP-9 pistol is the first of the realistic guns: `src/arsenal/pbr.js`, and `tools/guns/real/README.md` for bringing in the next.
 
 ## Voices and music
 All of it was recorded or composed by people who gave it away under CC0: `CREDITS.md` says who. No synthetic speech. `tools/voice/build.py` cuts the

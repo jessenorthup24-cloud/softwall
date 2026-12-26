@@ -283,11 +283,11 @@ function build(human) {
   mask(m, 2);
 }
 function arm(id) {
-  if (hid === id && held) return;
   const d = store.ready(id);
-  if (!d) return;
+  if (!d || (hid === id && held && held.stamp === (d.stamp || 0))) return;
+  store.mine(d);
   held?.dispose();
-  held = new HeldGun(d);
+  held = new HeldGun(d, true);
   hid = id;
   G.vmScene.add(held.object);
   held.mesh.frustumCulled = false;

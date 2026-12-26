@@ -408,7 +408,7 @@ export const FAMILIES = {
     pattern: [P(0.3, 1), P(-0.4, 1)],
   },
   pistol: {
-    name: 'STR-17 Sidearm',
+    name: 'CP-9',
     cls: 'pistol',
     role: 'Dependable backup',
     action: 'slide',
@@ -542,7 +542,7 @@ export const REQUIRED = {
   bolt: 1,
   buttpad: 1,
 }; // these slots can never be empty
-const NOTREQ = { pistol: ['stock'] };
+const NOTREQ = {};
 export const isRequired = (fam, slot) =>
   (!!REQUIRED[slot] && !(NOTREQ[fam] || []).includes(slot)) ||
   (slot === 'optic' && (fam === 'sniper' || fam === 'amr')) ||

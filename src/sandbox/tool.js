@@ -615,7 +615,7 @@ export const tool = {
     if (mini.parent !== o) o.add(mini);
     const s = mini.userData.s * (1 + this.kick * 0.35);
     mini.scale.setScalar(s);
-    mini.position.set(0, 0.068, 0.07);
+    mini.position.set(0, 0.06, 0.052);
     mini.rotation.y = G.time * 1.3;
   },
   /** the case round the pistol. on: whether the gun in this picture is the spawn gun */
@@ -677,5 +677,8 @@ function shell() {
       [0.022, 0.003, 0.034, 0, 0.0425, 0.07, CY, { emis: 2.6 }],
     ]),
   );
+  // drawn round the slide of an earlier pistol, this one sits lower, further back and is a little shorter
+  g.children[0].position.set(0, -0.0081, -0.0133);
+  g.children[0].scale.z = 0.926;
   return g;
 }

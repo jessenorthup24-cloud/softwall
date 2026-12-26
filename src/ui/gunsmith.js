@@ -70,7 +70,8 @@ export function partIcon(ic, w, h) {
     sh = ic.sh;
   d.style.cssText =
     `width:${(ic.w * k) / 10}rem;height:${(ic.h * k) / 10}rem;background-image:url("${ic.sheet}");background-position:${(-ic.x * k) / 10}rem ${(-ic.y * k) / 10}rem;` +
-    (sw ? `background-size:${(sw * k) / 10}rem ${(sh * k) / 10}rem` : '');
+    (sw ? `background-size:${(sw * k) / 10}rem ${(sh * k) / 10}rem;` : '') +
+    (ic.fine ? 'image-rendering:auto;filter:brightness(1.15) drop-shadow(0 0 .1rem rgba(240,232,216,.28))' : '');
   return d;
 }
 // picture of a build: the closest preset thumbnail of its family

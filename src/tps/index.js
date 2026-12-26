@@ -74,6 +74,15 @@ async function warm() {
     }
     box.add(...acts.warm());
     arc.warm(box);
+    // and the fine model of what I carry myself, with its pictures already on the graphics card
+    for (const sp of gun.specs().filter(Boolean)) {
+      const d = await defOf(sp),
+        m = store.ready(d.id);
+      if (!m) continue;
+      await store.mine(m);
+      for (const t of m.own && m.fam.full ? [m.fam.full.a, m.fam.full.b] : []) G.renderer.initTexture(t);
+      await rest();
+    }
     G.renderer.compile(box, G.camera, G.scene);
     for (const o of [...box.children]) o.removeFromParent();
   } catch (e) {

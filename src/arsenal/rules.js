@@ -6,8 +6,7 @@ import { clamp } from '../core/ctx.js';
 import { EXTRA } from './families/index.js';
 import { SLOW } from '../core/weight.js';
 const STATE = /_(Folded|Down|Upright|Flipped|Flipped_Left|Open|Irons_Up|NoFrontSight)$/,
-  KEEPSTATE = /Stock/,
-  BIGOPT = /^Optic_/;
+  KEEPSTATE = /Stock/;
 export const info = {}; // fam -> id -> {id,n,cat,m,t}
 export const families = {};
 const V3 = THREE.Vector3,
@@ -27,7 +26,7 @@ export function buildFamilies() {
       const c = assets.man.common.icons,
         k = !r && c?.r[id]; // the small sights every gun shares have a sheet of their own
       if (k) return { sheet: ROOT + c.sheet, x: k[0], y: k[1], w: k[2], h: k[3], sw: c.w, sh: c.h };
-      return r ? { sheet: iconSheetUrl(f), x: r[0], y: r[1], w: r[2], h: r[3], sw: M.icons.w, sh: M.icons.h } : null;
+      return r ? { sheet: iconSheetUrl(f), x: r[0], y: r[1], w: r[2], h: r[3], sw: M.icons.w, sh: M.icons.h, fine: M.icons.fine } : null;
     };
     const slots = {},
       bases = [];
@@ -69,7 +68,7 @@ export function buildFamilies() {
         pc = prosCons(d, baseMag);
       S.options.push({
         id: e.id,
-        name: f === 'pistol' && /^Optic_(Mini|Encl)/.test(e.id) ? pretty(e.id) + ' on kit' : pretty(e.id.replace(/_Dot_Low$/, '_Dot')),
+        name: e.name || pretty(e.id.replace(/_Dot_Low$/, '_Dot')),
         icon: icon(e.id),
         mods: d,
         pros: pc.pros,
@@ -106,7 +105,7 @@ export function buildFamilies() {
     F.presets = M.presets.map(p => ({ id: p.n, name: pretty(p.n.replace(/^AR_Carbine/, 'AR_Carbine')), icon: icon(p.n), spec: fromPreset(f, p) }));
     {
       const d =
-        { ar: 1, ak: 1, br: 4, bullpup: 4, smg: 4, pdw: 4, lmg: 1, pump: 4, breakaction: 4, lever: 0, sniper: 4, amr: 3, pistol: 2, revolver: 2 }[
+        { ar: 1, ak: 1, br: 4, bullpup: 4, smg: 4, pdw: 4, lmg: 1, pump: 4, breakaction: 4, lever: 0, sniper: 4, amr: 3, pistol: 0, revolver: 2 }[
           f
         ] ||
         EXTRA[f]?.first ||
@@ -117,7 +116,7 @@ export function buildFamilies() {
       const c = F.presets.map(p => p.spec.parts[s]).filter(Boolean);
       slots[s].default = slots[s].required ? c[0] || slots[s].options[0].id : null;
     }
-    for (const p of F.presets) p.spec = withLamp(validate(p.spec));
+    for (const p of F.presets) p.spec = withLamp(withLamp(validate(p.spec)));
   }
 }
 const FIN = { black: 'factory', blued: 'factory', case: 'factory', silver: 'steel', stainless: 'steel', fde: 'tan', od: 'olive', grey: 'arctic' };
@@ -197,8 +196,7 @@ export function place(spec) {
         todo.splice(k--, 1);
         continue;
       }
-      let c = av.filter(a => !a.used && I.m.includes(a.n));
-      if (f === 'pistol' && s === 'optic') c = c.filter(a => (BIGOPT.test(id) ? /Chassis/.test(out[a.i].id) : /Slide/.test(out[a.i].id)));
+      const c = av.filter(a => !a.used && I.m.includes(a.n));
       if (!c.length) continue;
       // wait for a better (part provided) optic socket when that part is still unplaced
       if (s === 'choke') {
@@ -246,10 +244,6 @@ function clash(spec) {
   }
   if (f === 'ar' && /FSB$/.test(b) && !/NoFSB/.test(b) && (/Slotted_15/.test(p.handguard) || p.front))
     return p.front && !/Slotted_15/.test(p.handguard) ? ['base', 'front'] : ['handguard', 'base'];
-  if (f === 'pistol' && p.chassis) {
-    if (p.rail) return ['chassis', 'rail'];
-    if (p.stock) return ['chassis', 'stock'];
-  }
   if (f === 'lever' && p.irons && p.mount && /Peep/.test(p.mount) && /Tang/.test(p.irons)) return ['mount', 'irons'];
   const tube = f === 'pump' || FAMILIES[f].tube;
   if (p.barrel && (p.handguard || tube)) {
@@ -260,45 +254,31 @@ function clash(spec) {
   }
   return null;
 }
-// The pistol's kit covers the rail under its barrel and brings rails of its own. A grip, a side light or a big sight asks for the kit; a light that hung under
-// the pistol moves to the side of the kit, and back again when the kit comes off
-const KIT = 'Pistol_Chassis_PDW',
-  TO_KIT = { Pistol_Light_Weapon: 'RailAccessory_Compact_Light', Pistol_Light_Laser: 'RailAccessory_Light_Laser_Combo', Pistol_Light_Laser_Compact: 'RailAccessory_Light_Laser_Combo' },
-  OFF_KIT = { RailAccessory_Compact_Light: 'Pistol_Light_Weapon', RailAccessory_Rifle_Light: 'Pistol_Light_Weapon', RailAccessory_Light_Laser_Combo: 'Pistol_Light_Laser', RailAccessory_Laser_Box: 'Pistol_Light_Laser_Compact' };
-function kitRules(s, keep, note) {
-  const p = s.parts;
-  if (keep && !p.chassis && p[keep] && (keep === 'underbarrel' || keep === 'rail_side' || (keep === 'optic' && BIGOPT.test(p.optic)))) {
-    p.chassis = KIT;
-    note('chassis', KIT);
-  }
-  if (p.chassis && keep === 'stock' && p.stock) {
-    delete p.chassis;
-    note('chassis', null);
-  }
-  if (p.chassis) {
-    if (p.stock) {
-      delete p.stock;
-      note('stock', null);
+// Parts of the pistol before the CP-9, in loadouts people saved: what does the same job now
+const OLD = [
+  [/^(Pistol_)?Optic_(?!Mini_Dot)|^Optic_Mini_Dot/, { optic: 'Pistol_Optic_Mini_Dot' }],
+  [/^Pistol_Mag_(Drum|Extension)/, { mag: 'Pistol_Mag_33' }],
+  [/^Pistol_Slide_(Comp|Long)/, { slide: 'Pistol_Slide_Window' }],
+  [/^Pistol_Light_Laser|Light_Laser_Combo/, { rail: 'Pistol_Light_Weapon', rail_side: 'RailAccessory_Laser_Box' }],
+  [/^RailAccessory_.*_Light$/, { rail: 'Pistol_Light_Weapon' }],
+];
+function renew(parts) {
+  const o = { ...parts };
+  for (const k in parts) {
+    const r = OLD.find(([x]) => x.test(parts[k]));
+    if (r) {
+      delete o[k];
+      Object.assign(o, r[1]);
     }
-    if (p.rail) {
-      const to = TO_KIT[p.rail];
-      if (to && (!p.rail_side || keep === 'rail')) {
-        p.rail_side = to;
-        note('rail_side', to);
-      }
-      delete p.rail;
-    }
-  } else if (p.rail_side) {
-    p.rail ||= OFF_KIT[p.rail_side];
-    delete p.rail_side;
   }
+  return o;
 }
 const clone = s => ({ family: s.family, base: s.base, parts: { ...s.parts }, finish: s.finish });
 // keep = slot the user just changed: everything else bends around it
 export function validate(spec, keep = null, log = null) {
   const F = families[spec?.family] || families.ar,
     f = F.id;
-  const s = clone({ family: f, base: spec?.base, parts: spec?.parts || {}, finish: spec?.finish });
+  const s = clone({ family: f, base: spec?.base, parts: f === 'pistol' ? renew(spec?.parts || {}) : spec?.parts || {}, finish: spec?.finish });
   if (!FINISHES.some(x => x.id === s.finish)) s.finish = 'factory';
   if (!F.bases.some(b => b.id === s.base)) s.base = F.bases[0].id;
   const def = F.presets[0].spec;
@@ -307,7 +287,6 @@ export function validate(spec, keep = null, log = null) {
     if (F.slots[k].required && !s.parts[k])
       s.parts[k] = (F.slots[k].options.some(o => o.id === def.parts[k]) && def.parts[k]) || F.slots[k].options[0].id;
   const note = (a, b) => log && log.push([a, b]);
-  if (f === 'pistol') kitRules(s, keep, note);
   const sticky = new Set([keep]);
   for (let guard = 0; guard < 12; guard++) {
     const c = clash(s);
@@ -364,7 +343,6 @@ export function validate(spec, keep = null, log = null) {
         if (!L) continue;
         for (const o of L) {
           if (!want.some(w => o.provides.includes(w))) continue;
-          if (f === 'pistol' && k === 'optic' && BIGOPT.test(id) && t !== 'chassis') continue;
           const T = clone(s);
           if (t === 'base') T.base = o.id;
           else T.parts[t] = o.id;
@@ -470,7 +448,6 @@ export function canFit(spec, slot) {
   const F = families[spec?.family];
   if (!F?.slots[slot]) return false;
   if (spec.parts[slot]) return true;
-  if (spec.family === 'pistol' && spec.parts.chassis && (slot === 'rail' || slot === 'stock')) return false; // the kit covers those
   const P = place(spec),
     S = F.slots[slot];
   if (S.options.some(o => P.av.some(a => !a.used && o.mounts.includes(a.n)))) return true;
@@ -611,7 +588,7 @@ export function withLamp(spec) {
     F = families[spec.family];
   if (st.light && st.laser) return spec;
   for (const [slot, id] of [
-    ['rail', 'Pistol_Light_Laser'],
+    ['rail', st.light ? '' : 'Pistol_Light_Weapon'],
     ['rail_side', 'RailAccessory_Light_Laser_Combo'],
     ['rail_side', st.light ? 'RailAccessory_Laser_Box' : 'RailAccessory_Compact_Light'],
     ['grip', st.light ? '' : 'Revolver_Grip_Laser'],

@@ -7,6 +7,7 @@ import { litMaterial } from '../core/materials.js';
 import { LAYER_CAST_DYN } from '../core/shadow.js';
 import { buildGun, handSockets, gunMaterial } from '../arsenal/build.js';
 import { loadFamily } from '../arsenal/assets.js';
+import { mine, LITE, FULL } from '../arsenal/pbr.js';
 import { key, validate, stats } from '../arsenal/rules.js';
 import { STATS } from '../dw/weapons/stats.js';
 import { EXTRA } from '../arsenal/families/index.js';
@@ -93,7 +94,6 @@ function define(spec, U) {
   }
   const S = STATS[r.id],
     e = r.e,
-    chassis = !!spec.parts.chassis,
     act = ACT[st.action] || 'gas';
   const m = { ...e, R: e.R, L: e.L, M: e.M };
   // ---- hands
@@ -205,7 +205,7 @@ function define(spec, U) {
     mass,
     rec,
     act,
-    cls: chassis ? 'smg' : S.cls,
+    cls: S.cls,
     rpm: st.rpm,
     mag: st.mag,
     reserve: st.reserve,
@@ -255,11 +255,13 @@ const roundMats = {};
 let casingGeo = null;
 /** same interface as Deadweight's GunModel, on a Softwall build */
 export class HeldGun {
-  constructor(data) {
+  /** own: the one in front of the player's own eyes, as good as this machine can show it */
+  constructor(data, own = false) {
     this.data = data;
+    this.stamp = own ? data.stamp || 0 : 0;
     this.sw = true; // already lit by the house
     data.used = (data.used || 0) + 1;
-    const root = (this.root = data.make()),
+    const root = (this.root = own && data.own ? data.own() : data.make()),
       U = (this.U = root.userData),
       O = U.grip;
     this.object = new THREE.Group();
@@ -279,13 +281,47 @@ export class HeldGun {
     this.mesh.frustumCulled = true;
     if (G.q?.shadowDynamic) this.mesh.layers.enable(LAYER_CAST_DYN);
     this.dirty = true;
+    if (U.rig) {
+      this.rig = U.rig;
+      this.part('slide');
+      this.load(1);
+    }
     const st = U.stats;
     if (st.light) U.mat.uniforms.uGlow.value.x = 0;
   }
   has(n) {
     return !!this.idx[n];
   }
+  /** what a realistic gun does when its slide or its trigger moves, as measured from its own clips (tools/guns/real) */
+  works(n, z) {
+    const R = this.rig,
+      B = this.U.bones,
+      turn = (b, a) => b && b.quaternion.set(Math.sin(a / 2), 0, 0, Math.cos(a / 2));
+    if (n === 'trigger') {
+      const t = clamp(-z / 0.004, 0, 1);
+      turn(B.safety, R.safety * Math.min(1, t * 2.5)); // the blade in it goes first
+      turn(B.trigger, R.trigger * clamp(t * 1.25 - 0.25, 0, 1));
+    } else {
+      const k = clamp(-z / 0.036, 0, 1),
+        s = k > 0.995 ? R.lock : R.travel * k,
+        u = clamp(s / R.free, 0, 1); // the barrel lets go of the slide: back a little and its rear end down
+      B.slide.position.z = B.slide.userData.rest.z + s;
+      if (B.barrel) {
+        turn(B.barrel, R.tilt * u);
+        B.barrel.position.z = B.barrel.userData.rest.z + R.back * u;
+      }
+      turn(B.stop, k > 0.995 && !this.live ? R.stop : 0);
+      if (B.chamber) B.chamber.visible = this.live && k < 0.3;
+    }
+    this.dirty = true;
+  }
+  /** rounds to be seen in chamber and magazine */
+  load(n) {
+    this.live = n === undefined || n > 0;
+    if (this.U.bones.rounds) this.U.bones.rounds.visible = this.live;
+  }
   part(n, x = 0, y = 0, z = 0, ax = 0, ay = 0, az = 0, s = 1) {
+    if (this.rig && (n === 'slide' || n === 'trigger')) return this.works(n, z);
     const k = this.idx[n];
     if (!k) return;
     const b = this.U.bones[k],
@@ -388,6 +424,15 @@ export async function defOf(spec) {
         F = await loadFamily(spec.family);
       d.fam = F;
       d.def = define(spec, root.userData);
+      if (F.pbr) {
+        const o = await buildGun(spec, { held: true, fine: LITE });
+        let first = o;
+        d.own = () => {
+          const r = first || o.userData.again();
+          first = null;
+          return r;
+        };
+      }
       d.names = Object.keys(model(root.userData, root.userData.grip).idx);
       d.spare = root;
       const again = root.userData.again;
@@ -419,6 +464,20 @@ export async function defOf(spec) {
 export const store = {
   GunModel: HeldGun,
   ready: id => (datas.get(id)?.ready ? datas.get(id) : null),
+  /** the player holds this one: on a fast machine its full model comes in behind the lite one */
+  mine(d) {
+    if (!d.own || d.asked || mine() !== FULL) return d.asked;
+    return (d.asked = buildGun(d.spec, { held: true, fine: FULL }).then(o => {
+      if (o.userData.tris === undefined || !d.fam.full) return;
+      let first = o;
+      d.own = () => {
+        const r = first || o.userData.again();
+        first = null;
+        return r;
+      };
+      d.stamp = (d.stamp || 0) + 1;
+    }));
+  },
   loadModel: id => datas.get(id)?.p || Promise.reject(new Error('unknown gun ' + id)),
   magProp(d) {
     // the loose magazine: same vertices, only the triangles of that part
@@ -434,7 +493,7 @@ export const store = {
           L = [];
         for (let i = 0; i < ix.length; i += 3) if (ax[ix[i] * 4] === b) L.push(ix[i], ix[i + 1], ix[i + 2]);
         const m = (d.magGeo = new THREE.BufferGeometry());
-        for (const n of ['position', 'normal', 'uv', 'aux']) m.setAttribute(n, g.attributes[n]);
+        for (const n of ['position', 'normal', 'uv', 'aux', 'tng']) if (g.attributes[n]) m.setAttribute(n, g.attributes[n]);
         m.setIndex(L);
         const c = d.def.m.magBox;
         d.magC = new V3(-(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2, -(c[0][2] + c[1][2]) / 2).sub(U.grip);

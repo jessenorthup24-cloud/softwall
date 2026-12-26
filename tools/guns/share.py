@@ -6,6 +6,9 @@ import base64, json, os
 import numpy as np
 from PIL import Image
 import kit
+if json.load(open(kit.OUT + 'manifest.json'))['families']['pistol'].get('pbr'):
+    raise SystemExit('The small sights were made from the pistol before the CP-9, which now lies in tools/guns/old. They are in common.bin and need not be made again; for a new\n'
+                     'gun of the old kind put its three files back first.')
 from kit import Gun, OUT, TOP, SCALE, UVS
 
 G = Gun('pistol', 'x', 'x_')

@@ -1,5 +1,7 @@
 # Making a gun
 
+**Realistic guns** (the CP-9 pistol, and in time all the others) are modelled elsewhere and brought in with `real/`, see its README. What follows is the older, blocky kind.
+
 A gun is a model script here (`tools/guns/<id>.py`), a fact sheet (`src/arsenal/families/<id>.js`, fields explained in `index.js` beside it) and nothing else.
 
     python3 tools/guns/<id>.py                     # writes assets/guns/<id>.bin.json, .png, _icons.png and its entry in manifest.json

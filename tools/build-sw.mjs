@@ -14,7 +14,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'),
   check = process.argv.includes('--check'),
   hash = (b, n) => createHash('sha256').update(b).digest('hex').slice(0, n);
 // everything the game loads lives in these places. Store pictures are only for the install prompt, which is never offline
-const SKIP = /(^|\/)(\.|shot-)|\.(md|map|psd|txt)$/i,
+const SKIP = /(^|\/)(\.|shot-)|_full[._]|\.(md|map|psd|txt)$/i, // _full: large pictures of guns, fetched when they can be, the lite ones do without
   found = ['index.html', 'manifest.webmanifest'];
 for (const d of ['src', 'assets', 'vendor', 'icons'])
   (function walk(p) {

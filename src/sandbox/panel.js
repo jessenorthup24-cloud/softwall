@@ -258,7 +258,7 @@ function sheet(i, p) {
   const W = 9.6,
     k = Math.min(W / i.w, 3.9 / i.h),
     d = el('i', '', p);
-  d.style.cssText = `width:${i.w * k}rem;height:${i.h * k}rem;background:url("${i.sheet}") ${-i.x * k}rem ${-i.y * k}rem/${i.sw * k}rem ${i.sh * k}rem no-repeat`;
+  d.style.cssText = `width:${i.w * k}rem;height:${i.h * k}rem;background:url("${i.sheet}") ${-i.x * k}rem ${-i.y * k}rem/${i.sw * k}rem ${i.sh * k}rem no-repeat${i.fine ? ';image-rendering:auto' : ''}`;
 }
 function seg(p, name, L, v, f) {
   const w = el('div', 'seg', p);

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 export const ROOT = new URL('../../assets/guns/', import.meta.url).href;
 import { loadPacked } from '../core/bin.js';
+import { loadSet, decode as decodeReal, FAR, LITE, FULL } from './pbr.js';
 export async function loadBin(url) {
   if (url.endsWith('.bin')) return loadPacked(url + '.json');
   const r = await fetch(url);
@@ -63,6 +64,13 @@ export async function loadFamily(f) {
   const h = (assets.fam[f] = { ready: false });
   h.p = (async () => {
     cp ||= loadBin(ROOT + man.common.file);
+    if (F.pbr) {
+      const [c, s] = await Promise.all([cp, loadSet(ROOT, F, false)]);
+      assets.common = c;
+      Object.assign(h, s, { pbr: true, tex: s.a, parts: new Map(), aw: 1, ah: 1, lums: F.lums, paint: F.paint, rig: F.rig, eject: F.eject, full: null });
+      h.ready = true;
+      return h;
+    }
     const [c, b, im] = await Promise.all([cp, loadBin(ROOT + F.bin), loadImage(ROOT + F.atlas)]);
     assets.common = c;
     h.bin = b;
@@ -83,12 +91,45 @@ export async function loadFamily(f) {
   });
   return h.p;
 }
+/** the large pictures and every triangle of a realistic gun, for the one in front of his eyes. Not on the list for offline play: null when it cannot be had */
+const fulls = [];
+export async function loadFull(f) {
+  const h = await loadFamily(f);
+  if (!h.pbr) return null;
+  h.fullP ||= loadSet(ROOT, assets.man.families[f], true).then(
+    s => (h.full = s),
+    e => {
+      console.warn('full', f, e.message);
+      setTimeout(() => (h.fullP = null), 60000);
+      return null;
+    },
+  );
+  const s = await h.fullP;
+  if (s && fulls[fulls.length - 1] !== f) {
+    if (fulls.includes(f)) fulls.splice(fulls.indexOf(f), 1);
+    fulls.push(f);
+    // two at a time on the graphics card. three.js brings one back by itself should it be drawn again
+    if (fulls.length > 2) {
+      const o = assets.fam[fulls.shift()]?.full;
+      o?.a.dispose();
+      o?.b.dispose();
+    }
+  }
+  return s;
+}
 export function rec(f, id) {
   const m = assets.man;
   return m.families[f]?.parts[id] || m.common.parts[id] || null;
 }
-export function geo(f, id) {
+export function geo(f, id, fine = LITE) {
   const h = assets.fam[f];
+  if (h.pbr) {
+    const k = id + '|' + fine,
+      e = assets.man.families[f].parts[id];
+    let g = h.parts.get(k);
+    if (!g) h.parts.set(k, (g = fine === FULL && h.full ? decodeReal(h.full.bin, e.f, false) : decodeReal(h.bin, e.a, fine === FAR)));
+    return g;
+  }
   let g = h.parts.get(id);
   if (!g) {
     const own = assets.man.families[f].parts[id];

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { G, clamp, damp, spring } from '../core/ctx.js';
 import { U, litMaterial } from '../core/materials.js';
 import { buildGun } from './build.js';
+import { mine } from './pbr.js';
 import { place, key } from './rules.js';
 import { slotOf } from './data.js';
 const V3 = THREE.Vector3,
@@ -178,7 +179,7 @@ export const preview = {
     const t = ++tok,
       k = key(spec);
     if (k === curKey && gun) return;
-    const g = await buildGun(spec, { lod: 0 });
+    const g = await buildGun(spec, { lod: 0, fine: mine() });
     if (t !== tok) {
       g.userData.dispose();
       return;

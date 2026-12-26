@@ -6,6 +6,8 @@ import { place, stats, key } from './rules.js';
 import { FINISHES, FAMILIES } from './data.js';
 import { GLASS_GLSL } from './glass.js';
 import { EXTRA } from './families/index.js';
+import { FAR, LITE, FULL, PBR_VH, PBR_VB, PBR_VB1, PBR_FH, PBR_FA, PBR_FB, PBR_FL } from './pbr.js';
+import { loadFull } from './assets.js';
 export const MAXB = 14;
 const V3 = THREE.Vector3,
   M4 = THREE.Matrix4,
@@ -28,31 +30,32 @@ const FH = `${LENS_HEAD} ${GLASS_GLSL} varying vec3 vR; varying vec4 vA; uniform
 float bay(vec2 p){ p=mod(floor(p),4.); vec2 q=mod(p,2.), r=floor(p*.5); return (mod(q.x+q.y,2.)*2.+q.y+.25*(mod(r.x+r.y,2.)*2.+r.y)+.125)/4.; }
 float h3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
 float vn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
-const FA = `{
+const FA = pbr => `{
   int cl = int(vA.y+.5); int fl = int(vA.w+.5); gloss = vA.z*.0021;
   ${LENS_CLIP}
   if(uFade.z>0.){ float df=length(vW-cameraPosition), a=1.-uFade.z*(1.-smoothstep(uFade.x,uFade.y,df)); if(a<.999 && bay(gl_FragCoord.xy)>=a) discard; }
-  alb.rgb = max(alb.rgb, vec3(.011,.0115,.013)); // no part is a hole in the picture
+  ${pbr ? PBR_FA : 'alb.rgb = max(alb.rgb, vec3(.011,.0115,.013)); // no part is a hole in the picture'}
   if(cl==1) alb.rgb = mix(vec3(dot(alb.rgb,vec3(.3,.6,.1))), alb.rgb, .80)*.70;
   if(cl==2){ if(alb.a<.5) alb = vec4(.006,.0075,.010,1.); /* a pane without paint is dark inside, not a hole */ else alb.rgb = mix(alb.rgb, vec3(.02,.05,.07), .6); gloss = .9; }
   else if(cl==3){ emis = uGlow.x*4.+.12; } else if(cl==4){ emis = uGlow.y*5.+.05; } else if(cl==5) emis = .7;
-  else if(cl==0 && uFin.x>.5 && fl<2){
-    float L = dot(alb.rgb, vec3(.2126,.7152,.0722)), warm = step(alb.b*2.1+.004, max(alb.r,alb.g)); vec3 T;
+  else if(cl==0 && uFin.x>.5 && ${pbr ? 'uLums[int(vLy+.5)] > 0.' : 'fl<2'}){
+    float L = dot(alb.rgb, vec3(.2126,.7152,.0722)), warm = ${pbr ? '0.' : 'step(alb.b*2.1+.004, max(alb.r,alb.g))'}; vec3 T;
     if(uFin.y<.5) T = fl==1 ? uC1 : uC0;
-    else { vec3 g = floor(vR/.00508)*.00508; float s = uFin.y; g.x = abs(g.x)*.6; 
+    else { vec3 g = ${pbr ? 'vR' : 'floor(vR/.00508)*.00508'}; float s = uFin.y; g.x = abs(g.x)*.6; 
       if(s<1.5){ float a=vn(g*vec3(28.,34.,19.)+7.), b=vn(g*vec3(30.,36.,22.)+31.), c=vn(g*vec3(40.,60.,26.)+61.); T = a>.58?uC1:uC0; if(b>.62) T=uC2; if(c>.72) T=uC3; }
       else if(s<2.5){ vec3 k = floor(vR/.0102); vec3 k2 = floor(vR/.0204); float a=h3(k2+3.)*.55+h3(k+9.)*.45, b=h3(k2+17.)*.6+h3(k+5.)*.4; T = a>.56?uC1:uC0; if(b>.63) T=uC2; if(b<.27) T=uC3; }
       else if(s<3.5){ float w = vn(g*vec3(8.,14.,12.))*7.; float a = sin(g.z*95.+g.y*60.+w*1.6)+.35*vn(g*90.); T = a>.62?uC1:(a>.38?uC2:uC0); if(a<-.93) T=uC3; }
       else if(s<4.5){ vec2 p = g.zy*vec2(16.,20.); vec2 c = floor(p), f = fract(p); float t = f.x+f.y>1.?1.:0.; float a = h3(vec3(c,t)); T = a<.34?uC0:a<.6?uC1:a<.82?uC2:uC3; }
       else if(s<5.5){ float a=vn(g*vec3(20.,24.,16.)+3.), c=vn(g*70.+9.); T = a>.6?uC2:uC0; if(a>.36&&a<.42&&c>.3) T=uC3; if(a<.33) T=uC1; }
       else { float a = vn(g*vec3(9.,12.,9.)+2.)*9.; float f = fract(a); T = mix(uC0,uC3,step(.5,fract(a*.5))); if(f<.16) T=uC1; if(a<2.6) T=uC2; } }
-    float k = L/uLum; vec3 r = T*.70*(k<1.? .22+.78*k : min(1.+(k-1.)*.30, 1.65)); alb.rgb = mix(r, alb.rgb, warm); if(uFin.w>.5 && fl==0){ gloss = max(gloss,uFin.z); } else gloss = max(gloss, uFin.z*.6);
+    ${pbr ? 'float k = L/uLums[int(vLy+.5)]; paint = 1.-.85*smoothstep(2.6,5.,k)*gMetal; alb.rgb = mix(alb.rgb, T*.72*clamp(.45+.55*k,.3,1.5), paint);' : `float k = L/uLum; vec3 r = T*.70*(k<1.? .22+.78*k : min(1.+(k-1.)*.30, 1.65)); alb.rgb = mix(r, alb.rgb, warm); if(uFin.w>.5 && fl==0){ gloss = max(gloss,uFin.z); } else gloss = max(gloss, uFin.z*.6);`}
   }
-  if(gloss>.6 && uFin.w>.5 && fl==0 && cl==0 && uFin.x>.5){ alb.rgb *= .75+.7*pow(.5+.5*n.y,2.); }
-  if(cl!=2 && cl!=3 && cl!=4){ float fr = 1.-max(dot(n,normalize(cameraPosition-vW)),0.); alb.rgb = alb.rgb*(1.+.75*uVm) + vec3(.80,.90,1.)*uVm*(.010 + .055*fr*fr + .030*max(n.y,0.)); }
+  ${pbr ? PBR_FB : ''}
+  if(${pbr ? 'false' : 'gloss>.6 && uFin.w>.5 && fl==0 && cl==0 && uFin.x>.5'}){ alb.rgb *= .75+.7*pow(.5+.5*n.y,2.); }
+  ${pbr ? '' : `if(cl!=2 && cl!=3 && cl!=4){ float fr = 1.-max(dot(n,normalize(cameraPosition-vW)),0.); alb.rgb = alb.rgb*(1.+.75*uVm) + vec3(.80,.90,1.)*uVm*(.010 + .055*fr*fr + .030*max(n.y,0.)); }`}
 }`;
 const BC = new THREE.Color();
-export function gunMaterial(f, fam, finish, bones, world = false) {
+export function gunMaterial(f, fam, finish, bones, world = false, fine = LITE) {
   const F = FINISHES.find(x => x.id === finish) || FINISHES[0],
     c = i => {
       const h = F.c ? F.c[i] : i === 1 ? F.b : F.a;
@@ -72,17 +75,25 @@ export function gunMaterial(f, fam, finish, bones, world = false) {
     uLum: { value: Math.max(0.012, fam.lum) },
   };
   if (bones) u.uB = { value: bones };
+  const pbr = !!fam.pbr;
+  if (pbr) {
+    const s = fine === FULL && fam.full ? fam.full : fam;
+    u.uGA = { value: s.a };
+    u.uGB = { value: s.b };
+    u.uEnv = { value: 0.5 };
+    u.uLums = { value: Float32Array.from({ length: 8 }, (_, i) => (fam.paint[i] ? fam.lums[i] : -1)) };
+  }
   return litMaterial({
-    map: fam.tex,
-    alphaTest: 0.5,
+    map: pbr ? undefined : fam.tex,
+    alphaTest: pbr ? undefined : 0.5,
     gloss: 0.3,
     uniforms: u,
-    vertHead: bones ? VH : `attribute vec4 aux; varying vec3 vR; varying vec4 vA;`,
-    vertBody: bones ? VB : VB1,
-    fragHead: FH,
-    fragAlbedo: FA,
+    vertHead: (bones ? VH : `attribute vec4 aux; varying vec3 vR; varying vec4 vA;`) + (pbr ? PBR_VH : ''),
+    vertBody: (bones ? VB : VB1) + (pbr ? (bones ? PBR_VB : PBR_VB1) : ''),
+    fragHead: FH + (pbr ? PBR_FH : ''),
+    fragAlbedo: FA(pbr),
     // the shine of a lens. It bulges: across the bore by where the point is, and a little up and down
-    fragLight: `if(int(vA.y+.5)==2){ vec3 sd = normalize(cross(n, vec3(0.,1.,.001))), q = sd*clamp(vR.x*38.,-1.,1.); c += coating(vW, -V, normalize(n+q*.42), normalize(n-q*.3), abs(vR.x)*45.); }`,
+    fragLight: `if(int(vA.y+.5)==2){ vec3 sd = normalize(cross(n, vec3(0.,1.,.001))), q = sd*clamp(vR.x*38.,-1.,1.); c += coating(vW, -V, normalize(n+q*.42), normalize(n-q*.3), abs(vR.x)*45.); }` + (pbr ? PBR_FL : ''),
   });
 }
 const tv = new V3(),
@@ -91,7 +102,7 @@ const tv = new V3(),
   m2 = new M4();
 const PARTBONE = { mag: 'mag', slide: 'slide', lever: 'lever', cylinder: 'cylinder' };
 /* Assemble placed parts. Returns {pos,nor,uv,aux,idx, bones:[{n,p,o}], hands, marks} in source gun space. */
-function assemble(spec, lod, cut = lod) {
+function assemble(spec, lod, cut = lod, fine = LITE) {
   // cut: only the big triangles of every part (they come first in the index)
   const f = spec.family,
     P = place(spec),
@@ -137,7 +148,7 @@ function assemble(spec, lod, cut = lod) {
     else if (G) for (let i = 1; i < G.length; i++) L[i] = base;
     map.push(L);
     p.bones = L;
-    p.g = geo(f, p.id);
+    p.g = geo(f, p.id, fine);
     if (!cut) nv += p.g.n;
   }
   if (cut) {
@@ -155,7 +166,9 @@ function assemble(spec, lod, cut = lod) {
     }
   } else for (const p of P.list) ni += p.g.idx.length;
   const pos = new Float32Array(nv * 3),
-    nor = new Int8Array(nv * 3),
+    pbr = fam(f).pbr,
+    nor = pbr ? new Int16Array(nv * 3) : new Int8Array(nv * 3),
+    tan = pbr ? new Int8Array(nv * 4) : null,
     uv = new Float32Array(nv * 2),
     aux = new Uint8Array(nv * 4),
     idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
@@ -183,6 +196,15 @@ function assemble(spec, lod, cut = lod) {
       nor[w * 3] = e[0] * a + e[4] * b + e[8] * c;
       nor[w * 3 + 1] = e[1] * a + e[5] * b + e[9] * c;
       nor[w * 3 + 2] = e[2] * a + e[6] * b + e[10] * c;
+      if (tan) {
+        const a = g.tan[i * 4],
+          b = g.tan[i * 4 + 1],
+          c = g.tan[i * 4 + 2];
+        tan[w * 4] = e[0] * a + e[4] * b + e[8] * c;
+        tan[w * 4 + 1] = e[1] * a + e[5] * b + e[9] * c;
+        tan[w * 4 + 2] = e[2] * a + e[6] * b + e[10] * c;
+        tan[w * 4 + 3] = g.tan[i * 4 + 3];
+      }
       uv[w * 2] = g.uv[i * 2] / h.aw;
       uv[w * 2 + 1] = g.uv[i * 2 + 1] / h.ah;
       aux[w * 4] = lod ? 0 : (p.bones[g.grp[i]] ?? p.bones[0]);
@@ -196,7 +218,7 @@ function assemble(spec, lod, cut = lod) {
     v0 += cut ? p.n1 : g.n;
     i0 += n;
   }
-  return { f, P, bones, pos, nor, uv, aux, idx };
+  return { f, P, bones, pos, nor, tan, uv, aux, idx, fine };
 }
 let FAMS = {};
 const fam = f => FAMS[f];
@@ -342,23 +364,25 @@ export const handSockets = spec => {
   for (const p of P.list) p.bones = [0];
   return hands({ P });
 };
-// held: moving parts, but the geometry is shared and stays cached. low: with held, only the big triangles
-export async function buildGun(spec, { lod = 0, held = false, low = false } = {}) {
+// held: moving parts, but the geometry is shared and stays cached. low: with held, only the big triangles. fine: how much of a realistic gun (pbr.js)
+export async function buildGun(spec, { lod = 0, held = false, low = false, fine = held || lod ? FAR : LITE } = {}) {
   const F = await loadFamily(spec.family),
     M = (await import('./assets.js')).assets.man.families[spec.family];
   F.lum = M.lum;
   FAMS[spec.family] = F;
+  if (F.pbr) low = false;
+  if (F.pbr && fine === FULL && !(await loadFull(spec.family))) fine = LITE;
   const st = stats(spec),
     k = key(spec);
   if (lod && lod1.has(k)) return instance1(lod1.get(k));
-  const hk = held ? k + (low ? '|l' : '') : null,
+  const hk = held ? k + (F.pbr ? '|' + fine : low ? '|l' : '') : null,
     hc = hk && heldC.get(hk);
   if (hc) {
     heldC.delete(hk);
     heldC.set(hk, hc);
     return instance0(hc, F);
   }
-  const A = assemble(spec, lod, lod || low),
+  const A = assemble(spec, lod, F.pbr ? fine === FAR : lod || low, fine),
     H = hands(A),
     g = new THREE.BufferGeometry();
   const O = H.r ? new V3().setFromMatrixPosition(H.r.M) : new V3(0, -0.08, 0);
@@ -369,6 +393,7 @@ export async function buildGun(spec, { lod = 0, held = false, low = false } = {}
   }
   g.setAttribute('position', new THREE.BufferAttribute(A.pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(A.nor, 3, true));
+  if (A.tan) g.setAttribute('tng', new THREE.BufferAttribute(A.tan, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(A.uv, 2));
   g.setAttribute('aux', new THREE.BufferAttribute(A.aux, 4));
   g.setIndex(new THREE.BufferAttribute(A.idx, 1));
@@ -380,7 +405,7 @@ export async function buildGun(spec, { lod = 0, held = false, low = false } = {}
   S.pos.sub(O);
   S.front.sub(O);
   if (S.back !== undefined) S.back -= O.z;
-  const ej = new V3(...EJ[spec.family]).sub(O);
+  const ej = new V3(...(F.eject || EJ[spec.family])).sub(O);
   const lamp = A.P.list.find(p => /Light|Lamp|Pump_Light|Cap_Clamp|Laser|Grip_Laser/.test(p.id));
   const lampPos = lamp ? new V3((lamp.r.b[0] + lamp.r.b[3]) / 2, (lamp.r.b[1] + lamp.r.b[4]) / 2, lamp.r.b[2]).applyMatrix4(lamp.M).sub(O) : null;
   for (const h of [H.r, H.l])
@@ -437,7 +462,7 @@ function instance0(core, F) {
     nodes[i] = n;
     inv[i] = new M4().makeTranslation(-o.x, -o.y, -o.z);
   });
-  const mat = gunMaterial(spec.family, F, spec.finish, mb, held),
+  const mat = gunMaterial(spec.family, F, spec.finish, mb, held, A.fine),
     mesh = new THREE.Mesh(g, mat);
   mesh.frustumCulled = false;
   mesh.name = 'gunmesh';
@@ -500,6 +525,7 @@ function instance0(core, F) {
     tris: A.idx.length / 3,
     family: spec.family,
     grip: O,
+    rig: F.rig || null,
     again: () => instance0(core, F), // one more of the same, geometry shared
     dispose() {
       if (!held) g.dispose();
